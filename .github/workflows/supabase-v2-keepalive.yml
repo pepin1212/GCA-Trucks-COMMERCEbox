@@ -1,0 +1,48 @@
+name: Supabase V2 Keep-Alive
+
+# Ping quotidien de Postgres (projet Free V2) pour éviter la pause après 7 jours d’inactivité.
+# Même pattern que GCA-démo (Demo-gca) — secrets dédiés V2 (coffre séparé de V1).
+# Secrets repo requis : SUPABASE_V2_URL, SUPABASE_V2_ANON_KEY
+# (clé publishable sb_publishable_… ou legacy anon JWT — voir v2/docs/supabase-keepalive.md)
+on:
+  schedule:
+    # Tous les jours à 07:00 UTC ≈ 08:00–09:00 Europe/Paris
+    - cron: '0 7 * * *'
+  workflow_dispatch: # lancement manuel depuis l’onglet Actions
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query Supabase V2 (activité Postgres)
+        env:
+          SUPABASE_V2_URL: ${{ secrets.SUPABASE_V2_URL }}
+          SUPABASE_V2_ANON_KEY: ${{ secrets.SUPABASE_V2_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_V2_URL:-}" ] || [ -z "${SUPABASE_V2_ANON_KEY:-}" ]; then
+            echo "::error::Secrets manquants : SUPABASE_V2_URL et/ou SUPABASE_V2_ANON_KEY"
+            exit 1
+          fi
+          # Requête PostgREST réelle (compte comme activité DB). Pas /auth/v1/health.
+          # RLS peut renvoyer [] sans JWT user — HTTP 200 suffit pour le keep-alive.
+          URL="${SUPABASE_V2_URL%/}/rest/v1/v2_store?select=user_id&limit=1"
+          CODE=$(curl -sS -o /tmp/keepalive-body.txt -w "%{http_code}" \
+            -H "apikey: ${SUPABASE_V2_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_V2_ANON_KEY}" \
+            -H "Accept: application/json" \
+            "$URL")
+          echo "HTTP $CODE"
+          head -c 500 /tmp/keepalive-body.txt || true
+          echo
+          case "$CODE" in
+            200|206) echo "OK — projet V2 pingé" ;;
+            *)
+              echo "::error::Échec keep-alive V2 (HTTP $CODE)"
+              exit 1
+              ;;
+          esac
