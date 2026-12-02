@@ -464,7 +464,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-02-v2-commissions-suivi-inline-edit-001';
+const APP_BUILD='2026-12-02-v2-affaires-commissions-bidir-sync-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -10237,7 +10237,7 @@ document.addEventListener('DOMContentLoaded',function(){
     d.suiviStatus=outcome;
     return true;
   }
-  function saveDeal(d){var ds=deals(),idx=ds.findIndex(function(x){return String(x.id)===String(d.id)});d.status=projectStatusFromDeal(d);syncSuiviToOutcome(d); if(idx>=0)ds[idx]=d;else ds.push(d);saveDeals(ds);syncProject(d)}
+  function saveDeal(d){var ds=deals(),idx=ds.findIndex(function(x){return String(x.id)===String(d.id)});d.status=projectStatusFromDeal(d);syncSuiviToOutcome(d); if(idx>=0)ds[idx]=d;else ds.push(d);saveDeals(ds);syncProject(d);try{syncDealToDeliveries(d);}catch(e){try{syncAllDeliveries();}catch(_){}}}
   function syncProject(d){try{var ps=projects(),changed=false;ps.forEach(function(p){if(String(p.id||p.projectId||'')===String(d.projectId||d.id)){p.status=d.status||projectStatusFromDeal(d);p.resultStatus=p.status;p.resultDate=today();changed=true;}});if(changed)DB.saveProjects(ps)}catch(e){}}
   function ensureProjectDeals(){var ds=deals();var changed=false;projects().forEach(function(p){var pid=p.id||p.projectId;if(!pid)return;if(ds.some(function(d){return String(d.projectId)===String(pid)}))return;var c=clients().find(function(x){return String(x.tva||'')===String(p.tva||'')})||{};var q=Math.max(1,i(p.nb||p.qty||p.quantite||p.camions||1));var psk=(typeof resolveProjectSiteKey==='function'?resolveProjectSiteKey(p):'')||p.siteKey||'';var st=p.status||'EN_COURS';var lineRes=(st==='FUTUR'||st==='REPORTE'||st==='REPORTÉ')?'FUTUR':(isClosedOutcome(st)?normOutcome(st):'EN_COURS');var suivi=isClosedOutcome(st)||isClosedOutcome(lineRes)?normOutcome(isClosedOutcome(st)?st:lineRes):'PROPO_A_FAIRE';ds.push({id:uid('deal'),projectId:pid,siteKey:psk,tva:p.tva||'',client:p.client||p.nom||c.nom||'',created:p.created||p.date||today(),comment:p.comment||p.commentaire||'',status:st,suiviStatus:suivi,lines:[{id:uid('line'),created:p.created||p.date||today(),type:p.type||p.typeVehicule||'Tracteur',model:p.model||p.modele||'',qty:q,result:lineRes}]});changed=true;});ds.forEach(function(d){arr(d.lines).forEach(function(l){if(l.result)return;if(i(l.wonQty)>0){l.result='GAGNE';changed=true;}else if(i(l.lostQty)>0){l.result='PERDU';changed=true;}else if(i(l.abandonQty)>0){l.result='ABANDON';changed=true;}else if(i(l.reportQty)>0){l.result='FUTUR';changed=true;}});var st=projectStatusFromDeal(d);if(st&&st!==d.status){d.status=st;changed=true;}if(syncSuiviToOutcome(d))changed=true;});if(changed)saveDeals(ds);return ds}
   function distinctCarrosseries(){var s=new Set(['Fourgon','Benne','Frigorifique','Plateau','Citerne','Ampliroll','Toupie','Porte-conteneur','Savoyarde','Autre']);vehicles().forEach(function(v){if(v.carrosserie)s.add(v.carrosserie)});return Array.from(s).sort()}
@@ -10260,9 +10260,119 @@ document.addEventListener('DOMContentLoaded',function(){
   function primeComm(d){if(n(d.marginPct)<7)return 0;return Math.round(margeEuroLine(d)*3)/100*lineQty(d)}
   function totalComm(d){return orderComm(d)+maintComm(d.maintenance,d.qty)+paccarComm(d)+primeComm(d)+n(d.exceptionalPrime)*lineQty(d)}
   function receivedComm(d){return (d.rcvOrder?orderComm(d):0)+(d.rcvMaint?maintComm(d.maintenance,d.qty):0)+(d.rcvPaccar?paccarComm(d):0)+(d.rcvPrime?primeComm(d):0)}
-  function syncDeliveryFromLine(d,l){var liv=deliveries();var source=d.id+'|'+l.id;var idx=liv.findIndex(function(x){return String(x.sourceId)===String(source)});if(lineResult(l)!=='GAGNE'){if(idx>=0){liv.splice(idx,1);saveDeliveries(liv)}return}var row=idx>=0?liv[idx]:{};row=Object.assign(row,{id:row.id||uid('liv'),sourceId:source,dealId:d.id,projectId:d.projectId||'',siteKey:d.siteKey||'',tva:d.tva||'',client:d.client||'',created:row.created||today(),qty:lineQty(l),type:l.type||'',model:l.model||'',carrosserie:l.carrosserie||'',orderDate:l.orderDate||row.orderDate||'',deliveryDate:l.deliveryDate||row.deliveryDate||'',productionNo:l.productionNo||row.productionNo||'',bodybuilder:l.bodybuilder||row.bodybuilder||'',vnvo:l.vnvo||row.vnvo||'VN',maintenance:l.maintenance||row.maintenance||'Non',lessor:l.banque||l.lessor||row.lessor||'',banque:l.banque||row.banque||'',paccar:l.paccar||row.paccar||'Non',marginPct:l.marginPct||row.marginPct||'',salePrice:l.salePrice!=null?l.salePrice:(row.salePrice||''),exceptionalPrime:n(l.exceptionalPrime!=null?l.exceptionalPrime:row.exceptionalPrime),prime:n(l.prime!=null?l.prime:row.prime)});if(idx>=0)liv[idx]=row;else liv.push(row);saveDeliveries(liv)}
-  function syncAllDeliveries(){deals().forEach(function(d){arr(d.lines).forEach(function(l){syncDeliveryFromLine(d,l)})})}
+  // Deal line = source of truth for projet fields mirrored into deliveries/commissions.
+  // Legacy bug: match only sourceId "deal|lineId" missed rows keyed as "deal|idx", then
+  // `l.field||row.field` kept stale delivery values — Affaires edits looked ignored in COMMISSIONS.
+  function lineSourceKey(d,l,idx){return String(d&&d.id||'deal')+'|'+String((l&&l.id)!=null&&l.id!==''?l.id:idx);}
+  function lineSourceKeys(d,l,idx){
+    var keys=[], idPart=(l&&l.id)!=null&&String(l.id)!==''?String(l.id):'';
+    if(idPart)keys.push(String(d.id)+'|'+idPart);
+    keys.push(String(d.id)+'|'+String(idx));
+    return keys;
+  }
+  function findDeliveryForLine(liv,d,l,idx){
+    var keys=lineSourceKeys(d,l,idx);
+    var i=liv.findIndex(function(x){return keys.indexOf(String(x.sourceId||''))>=0;});
+    if(i>=0)return i;
+    var lineKeys=[];
+    if((l&&l.id)!=null&&String(l.id)!=='')lineKeys.push(String(l.id));
+    lineKeys.push(String(idx));
+    return liv.findIndex(function(x){
+      return String(x.dealId||'')===String(d.id||'') && lineKeys.indexOf(String(x.sourceLineId||''))>=0;
+    });
+  }
+  function dealField(v, fallback){
+    // undefined/null → keep legacy delivery value once; '' is intentional clear from Affaires.
+    if(v===undefined||v===null)return fallback;
+    return v;
+  }
+  function persistDeliveriesList(liv){
+    try{if(typeof window.saveDeliveries==='function'){window.saveDeliveries(arr(liv));return;}}catch(e){}
+    saveDeliveries(liv);
+  }
+  function syncDeliveryFromLine(d,l,idxHint){
+    var liv=deliveries();
+    var idx=idxHint;
+    if(idx==null||idx<0){
+      idx=arr(d&&d.lines).findIndex(function(x){return x===l || (l&&l.id&&x&&String(x.id)===String(l.id));});
+      if(idx<0)idx=0;
+    }
+    var source=lineSourceKey(d,l,idx);
+    var found=findDeliveryForLine(liv,d,l,idx);
+    if(lineResult(l)!=='GAGNE'){
+      if(found>=0){liv.splice(found,1);persistDeliveriesList(liv);}
+      // Drop orphan aliases for the same line (deal|idx vs deal|id).
+      var keys=lineSourceKeys(d,l,idx);
+      var pruned=liv.filter(function(x){
+        if(String(x.dealId||'')!==String(d.id||''))return true;
+        if(keys.indexOf(String(x.sourceId||''))>=0)return false;
+        var sk=String(x.sourceLineId||'');
+        if((l&&l.id)!=null&&String(l.id)!==''&&sk===String(l.id))return false;
+        if(sk===String(idx))return false;
+        return true;
+      });
+      if(pruned.length!==liv.length)persistDeliveriesList(pruned);
+      return;
+    }
+    var row=found>=0?liv[found]:{};
+    // Preserve payment flags / per-unit state; overwrite all projet fields from deal line.
+    row=Object.assign({},row,{
+      id:row.id||uid('liv'),
+      sourceId:source,
+      sourceLineId:String((l&&l.id)!=null&&l.id!==''?l.id:idx),
+      dealId:d.id,
+      projectId:d.projectId||'',
+      siteKey:d.siteKey||'',
+      tva:d.tva||'',
+      client:d.client||'',
+      created:row.created||l.created||today(),
+      qty:lineQty(l),
+      type:dealField(l.type,''),
+      model:dealField(l.model,''),
+      carrosserie:dealField(l.carrosserie,''),
+      orderDate:dealField(l.orderDate,''),
+      deliveryDate:dealField(l.deliveryDate,''),
+      productionNo:dealField(l.productionNo,''),
+      bodybuilder:dealField(l.bodybuilder!=null?l.bodybuilder:l.carrossier,''),
+      vnvo:dealField(l.vnvo,'VN')||'VN',
+      maintenance:dealField(l.maintenance,'Non')||'Non',
+      lessor:dealField(l.banque!=null&&l.banque!==''?l.banque:l.lessor,''),
+      banque:dealField(l.banque,''),
+      paccar:dealField(l.paccar,(String(l.banque||'')==='PACCAR FINANCE'?'Oui':'Non')),
+      marginPct:dealField(l.marginPct,''),
+      salePrice:l.salePrice!=null?l.salePrice:'',
+      exceptionalPrime:n(l.exceptionalPrime),
+      prime:n(l.prime),
+      rcvOrder:!!row.rcvOrder,
+      rcvMaint:!!row.rcvMaint,
+      rcvPaccar:!!row.rcvPaccar,
+      rcvPrime:!!row.rcvPrime,
+      rcvEx:!!row.rcvEx,
+      units:row.units
+    });
+    if(found>=0)liv[found]=row; else liv.push(row);
+    // Remove duplicate aliases for this line (keep the canonical row we just wrote).
+    var keepId=row.id;
+    var keys=lineSourceKeys(d,l,idx);
+    liv=liv.filter(function(x){
+      if(x===row||String(x.id)===String(keepId))return true;
+      if(String(x.dealId||'')!==String(d.id||''))return true;
+      if(keys.indexOf(String(x.sourceId||''))>=0)return false;
+      var sk=String(x.sourceLineId||'');
+      if((l&&l.id)!=null&&String(l.id)!==''&&sk===String(l.id))return false;
+      if(sk===String(idx))return false;
+      return true;
+    });
+    persistDeliveriesList(liv);
+  }
+  function syncDealToDeliveries(d){
+    if(!d)return;
+    arr(d.lines).forEach(function(l,idx){syncDeliveryFromLine(d,l,idx);});
+  }
+  function syncAllDeliveries(){deals().forEach(function(d){syncDealToDeliveries(d);});}
   window.syncAllDeliveries=syncAllDeliveries;
+  window.syncDealToDeliveries=syncDealToDeliveries;
+
   function openLineModal(dealId,idx){var ds=ensureProjectDeals(),d=ds.find(function(x){return String(x.id)===String(dealId)});if(!d)return;d.lines=arr(d.lines);var l=Object.assign({id:uid('line'),created:today(),type:'Tracteur',model:'',qty:1,result:'EN_COURS',vnvo:'VN',maintenance:'Non',paccar:'Non'},idx>=0?d.lines[idx]:{});var r=lineResult(l);var body=''
     +'<div class="form-group"><label class="form-label">Résultat</label><select class="form-input" id="v32-res"><option value="EN_COURS" '+(r==='EN_COURS'?'selected':'')+'>EN COURS</option><option value="FUTUR" '+(r==='FUTUR'?'selected':'')+'>REPORTÉ / FUTUR</option><option value="GAGNE" '+(r==='GAGNE'?'selected':'')+'>GAGNÉ</option><option value="PERDU" '+(r==='PERDU'?'selected':'')+'>PERDU</option><option value="ABANDON" '+(r==='ABANDON'?'selected':'')+'>ABANDON</option></select></div>'
     +'<div class="form-group"><label class="form-label">Type véhicule</label><select class="form-input" id="v32-type"><option '+(l.type==='Tracteur'?'selected':'')+'>Tracteur</option><option '+(l.type==='Porteur'?'selected':'')+'>Porteur</option></select></div>'
@@ -10283,14 +10393,15 @@ document.addEventListener('DOMContentLoaded',function(){
     +'<div id="v32-marge-preview" style="font-size:12px;color:var(--text2);margin:-4px 0 8px;"></div>'
     +'<div class="form-group"><label class="form-label">Banque</label><select class="form-input" id="v32-banque">'+bankOptions(l)+'</select></div>'
     +'<div class="form-group"><label class="form-label">Prime exceptionnelle (€)</label><input type="number" step="1" class="form-input" id="v32-ex" value="'+esc(l.exceptionalPrime||0)+'"></div>';
-    openModal(idx>=0?'Modifier véhicule affaire':'Ajouter véhicule affaire',body,[{label:'Annuler',cls:'btn-ghost'},{label:'Enregistrer',cls:'btn-primary',action:function(){var res=byId('v32-res').value,type=byId('v32-type').value;if(res==='GAGNE'&&type==='Porteur'&&!String(byId('v32-body').value||'').trim()){toastMsg('Carrossier obligatoire pour un porteur gagné');return}if(res==='PERDU'&&!String(byId('v32-conc').value||'').trim()){toastMsg('Renseigne la marque concurrente pour un véhicule perdu');return}var banque=byId('v32-banque').value||'';var price=n(byId('v32-price').value);var pctRaw=byId('v32-margin').value||'';var pct=n(pctRaw);var margeEuro=price>0?Math.round(price*pct)/100:0;var primeMarge=pct>=7?Math.round(margeEuro*3)/100:0;var nl=Object.assign({},l,{id:l.id||uid('line'),created:l.created||today(),result:res,type:type,model:byId('v32-model').value||'',qty:i(byId('v32-qty').value)||1,carrosserie:byId('v32-carrosserie').value||'',concurrent:res==='PERDU'?byId('v32-conc').value:'',lossComment:(res==='PERDU'||res==='ABANDON')?byId('v32-loss').value:'',orderDate:byId('v32-order').value||'',deliveryDate:byId('v32-delivery').value||'',productionNo:byId('v32-prod').value||'',bodybuilder:byId('v32-body').value||'',vnvo:byId('v32-vnvo').value||'VN',maintenance:byId('v32-maint').value||'Non',banque:banque,lessor:banque,paccar:banque==='PACCAR FINANCE'?'Oui':'Non',salePrice:price||'',marginPct:pctRaw,marginEuro:margeEuro,exceptionalPrime:n(byId('v32-ex').value),prime:primeMarge});if(idx>=0)d.lines[idx]=nl;else d.lines.push(nl);saveDeal(d);syncDeliveryFromLine(d,nl);renderAffaires();try{if(typeof renderCommissions==='function')renderCommissions();}catch(e){}try{if(typeof window.refreshLinkedAfterAffaireChange==='function')window.refreshLinkedAfterAffaireChange(d);}catch(e){}toastMsg('Véhicule affaire enregistré')}}]);
+    openModal(idx>=0?'Modifier véhicule affaire':'Ajouter véhicule affaire',body,[{label:'Annuler',cls:'btn-ghost'},{label:'Enregistrer',cls:'btn-primary',action:function(){var res=byId('v32-res').value,type=byId('v32-type').value;if(res==='GAGNE'&&type==='Porteur'&&!String(byId('v32-body').value||'').trim()){toastMsg('Carrossier obligatoire pour un porteur gagné');return}if(res==='PERDU'&&!String(byId('v32-conc').value||'').trim()){toastMsg('Renseigne la marque concurrente pour un véhicule perdu');return}var banque=byId('v32-banque').value||'';var price=n(byId('v32-price').value);var pctRaw=byId('v32-margin').value||'';var pct=n(pctRaw);var margeEuro=price>0?Math.round(price*pct)/100:0;var primeMarge=pct>=7?Math.round(margeEuro*3)/100:0;var nl=Object.assign({},l,{id:l.id||uid('line'),created:l.created||today(),result:res,type:type,model:byId('v32-model').value||'',qty:i(byId('v32-qty').value)||1,carrosserie:byId('v32-carrosserie').value||'',concurrent:res==='PERDU'?byId('v32-conc').value:'',lossComment:(res==='PERDU'||res==='ABANDON')?byId('v32-loss').value:'',orderDate:byId('v32-order').value||'',deliveryDate:byId('v32-delivery').value||'',productionNo:byId('v32-prod').value||'',bodybuilder:byId('v32-body').value||'',vnvo:byId('v32-vnvo').value||'VN',maintenance:byId('v32-maint').value||'Non',banque:banque,lessor:banque,paccar:banque==='PACCAR FINANCE'?'Oui':'Non',salePrice:price||'',marginPct:pctRaw,marginEuro:margeEuro,exceptionalPrime:n(byId('v32-ex').value),prime:primeMarge});if(idx>=0)d.lines[idx]=nl;else d.lines.push(nl);var lineIdx=idx>=0?idx:(d.lines.length-1);saveDeal(d);syncDeliveryFromLine(d,nl,lineIdx);renderAffaires();try{if(typeof renderCommissions==='function')renderCommissions();}catch(e){}try{if(typeof window.refreshLinkedAfterAffaireChange==='function')window.refreshLinkedAfterAffaireChange(d);}catch(e){}toastMsg('Véhicule affaire enregistré')}}]);
     setTimeout(function(){function paintMarge(){var price=n((byId('v32-price')||{}).value),pct=n((byId('v32-margin')||{}).value);var me=price>0?Math.round(price*pct)/100:0;var pr=pct>=7?Math.round(me*3)/100:0;var box=byId('v32-marge-preview');if(box)box.textContent='Marge : '+me.toLocaleString('fr-FR')+' € · Prime marge : '+pr.toLocaleString('fr-FR')+' €';}var p=byId('v32-price'),m=byId('v32-margin');if(p)p.oninput=paintMarge;if(m)m.oninput=paintMarge;paintMarge();},0);
   }
-  function duplicateLine(dealId,idx){var ds=ensureProjectDeals(),d=ds.find(function(x){return String(x.id)===String(dealId)});if(!d||!d.lines||!d.lines[idx])return;var cp=JSON.parse(JSON.stringify(d.lines[idx]));cp.id=uid('line');cp.created=today();d.lines.splice(idx+1,0,cp);saveDeal(d);syncDeliveryFromLine(d,cp);renderAffaires();toastMsg('Véhicule dupliqué')}
+  function duplicateLine(dealId,idx){var ds=ensureProjectDeals(),d=ds.find(function(x){return String(x.id)===String(dealId)});if(!d||!d.lines||!d.lines[idx])return;var cp=JSON.parse(JSON.stringify(d.lines[idx]));cp.id=uid('line');cp.created=today();d.lines.splice(idx+1,0,cp);saveDeal(d);syncDeliveryFromLine(d,cp,idx+1);renderAffaires();try{if(typeof renderCommissions==='function')renderCommissions();}catch(e){}toastMsg('Véhicule dupliqué')}
   window.openLineModal=openLineModal;
   window.saveDeal=saveDeal;
   window.ensureProjectDeals=ensureProjectDeals;
   window.syncDeliveryFromLine=syncDeliveryFromLine;
+  window.syncDealToDeliveries=syncDealToDeliveries;
   var SUIVI_PIPELINE_OPTS=[
     {v:'PROPO_A_FAIRE',l:'PROPO À FAIRE'},
     {v:'EN_ATTENTE_ELEMENTS',l:'EN ATTENTE ÉLÉMENTS'},
@@ -12952,29 +13063,108 @@ document.addEventListener('DOMContentLoaded',function(){
     return out;
   }
   function syncWonDealsToDeliveriesFinal(){
-    var ds=allDealsForComm(), liv=getDeliveries(), changed=false;
+    var ds=allDealsForComm(), liv=getDeliveries().slice(), changed=false;
+    var kept=[];
+    function pickDeal(v, def){
+      if(v!==undefined&&v!==null)return v;
+      return def!=null?def:'';
+    }
+    function findIdx(d,l,idx){
+      var idPart=(l&&l.id)!=null&&String(l.id)!==''?String(l.id):'';
+      var keys=[];
+      if(idPart)keys.push(String(d.id)+'|'+idPart);
+      keys.push(String(d.id)+'|'+String(idx));
+      var i=liv.findIndex(function(x){return keys.indexOf(String(x.sourceId||''))>=0;});
+      if(i>=0)return i;
+      var lineKeys=[];
+      if(idPart)lineKeys.push(idPart);
+      lineKeys.push(String(idx));
+      return liv.findIndex(function(x){
+        return String(x.dealId||'')===String(d.id||'') && lineKeys.indexOf(String(x.sourceLineId||''))>=0;
+      });
+    }
+    var usedLivIdx={};
     ds.forEach(function(d){
       var dealWon=String(d.finalStatus||d.status||'').toUpperCase().replace(/É/g,'E')==='GAGNE';
       arr(d.lines).forEach(function(l,idx){
-      var q=lineWon(l);
-      if(q<=0&&dealWon)q=Math.max(1,Number(l.qty||l.quantity||l.plannedQty||1)||1);
-      if(q<=0)return;
-      var source=String(d.id||'deal')+'|'+String(l.id||idx);
-      var i=liv.findIndex(function(x){return String(x.sourceId||'')===source || (String(x.dealId||'')===String(d.id||'') && String(x.sourceLineId||'')===String(l.id||idx));});
-      var base={
-        id:(i>=0&&liv[i].id)||('liv_'+Date.now()+'_'+idx+'_'+Math.floor(Math.random()*9999)),
-        sourceId:source,sourceLineId:String(l.id||idx),dealId:d.id||'',projectId:d.projectId||'',siteKey:d.siteKey||'',tva:d.tva||'',client:d.client||'',
-        qty:q,type:l.type||'',model:l.model||'',carrosserie:l.carrosserie||'',
-        orderDate:l.orderDate||((i>=0&&liv[i].orderDate)||''),deliveryDate:l.deliveryDate||((i>=0&&liv[i].deliveryDate)||''),productionNo:l.productionNo||((i>=0&&liv[i].productionNo)||''),
-        bodybuilder:l.bodybuilder||l.carrossier||((i>=0&&liv[i].bodybuilder)||''),vnvo:l.vnvo||((i>=0&&liv[i].vnvo)||'VN'),maintenance:l.maintenance||((i>=0&&liv[i].maintenance)||'Non'),
-        lessor:l.banque||l.lessor||l.bailleur||((i>=0&&liv[i].lessor)||''),banque:l.banque||((i>=0&&liv[i].banque)||''),paccar:l.paccar||((i>=0&&liv[i].paccar)||'Non'),prime:num(l.prime!=null?l.prime:(i>=0?liv[i].prime:0)),marginPct:l.marginPct||((i>=0&&liv[i].marginPct)||''),salePrice:(l.salePrice!=null?l.salePrice:(i>=0?liv[i].salePrice:'')),exceptionalPrime:num(l.exceptionalPrime!=null?l.exceptionalPrime:(i>=0?liv[i].exceptionalPrime:0)),
-        created:(i>=0&&liv[i].created)||l.created||d.created||todayISO(),rcvOrder:!!(i>=0&&liv[i].rcvOrder),rcvMaint:!!(i>=0&&liv[i].rcvMaint),rcvPaccar:!!(i>=0&&liv[i].rcvPaccar),rcvPrime:!!(i>=0&&liv[i].rcvPrime)
-      };
-      if(i>=0)liv[i]=Object.assign({},liv[i],base); else liv.push(base);
-      changed=true;
-    })});
-    if(changed)saveDeliveries(liv);
-    return liv;
+        var q=lineWon(l);
+        if(q<=0&&dealWon)q=Math.max(1,Number(l.qty||l.quantity||l.plannedQty||1)||1);
+        if(q<=0)return;
+        var source=String(d.id||'deal')+'|'+String((l&&l.id)!=null&&l.id!==''?l.id:idx);
+        var i=findIdx(d,l,idx);
+        // Prefer an unused match if findIdx hit an already-claimed row
+        if(i>=0&&usedLivIdx[i]){
+          i=liv.findIndex(function(x,xi){
+            if(usedLivIdx[xi])return false;
+            return String(x.dealId||'')===String(d.id||'') && (String(x.sourceId||'')===source || String(x.sourceLineId||'')===String((l&&l.id)!=null&&l.id!==''?l.id:idx));
+          });
+        }
+        var prev=i>=0?liv[i]:{};
+        var base={
+          id:(i>=0&&prev.id)||('liv_'+Date.now()+'_'+idx+'_'+Math.floor(Math.random()*9999)),
+          sourceId:source,
+          sourceLineId:String((l&&l.id)!=null&&l.id!==''?l.id:idx),
+          dealId:d.id||'',projectId:d.projectId||'',siteKey:d.siteKey||'',tva:d.tva||'',client:d.client||'',
+          qty:q,
+          type:pickDeal(l.type,''),
+          model:pickDeal(l.model,''),
+          carrosserie:pickDeal(l.carrosserie,''),
+          orderDate:pickDeal(l.orderDate,''),
+          deliveryDate:pickDeal(l.deliveryDate,''),
+          productionNo:pickDeal(l.productionNo,''),
+          bodybuilder:pickDeal(l.bodybuilder!=null?l.bodybuilder:l.carrossier,''),
+          vnvo:pickDeal(l.vnvo,'VN')||'VN',
+          maintenance:pickDeal(l.maintenance,'Non')||'Non',
+          lessor:pickDeal(l.banque!=null&&l.banque!==''?l.banque:(l.lessor||l.bailleur),''),
+          banque:pickDeal(l.banque,''),
+          paccar:pickDeal(l.paccar,(String(l.banque||'')==='PACCAR FINANCE'?'Oui':'Non')),
+          prime:num(l.prime!=null?l.prime:0),
+          marginPct:pickDeal(l.marginPct,''),
+          salePrice:(l.salePrice!=null?l.salePrice:''),
+          exceptionalPrime:num(l.exceptionalPrime!=null?l.exceptionalPrime:0),
+          created:prev.created||l.created||d.created||todayISO(),
+          rcvOrder:!!prev.rcvOrder,rcvMaint:!!prev.rcvMaint,rcvPaccar:!!prev.rcvPaccar,rcvPrime:!!prev.rcvPrime,rcvEx:!!prev.rcvEx,
+          units:prev.units
+        };
+        kept.push(base);
+        if(i>=0)usedLivIdx[i]=1;
+        changed=true;
+      });
+    });
+    // Rebuild deliveries: kept won rows (deal SoT) + unrelated rows not tied to a kept deal/line alias.
+    var keptIds={}; kept.forEach(function(k){keptIds[String(k.id)]=1;});
+    var keptAlias={};
+    kept.forEach(function(k){
+      keptAlias[String(k.dealId)+'|'+String(k.sourceLineId)]=1;
+      keptAlias[String(k.sourceId)]=1;
+    });
+    var out=kept.slice();
+    liv.forEach(function(x,xi){
+      if(!x)return;
+      if(keptIds[String(x.id)])return;
+      if(usedLivIdx[xi])return;
+      var dealId=String(x.dealId||'');
+      if(dealId){
+        var a1=dealId+'|'+String(x.sourceLineId||'');
+        var a2=String(x.sourceId||'');
+        if(keptAlias[a1]||keptAlias[a2])return; // orphan duplicate of a kept line
+        // Also drop deal|idx aliases when deal|lineId is kept
+        var parts=a2.split('|');
+        if(parts.length===2&&kept.some(function(k){return String(k.dealId)===dealId && (String(k.sourceLineId)===parts[1]||String(k.id)===String(x.id));}))return;
+      }
+      out.push(x);
+    });
+    if(out.length!==liv.length)changed=true;
+    // Detect field updates vs previous
+    if(!changed){
+      // still save if any kept row differs from previous matching id
+      kept.forEach(function(k){
+        var prev=liv.find(function(x){return String(x.id)===String(k.id);});
+        if(!prev||prev.model!==k.model||prev.orderDate!==k.orderDate||prev.deliveryDate!==k.deliveryDate||prev.banque!==k.banque||String(prev.salePrice)!==String(k.salePrice)||String(prev.marginPct)!==String(k.marginPct)||prev.productionNo!==k.productionNo||prev.maintenance!==k.maintenance||prev.vnvo!==k.vnvo||prev.bodybuilder!==k.bodybuilder)changed=true;
+      });
+    }
+    if(changed)saveDeliveries(out);
+    return out;
   }
   function payYm(v){var m=ym(v);if(!m)return '';var y=Number(m.slice(0,4)),mo=Number(m.slice(5,7))+1;if(mo>12){mo=1;y++;}return y+'-'+(mo<10?'0':'')+mo;}
   function truckCopies(raw){
