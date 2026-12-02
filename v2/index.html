@@ -464,7 +464,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-02-v2-affaires-commissions-bidir-sync-001';
+const APP_BUILD='2026-12-02-v2-client-won-units-qty-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3009,6 +3009,114 @@ function getProjectsForSite(c, sk){
   });
   return out;
 }
+/** Linked Affaire (hotDeal) for a project — source of truth for unit counts. */
+function findHotDealForProject(p){
+  if(!p)return null;
+  var pid=String(p.id||p.projectId||'');
+  var hid=String(p.hotDealId||'');
+  var deals=[];
+  try{if(typeof getHotDeals==='function')deals=getHotDeals()||[];}catch(e){deals=[];}
+  if(!deals.length){try{deals=(DB.get&&DB.get('hotDeals'))||[];}catch(e){deals=[];}}
+  deals=Array.isArray(deals)?deals:[];
+  if(hid){var byId=deals.find(function(d){return String(d&&d.id||'')===hid;});if(byId)return byId;}
+  if(pid){var byPid=deals.find(function(d){return String(d&&d.projectId||'')===pid;});if(byPid)return byPid;}
+  return null;
+}
+function _normLineOutcome(v){
+  v=String(v||'').toUpperCase().replace(/É/g,'E').replace(/\s+/g,'_');
+  if(v==='REPORTE'||v==='REPORTÉ')return 'FUTUR';
+  if(v==='GAGNEE'||v==='WON')return 'GAGNE';
+  return v;
+}
+function _outcomeWordFr(r,q){
+  var n=Math.max(1,parseInt(q,10)||1);
+  if(r==='GAGNE')return n>1?'gagnés':'gagné';
+  if(r==='PERDU')return n>1?'perdus':'perdu';
+  if(r==='ABANDON')return 'abandon';
+  if(r==='FUTUR')return n>1?'futurs':'futur';
+  return 'en cours';
+}
+/**
+ * Count Tracteur/VN (etc.) from Affaire lines using qty/qté — not 1 per line.
+ * Modern lines: {qty:N, result:'GAGNE'}. Legacy: wonQty/lostQty splits.
+ */
+function projectDealUnitsSummary(p, dealOverride){
+  var fallbackQty=Math.max(0,parseInt((p&&(p.camions||p.nb||p.qty||p.quantity||p.quantite))||0,10)||0);
+  var fallbackType=String((p&&(p.type||p.typeVehicule))||'').trim();
+  var fallbackStatus=_normLineOutcome((p&&(p.status||p.resultStatus))||'EN_COURS');
+  var deal=dealOverride||findHotDealForProject(p);
+  var lines=(deal&&Array.isArray(deal.lines))?deal.lines:[];
+  var buckets={}, order=[], total=0, won=0, types=[];
+  function addBucket(type,vnvo,result,q){
+    q=Math.max(0,parseInt(q,10)||0); if(q<=0)return;
+    var t=String(type||'Tracteur').trim()||'Tracteur';
+    var v=String(vnvo||'').trim().toUpperCase();
+    if(v==='OCCASION')v='VO';
+    if(v!=='VN'&&v!=='VO')v='';
+    var r=_normLineOutcome(result||'EN_COURS')||'EN_COURS';
+    var key=t+'|'+v+'|'+r;
+    if(!buckets[key]){buckets[key]={type:t,vnvo:v,result:r,qty:0};order.push(key);}
+    buckets[key].qty+=q;
+    total+=q;
+    if(r==='GAGNE')won+=q;
+    if(types.indexOf(t)<0)types.push(t);
+  }
+  lines.forEach(function(l){
+    if(!l)return;
+    var qBase=Math.max(0,parseInt(l.qty||l.quantity||l.qte||l.qté||l.plannedQty||0,10)||0);
+    var w=Math.max(0,parseInt(l.wonQty||l.gagne||l.qtyGagne||0,10)||0);
+    var lost=Math.max(0,parseInt(l.lostQty||l.perdu||0,10)||0);
+    var ab=Math.max(0,parseInt(l.abandonQty||0,10)||0);
+    var fut=Math.max(0,parseInt(l.reportQty||0,10)||0);
+    var res=_normLineOutcome(l.result||l.status||'');
+    var type=l.type||l.typeVehicule||fallbackType||'Tracteur';
+    var vnvo=l.vnvo||l.voVn||l.VOVN||'';
+    if(res==='GAGNE'||res==='PERDU'||res==='ABANDON'||res==='FUTUR'||res==='EN_COURS'){
+      // Whole-line outcome: use line qty (fallback wonQty for GAGNE if qty missing).
+      var q=qBase;
+      if(res==='GAGNE'&&w>0&&!qBase)q=w;
+      else if(res==='PERDU'&&lost>0&&!qBase)q=lost;
+      else if(res==='ABANDON'&&ab>0&&!qBase)q=ab;
+      else if(res==='FUTUR'&&fut>0&&!qBase)q=fut;
+      if(!q)q=Math.max(1,qBase||w||lost||ab||fut||1);
+      addBucket(type,vnvo,res,q);
+      return;
+    }
+    // Legacy multi-qty fields without a single result.
+    if(w||lost||ab||fut){
+      if(w)addBucket(type,vnvo,'GAGNE',w);
+      if(lost)addBucket(type,vnvo,'PERDU',lost);
+      if(ab)addBucket(type,vnvo,'ABANDON',ab);
+      if(fut)addBucket(type,vnvo,'FUTUR',fut);
+      var used=w+lost+ab+fut;
+      if(qBase>used)addBucket(type,vnvo,'EN_COURS',qBase-used);
+      return;
+    }
+    addBucket(type,vnvo,'EN_COURS',Math.max(1,qBase||1));
+  });
+  var bits=[];
+  order.forEach(function(k){
+    var b=buckets[k];
+    // Show VO explicitly; omit default VN to keep "2 Tracteur gagnés".
+    var label=b.type+(b.vnvo==='VO'?(' VO'):'');
+    bits.push(b.qty+' '+label+' '+_outcomeWordFr(b.result,b.qty));
+  });
+  if(!bits.length){
+    var fq=fallbackQty||0;
+    var label=(fallbackType||'camion')+(fq!==1&&!fallbackType?'s':'');
+    if(fallbackType)bits.push((fq||0)+' '+fallbackType+' '+_outcomeWordFr(fallbackStatus,fq||1));
+    else bits.push((fq||0)+' camion(s)'+(fallbackStatus&&fallbackStatus!=='EN_COURS'?(' · '+fallbackStatus):''));
+    total=fq; if(fallbackStatus==='GAGNE')won=fq;
+  }
+  return {text:bits.join(' · '), total:total, won:won, types:types.join(' / '), buckets:buckets};
+}
+function projectSheetUnitsLabel(p){
+  try{
+    var s=projectDealUnitsSummary(p);
+    if(s&&s.text)return s.text;
+  }catch(e){}
+  return String((p&&(p.camions||p.nb))||'0')+' camion(s) · '+String((p&&p.type)||'');
+}
 function matchesGF(v,screen){
   if(screen==='marche')return typeof matchesMarcheVehicle==='function'?matchesMarcheVehicle(v):true;
   return true;
@@ -5199,7 +5307,7 @@ function openSiteSheet(sk){
   } else {
     badges.push('<span class="badge" style="background:var(--bg3);color:var(--text2);border:1px solid var(--border);">BADGES MÉTIER PORTÉS PAR LE SITE PRINCIPAL</span>');
   }
-  var projHtml=projects.map(function(p){return '<div class="proj-card" data-pid="'+escH(p.id||'')+'" data-tva="'+escH(c.tva||'')+'" style="position:relative;padding-right:78px;"><span class="proj-status s-'+String(p.status||'').toLowerCase().replace('_','-')+'">'+escH(p.status||'—')+'</span><div style="font-size:12px;font-weight:600;">'+escH(p.camions||p.nb||'0')+' camion(s) · '+escH(p.type||'')+'</div><div style="font-size:10px;color:var(--text3);">'+escH(p.date||p.mois||'')+' '+escH(p.commentaire||p.comment||'')+'</div><button type="button" class="btn btn-red btn-sm btn-del-proj-sheet" data-pid="'+escH(p.id||'')+'" data-tva="'+escH(c.tva||'')+'" data-sk="'+escH(sk)+'" style="position:absolute;top:8px;right:8px;font-size:9px;padding:4px 7px;">Supprimer</button></div>';}).join('')||'<div style="padding:0 0 6px;color:var(--text3);font-size:11px;">Aucun projet</div>';
+  var projHtml=projects.map(function(p){return '<div class="proj-card" data-pid="'+escH(p.id||'')+'" data-tva="'+escH(c.tva||'')+'" style="position:relative;padding-right:78px;"><span class="proj-status s-'+String(p.status||'').toLowerCase().replace('_','-')+'">'+escH(p.status||'—')+'</span><div style="font-size:12px;font-weight:600;">'+escH(projectSheetUnitsLabel(p))+'</div><div style="font-size:10px;color:var(--text3);">'+escH(p.date||p.mois||'')+' '+escH(p.commentaire||p.comment||'')+'</div><button type="button" class="btn btn-red btn-sm btn-del-proj-sheet" data-pid="'+escH(p.id||'')+'" data-tva="'+escH(c.tva||'')+'" data-sk="'+escH(sk)+'" style="position:absolute;top:8px;right:8px;font-size:9px;padding:4px 7px;">Supprimer</button></div>';}).join('')||'<div style="padding:0 0 6px;color:var(--text3);font-size:11px;">Aucun projet</div>';
   var histHtml='';
   var orderedHist=hist.map(function(h,i){return {h:h,i:i};});
   orderedHist.sort(function(a,b){return String(b.h.date||'').localeCompare(String(a.h.date||''));});
@@ -10238,7 +10346,7 @@ document.addEventListener('DOMContentLoaded',function(){
     return true;
   }
   function saveDeal(d){var ds=deals(),idx=ds.findIndex(function(x){return String(x.id)===String(d.id)});d.status=projectStatusFromDeal(d);syncSuiviToOutcome(d); if(idx>=0)ds[idx]=d;else ds.push(d);saveDeals(ds);syncProject(d);try{syncDealToDeliveries(d);}catch(e){try{syncAllDeliveries();}catch(_){}}}
-  function syncProject(d){try{var ps=projects(),changed=false;ps.forEach(function(p){if(String(p.id||p.projectId||'')===String(d.projectId||d.id)){p.status=d.status||projectStatusFromDeal(d);p.resultStatus=p.status;p.resultDate=today();changed=true;}});if(changed)DB.saveProjects(ps)}catch(e){}}
+  function syncProject(d){try{var ps=projects(),changed=false;ps.forEach(function(p){if(String(p.id||p.projectId||'')!==String(d.projectId||d.id))return;p.status=d.status||projectStatusFromDeal(d);p.resultStatus=p.status;p.resultDate=today();try{var sum=(typeof projectDealUnitsSummary==='function')?projectDealUnitsSummary(p,d):null;if(sum){if(sum.total>0)p.camions=sum.total;if(sum.types)p.type=sum.types;p.resultat=sum.text;p.resultatAffaire=sum.text;p.gagnesAffaire=sum.won;p.nb=sum.total;}}catch(_e){var qTot=0,qWon=0;arr(d.lines).forEach(function(l){var q=lineQty(l);qTot+=q;if(lineResult(l)==='GAGNE')qWon+=q;});if(qTot>0){p.camions=qTot;p.nb=qTot;}p.gagnesAffaire=qWon;}changed=true;});if(changed)DB.saveProjects(ps)}catch(e){}}
   function ensureProjectDeals(){var ds=deals();var changed=false;projects().forEach(function(p){var pid=p.id||p.projectId;if(!pid)return;if(ds.some(function(d){return String(d.projectId)===String(pid)}))return;var c=clients().find(function(x){return String(x.tva||'')===String(p.tva||'')})||{};var q=Math.max(1,i(p.nb||p.qty||p.quantite||p.camions||1));var psk=(typeof resolveProjectSiteKey==='function'?resolveProjectSiteKey(p):'')||p.siteKey||'';var st=p.status||'EN_COURS';var lineRes=(st==='FUTUR'||st==='REPORTE'||st==='REPORTÉ')?'FUTUR':(isClosedOutcome(st)?normOutcome(st):'EN_COURS');var suivi=isClosedOutcome(st)||isClosedOutcome(lineRes)?normOutcome(isClosedOutcome(st)?st:lineRes):'PROPO_A_FAIRE';ds.push({id:uid('deal'),projectId:pid,siteKey:psk,tva:p.tva||'',client:p.client||p.nom||c.nom||'',created:p.created||p.date||today(),comment:p.comment||p.commentaire||'',status:st,suiviStatus:suivi,lines:[{id:uid('line'),created:p.created||p.date||today(),type:p.type||p.typeVehicule||'Tracteur',model:p.model||p.modele||'',qty:q,result:lineRes}]});changed=true;});ds.forEach(function(d){arr(d.lines).forEach(function(l){if(l.result)return;if(i(l.wonQty)>0){l.result='GAGNE';changed=true;}else if(i(l.lostQty)>0){l.result='PERDU';changed=true;}else if(i(l.abandonQty)>0){l.result='ABANDON';changed=true;}else if(i(l.reportQty)>0){l.result='FUTUR';changed=true;}});var st=projectStatusFromDeal(d);if(st&&st!==d.status){d.status=st;changed=true;}if(syncSuiviToOutcome(d))changed=true;});if(changed)saveDeals(ds);return ds}
   function distinctCarrosseries(){var s=new Set(['Fourgon','Benne','Frigorifique','Plateau','Citerne','Ampliroll','Toupie','Porte-conteneur','Savoyarde','Autre']);vehicles().forEach(function(v){if(v.carrosserie)s.add(v.carrosserie)});return Array.from(s).sort()}
   function carrosserieOptions(v){return distinctCarrosseries().map(function(x){return '<option value="'+esc(x)+'" '+(String(v||'')===String(x)?'selected':'')+'>'+esc(x)+'</option>'}).join('')}
