@@ -73,6 +73,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 #plan-scroll{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;}
 .plan-table{border-collapse:separate;border-spacing:0;font-size:10px;min-width:max-content;}
 .plan-table th,.plan-table td{border-bottom:1px solid var(--border);border-right:1px solid var(--border);padding:3px 4px;text-align:center;white-space:nowrap;background:var(--bg);vertical-align:middle;}
+/* Séparateur légèrement plus marqué entre deux années (N-9…N), pas entre DAF/HORS */
+.plan-table th.plan-year-sep,.plan-table td.plan-year-sep{border-right:2px solid var(--border2);}
 .plan-table thead th{position:sticky;background:var(--bg3);color:var(--text3);font-size:8px;font-weight:800;letter-spacing:.2px;z-index:3;}
 .plan-table thead tr:first-child th{top:0;}
 .plan-table thead tr:nth-child(2) th{top:20px;}
@@ -464,7 +466,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-02-v2-affaires-commissions-bidir-sync-001';
+const APP_BUILD='2026-12-02-v2-plan-year-separators-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -17709,7 +17711,8 @@ document.addEventListener('DOMContentLoaded',function(){
     var n=pair?(pair[kind]||0):0;
     var soft=meta&&meta.soft?' plan-col-soft':'';
     var tot=meta&&meta.tot?' plan-col-tot':'';
-    var extra=tot||soft;
+    var ySep=meta&&meta.yearSep?' plan-year-sep':'';
+    var extra=(tot||soft)+ySep;
     var label=meta&&(meta.soft||meta.tot)?'<strong>'+n+'</strong>':String(n);
     if(!n)return '<td class="plan-zero'+extra+'">'+label+'</td>';
     var cls=(kind==='d'?'plan-daf':'plan-hors')+extra;
@@ -17878,19 +17881,23 @@ document.addEventListener('DOMContentLoaded',function(){
     html+='<th rowspan="2" title="VISITÉ / A VISITER / NE PAS VISITER">'+colBtn('visit','VISITES')+'</th>';
     html+='<th rowspan="2" class="plan-col-soft" title="Même score que la fiche : renouvelables, actifs, DAF, urgent.">'+colBtn('score','SCORE')+'</th>';
     for(yi=9;yi>=0;yi--){
-      html+='<th colspan="2">'+colBtn('n'+yi,String(n-yi))+'</th>';
-      sub.push(['n'+yi,'d'],['n'+yi,'h']);
+      // Bordure plus marquée après chaque année sauf la dernière (N) → séparation visuelle année↔année
+      var ySep=yi>0?' class="plan-year-sep"':'';
+      html+='<th colspan="2"'+ySep+'>'+colBtn('n'+yi,String(n-yi))+'</th>';
+      sub.push(['n'+yi,'d',false],['n'+yi,'h',yi>0]);
     }
     html+='<th colspan="2" class="plan-col-soft" title="Tracteurs immat. N-6 → N-4">'+colBtn('tr','TRACT. 4-6')+'</th>';
     html+='<th colspan="2" class="plan-col-soft" title="Porteurs immat. N-7 → N-5">'+colBtn('po','PORT. 5-7')+'</th>';
     html+='<th colspan="2" class="plan-col-tot" title="Total immat. N-10 → N-1">'+colBtn('tot','TOTAL 10 ANS')+'</th>';
-    sub.push(['tr','d'],['tr','h'],['po','d'],['po','h'],['tot','d'],['tot','h']);
+    sub.push(['tr','d',false],['tr','h',false],['po','d',false],['po','h',false],['tot','d',false],['tot','h',false]);
     html+='<th rowspan="2">'+colBtn('objectif','OBJECTIF')+'</th>';
     acts.forEach(function(a){html+='<th rowspan="2" title="'+attr(a.label)+'">'+colBtn('act_'+a.id, escH(a.label))+'</th>';});
     html+='<th rowspan="2">'+colBtn('canton','CANTON')+'</th><th rowspan="2">'+colBtn('ville','VILLE')+'</th></tr><tr>';
     sub.forEach(function(p){
-      var softCls=p[0]==='tot'?' class="plan-col-tot"':((p[0]==='tr'||p[0]==='po')?' class="plan-col-soft"':'');
-      html+='<th'+softCls+'>'+colBtn(p[0]+p[1], p[1]==='d'?'DAF':'HORS')+'</th>';
+      var softCls=p[0]==='tot'?' plan-col-tot':((p[0]==='tr'||p[0]==='po')?' plan-col-soft':'');
+      var sepCls=p[2]?' plan-year-sep':'';
+      var cls=(softCls||sepCls)?(' class="'+(softCls+sepCls).trim()+'"'):'';
+      html+='<th'+cls+'>'+colBtn(p[0]+p[1], p[1]==='d'?'DAF':'HORS')+'</th>';
     });
     html+='</tr>';
     return html;
@@ -17952,7 +17959,8 @@ document.addEventListener('DOMContentLoaded',function(){
       var age=parseInt(String(k).slice(1),10);
       var y=activeYear()-age;
       var meta={clickable:true,key:r.key,year:y};
-      html+=numTd(r[k],'d',meta)+numTd(r[k],'h',meta);
+      // yearSep sur HORS de N-9…N-1 uniquement (transition vers l’année suivante)
+      html+=numTd(r[k],'d',meta)+numTd(r[k],'h',Object.assign({},meta,{yearSep:age>0}));
     });
     html+=numTd(r.tr,'d',{soft:true,clickable:true,key:r.key,scope:'tr'})+numTd(r.tr,'h',{soft:true,clickable:true,key:r.key,scope:'tr'});
     html+=numTd(r.po,'d',{soft:true,clickable:true,key:r.key,scope:'po'})+numTd(r.po,'h',{soft:true,clickable:true,key:r.key,scope:'po'});
