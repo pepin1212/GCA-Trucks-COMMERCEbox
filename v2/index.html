@@ -464,7 +464,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-02-v2-affaires-sort-client-date-001';
+const APP_BUILD='2026-12-02-v2-commissions-suivi-inline-edit-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -10287,6 +10287,10 @@ document.addEventListener('DOMContentLoaded',function(){
     setTimeout(function(){function paintMarge(){var price=n((byId('v32-price')||{}).value),pct=n((byId('v32-margin')||{}).value);var me=price>0?Math.round(price*pct)/100:0;var pr=pct>=7?Math.round(me*3)/100:0;var box=byId('v32-marge-preview');if(box)box.textContent='Marge : '+me.toLocaleString('fr-FR')+' € · Prime marge : '+pr.toLocaleString('fr-FR')+' €';}var p=byId('v32-price'),m=byId('v32-margin');if(p)p.oninput=paintMarge;if(m)m.oninput=paintMarge;paintMarge();},0);
   }
   function duplicateLine(dealId,idx){var ds=ensureProjectDeals(),d=ds.find(function(x){return String(x.id)===String(dealId)});if(!d||!d.lines||!d.lines[idx])return;var cp=JSON.parse(JSON.stringify(d.lines[idx]));cp.id=uid('line');cp.created=today();d.lines.splice(idx+1,0,cp);saveDeal(d);syncDeliveryFromLine(d,cp);renderAffaires();toastMsg('Véhicule dupliqué')}
+  window.openLineModal=openLineModal;
+  window.saveDeal=saveDeal;
+  window.ensureProjectDeals=ensureProjectDeals;
+  window.syncDeliveryFromLine=syncDeliveryFromLine;
   var SUIVI_PIPELINE_OPTS=[
     {v:'PROPO_A_FAIRE',l:'PROPO À FAIRE'},
     {v:'EN_ATTENTE_ELEMENTS',l:'EN ATTENTE ÉLÉMENTS'},
@@ -13245,42 +13249,74 @@ document.addEventListener('DOMContentLoaded',function(){
   }
   var BANK_LIST=['','PACCAR FINANCE','BANQUE CLIENT','SOLUTION FINANCE','LA BANQUE POSTALE','MUTUALEASE','BNP','FRANFI','LIXXBAIL','INVESTLEASE','DAVID GEET','ALMES','SOCOFI','AUTRE'];
   function primeCell(amount, on, due, id, unit, key){
-    if(!(amount>0))return '<td style="border:1px solid var(--border);padding:4px;text-align:center;color:var(--text3);">—</td>';
+    if(!(amount>0)&&key!=='rcvEx')return '<td style="border:1px solid var(--border);padding:4px;text-align:center;color:var(--text3);">—</td>';
     var bg=due?(on?'rgba(58,184,122,.38)':'rgba(224,80,80,.38)'):'transparent';
     return '<td style="border:1px solid var(--border);padding:3px;background:'+bg+';"><label style="display:flex;align-items:center;justify-content:flex-end;gap:4px;font-weight:800;white-space:nowrap;"><input type="checkbox" class="comm-prime-check" data-id="'+esc(id)+'" data-unit="'+unit+'" data-k="'+key+'" '+(on?'checked':'')+' onclick="event.stopPropagation()">'+euro(amount)+'</label></td>';
   }
+  function extraPrimeCell(d){
+    var amount=extraCommission(d);
+    var due=payArrived(d.deliveryDate);
+    var on=!!d.rcvEx;
+    var bg=due?(on?'rgba(58,184,122,.38)':'rgba(224,80,80,.38)'):(amount>0?'transparent':'transparent');
+    return '<td style="border:1px solid var(--border);padding:3px;background:'+bg+';">'
+      +'<div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;">'
+      +'<input type="number" step="1" min="0" class="form-input comm-line-field" data-deal="'+esc(d.dealId||'')+'" data-line="'+esc(d.sourceLineId||'')+'" data-unit="'+esc(d.unitIndex!=null?d.unitIndex:0)+'" data-field="exceptionalPrime" value="'+(d.exceptionalPrime!=null&&d.exceptionalPrime!==''?esc(d.exceptionalPrime):'')+'" placeholder="0" style="font-size:10px;padding:2px 4px;width:72px;text-align:right;" onclick="event.stopPropagation()">'
+      +'<label style="display:flex;align-items:center;gap:3px;font-weight:800;white-space:nowrap;"><input type="checkbox" class="comm-prime-check" data-id="'+esc(d.id)+'" data-unit="'+(d.unitIndex||0)+'" data-k="rcvEx" '+(on?'checked':'')+' onclick="event.stopPropagation()">'+(amount>0?euro(amount):'')+'</label>'
+      +'</div></td>';
+  }
   function payArrived(v){var m=payYm(v);return !!m&&m<=currentYm();}
+  function dateInputVal(v){
+    var s=String(v||'').trim();
+    if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);
+    return iso(v)||'';
+  }
+  function maintOptionsHtml(cur){
+    var opts=['Non','Care+','Xtra Care','FlexCare','FullCare'];
+    var c=String(cur||'Non');
+    if(c && opts.indexOf(c)<0)opts.push(c);
+    return opts.map(function(o){return '<option value="'+esc(o)+'" '+(c===o?'selected':'')+'>'+esc(o)+'</option>';}).join('');
+  }
+  function lineFieldAttr(d){
+    return ' data-deal="'+esc(d.dealId||'')+'" data-line="'+esc(d.sourceLineId||'')+'" data-unit="'+esc(d.unitIndex!=null?d.unitIndex:0)+'"';
+  }
   function excelGrid(list){
-    var heads=['Date de commande','Client','N° production','Modèle','VN ou VO','Carrossier','Prix de vente','Marge','% de marge','Banque','Date de livraison','CER','Prime commande','Prime CER','Prime marge ≥7%','Prime PACCAR','Prime exceptionnelle'];
-    var html='<div id="comm-excel-scroll" style="overflow-x:auto;margin:0 0 8px;"><table style="border-collapse:collapse;min-width:1680px;width:100%;font-size:11px;background:var(--bg);"><tr>';
+    var heads=['','Date de commande','Client','N° production','Modèle','VN ou VO','Carrossier','Prix de vente','Marge','% de marge','Banque','Date de livraison','CER','Prime commande','Prime CER','Prime marge ≥7%','Prime PACCAR','Prime exceptionnelle'];
+    var html='<div id="comm-excel-scroll" style="overflow-x:auto;margin:0 0 8px;"><table style="border-collapse:collapse;min-width:1780px;width:100%;font-size:11px;background:var(--bg);"><tr>';
     heads.forEach(function(h){html+='<th style="border:1px solid var(--border);padding:5px;background:var(--bg3);color:var(--text2);text-align:left;white-space:nowrap;font-size:10px;">'+esc(h)+'</th>';});
     html+='</tr>';
+    var inp='font-size:10px;padding:3px 4px;width:100%;min-width:0;box-sizing:border-box;';
     list.forEach(function(d){
       var dueOrder=payArrived(d.orderDate);
       var dueDel=payArrived(d.deliveryDate);
       var tract=norm2(d.type||'').indexOf('TRACT')>=0;
       var bank=bankLabel(d);
       var opts=BANK_LIST.map(function(b){return '<option value="'+esc(b)+'" '+(bank===b?'selected':'')+'>'+esc(b||'—')+'</option>';}).join('');
-      var pct=(d.marginPct===''||d.marginPct==null)?'—':(String(d.marginPct).replace('.',',')+' %');
       var me=marginEuroOf(d);
+      var attr=lineFieldAttr(d);
+      var bodyCell=tract
+        ? '<td style="border:1px solid var(--border);padding:4px;text-align:center;font-weight:800;">X</td>'
+        : '<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="text"'+attr+' data-field="bodybuilder" value="'+esc(d.bodybuilder||'')+'" placeholder="Carrossier" style="'+inp+'" onclick="event.stopPropagation()"></td>';
       html+='<tr>'
-        +'<td style="border:1px solid var(--border);padding:4px;white-space:nowrap;">'+fmt(d.orderDate)+'</td>'
+        +'<td style="border:1px solid var(--border);padding:3px;white-space:nowrap;">'
+        +'<button type="button" class="btn btn-primary btn-sm comm-edit-line" data-deal="'+esc(d.dealId||'')+'" data-line="'+esc(d.sourceLineId||'')+'" title="Modifier l’affaire (tous les champs)" style="font-size:9px;padding:3px 6px;">✎</button>'
+        +'</td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="date"'+attr+' data-field="orderDate" value="'+esc(dateInputVal(d.orderDate))+'" style="'+inp+'min-width:118px;" onclick="event.stopPropagation()"></td>'
         +'<td style="border:1px solid var(--border);padding:4px;"><button type="button" class="btn btn-ghost btn-sm comm-final-open" data-id="'+esc(d.dealId||'')+'" style="font-weight:800;padding:0;">'+esc(d.client||'Client')+'</button></td>'
-        +'<td style="border:1px solid var(--border);padding:4px;">'+esc(d.productionNo||'—')+'</td>'
-        +'<td style="border:1px solid var(--border);padding:4px;">'+esc(d.model||'—')+'</td>'
-        +'<td style="border:1px solid var(--border);padding:4px;">'+esc(d.vnvo||'VN')+'</td>'
-        +'<td style="border:1px solid var(--border);padding:4px;text-align:center;font-weight:800;">'+esc(tract?'X':(d.bodybuilder||'—'))+'</td>'
-        +'<td style="border:1px solid var(--border);padding:4px;text-align:right;">'+(num(d.salePrice)?euro(d.salePrice):'—')+'</td>'
-        +'<td style="border:1px solid var(--border);padding:4px;text-align:right;">'+(me?euro(me):'—')+'</td>'
-        +'<td style="border:1px solid var(--border);padding:4px;text-align:right;">'+esc(pct)+'</td>'
-        +'<td style="border:1px solid var(--border);padding:3px;"><select class="form-input comm-bank" data-deal="'+esc(d.dealId||'')+'" data-line="'+esc(d.sourceLineId||'')+'" style="font-size:10px;padding:3px;min-width:140px;">'+opts+'</select></td>'
-        +'<td style="border:1px solid var(--border);padding:4px;white-space:nowrap;">'+fmt(d.deliveryDate)+'</td>'
-        +'<td style="border:1px solid var(--border);padding:4px;">'+esc(d.maintenance&&norm2(d.maintenance)!=='NON'?d.maintenance:'—')+'</td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="text"'+attr+' data-field="productionNo" value="'+esc(d.productionNo||'')+'" placeholder="N° prod" style="'+inp+'" onclick="event.stopPropagation()"></td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="text"'+attr+' data-field="model" value="'+esc(d.model||'')+'" placeholder="Modèle" style="'+inp+'" onclick="event.stopPropagation()"></td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><select class="form-input comm-line-field"'+attr+' data-field="vnvo" style="'+inp+'min-width:64px;" onclick="event.stopPropagation()"><option value="VN" '+((d.vnvo||'VN')!=='VO'?'selected':'')+'>VN</option><option value="VO" '+((d.vnvo||'')==='VO'?'selected':'')+'>VO</option></select></td>'
+        +bodyCell
+        +'<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="number" step="0.01" min="0"'+attr+' data-field="salePrice" value="'+(d.salePrice!=null&&d.salePrice!==''?esc(d.salePrice):'')+'" placeholder="€" style="'+inp+'text-align:right;min-width:88px;" onclick="event.stopPropagation()"></td>'
+        +'<td style="border:1px solid var(--border);padding:4px;text-align:right;color:var(--text2);">'+(me?euro(me):'—')+'</td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="number" step="0.1"'+attr+' data-field="marginPct" value="'+(d.marginPct!=null&&d.marginPct!==''?esc(d.marginPct):'')+'" placeholder="%" style="'+inp+'text-align:right;min-width:64px;" onclick="event.stopPropagation()"></td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><select class="form-input comm-line-field"'+attr+' data-field="banque" style="'+inp+'min-width:140px;" onclick="event.stopPropagation()">'+opts+'</select></td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="date"'+attr+' data-field="deliveryDate" value="'+esc(dateInputVal(d.deliveryDate))+'" style="'+inp+'min-width:118px;" onclick="event.stopPropagation()"></td>'
+        +'<td style="border:1px solid var(--border);padding:3px;"><select class="form-input comm-line-field"'+attr+' data-field="maintenance" style="'+inp+'min-width:100px;" onclick="event.stopPropagation()">'+maintOptionsHtml(d.maintenance)+'</select></td>'
         +primeCell(orderCommission(d), !!d.rcvOrder, dueOrder, d.id, d.unitIndex, 'rcvOrder')
         +primeCell(maintenanceCommission(d), !!d.rcvMaint, dueDel, d.id, d.unitIndex, 'rcvMaint')
         +primeCell(primeCommission(d), !!d.rcvPrime, dueDel, d.id, d.unitIndex, 'rcvPrime')
         +primeCell(paccarCommission(d), !!d.rcvPaccar, dueDel, d.id, d.unitIndex, 'rcvPaccar')
-        +primeCell(extraCommission(d), !!d.rcvEx, dueDel, d.id, d.unitIndex, 'rcvEx')
+        +extraPrimeCell(d)
         +'</tr>';
     });
     return html+'</table></div>';
@@ -13331,14 +13367,109 @@ document.addEventListener('DOMContentLoaded',function(){
     saveDeliveries(list);
     renderCommissionsStable();
   }
-  function saveLineBank(dealId, lineId, banque){
+  function toastComm(msg){
+    try{if(typeof window.toast==='function')window.toast(msg);else if(typeof toast==='function')toast(msg);}catch(e){console.log(msg);}
+  }
+  function findDealLine(dealId, lineId){
     var deals=getDeals();
     var deal=deals.find(function(x){return String(x.id)===String(dealId);});
-    if(!deal)return;
-    arr(deal.lines).forEach(function(l,idx){if(String(l.id||idx)!==String(lineId))return; l.banque=banque; l.lessor=banque; l.paccar=banque==='PACCAR FINANCE'?'Oui':'Non';});
-    try{if(window.saveHotDeals)window.saveHotDeals(deals);}catch(e){}
-    try{if(window.syncAllDeliveries)window.syncAllDeliveries();}catch(e){}
+    if(!deal)return null;
+    var idx=arr(deal.lines).findIndex(function(l,i){return String(l.id||i)===String(lineId);});
+    if(idx<0)return null;
+    return {deals:deals,deal:deal,idx:idx,line:deal.lines[idx]};
+  }
+  function persistDealList(deals, deal){
+    // Prefer Affaires saveDeal (status + suivi↔outcome + projet sync) when available for this deal.
+    try{
+      if(deal && typeof window.saveDeal==='function'){window.saveDeal(deal); return;}
+    }catch(e){}
+    try{
+      // Fallback: saveHotDeals then mirror project status if Affaires helpers exist in closure elsewhere.
+      if(window.saveHotDeals)window.saveHotDeals(deals);
+    }catch(e){}
+  }
+  function saveCommLinePatch(dealId, lineId, unitIndex, field, rawValue){
+    var found=findDealLine(dealId, lineId);
+    if(!found){toastComm('Affaire introuvable');return false;}
+    var deal=found.deal, l=Object.assign({}, found.line), idx=found.idx, deals=found.deals;
+    var val=rawValue;
+    if(field==='salePrice'||field==='marginPct'||field==='exceptionalPrime'){
+      if(val===''||val==null)val='';
+      else val=num(val);
+    }
+    if(field==='productionNo'){
+      // Multi-unités : N° prod peut être stocké sur units[] de la livraison ; on synchronise aussi la ligne.
+      var livList=getDeliveries();
+      var liv=livList.find(function(x){
+        return String(x.dealId||'')===String(dealId) && String(x.sourceLineId||'')===String(lineId);
+      });
+      if(liv && qty(liv)>1){
+        var units=[];
+        if(Array.isArray(liv.units)&&liv.units.length)units=liv.units.map(function(u){return Object.assign({},u);});
+        else {for(var i=0;i<qty(liv);i++)units.push({rcvOrder:!!liv.rcvOrder,rcvMaint:!!liv.rcvMaint,rcvPaccar:!!liv.rcvPaccar,rcvPrime:!!liv.rcvPrime,rcvEx:!!liv.rcvEx,productionNo:liv.productionNo||''});}
+        while(units.length<qty(liv))units.push({});
+        var uIdx=Number(unitIndex)||0;
+        units[uIdx]=Object.assign({}, units[uIdx]||{}, {productionNo:String(val||'')});
+        liv.units=units;
+        if(uIdx===0){liv.productionNo=String(val||''); l.productionNo=String(val||'');}
+        saveDeliveries(livList);
+        deal.lines[idx]=l;
+        persistDealList(deals, deal);
+        try{if(window.syncAllDeliveries)window.syncAllDeliveries();}catch(e){}
+        renderCommissionsStable();
+        return true;
+      }
+      l.productionNo=String(val||'');
+    }else if(field==='banque'){
+      l.banque=String(val||'');
+      l.lessor=l.banque;
+      l.paccar=l.banque==='PACCAR FINANCE'?'Oui':'Non';
+    }else if(field==='bodybuilder'){
+      var type=String(l.type||'');
+      if(/porteur/i.test(type) && !String(val||'').trim()){
+        toastComm('Carrossier obligatoire pour un porteur gagné');
+        renderCommissionsStable();
+        return false;
+      }
+      l.bodybuilder=String(val||'');
+    }else if(field==='salePrice'){
+      l.salePrice=val===''?'':val;
+    }else if(field==='marginPct'){
+      l.marginPct=val===''?'':val;
+    }else if(field==='exceptionalPrime'){
+      l.exceptionalPrime=val===''?0:val;
+    }else if(field==='orderDate'||field==='deliveryDate'||field==='model'||field==='vnvo'||field==='maintenance'){
+      l[field]=String(val||'');
+    }else{
+      l[field]=val;
+    }
+    // Derived margin / prime marge (même règle Affaires)
+    var price=num(l.salePrice), pct=num(l.marginPct);
+    var margeEuro=price>0?Math.round(price*pct)/100:num(l.marginEuro);
+    l.marginEuro=margeEuro;
+    l.prime=pct>=7?Math.round(margeEuro*3)/100:0;
+    deal.lines[idx]=l;
+    persistDealList(deals, deal);
+    try{
+      if(typeof window.syncDeliveryFromLine==='function')window.syncDeliveryFromLine(deal, l);
+      else if(window.syncAllDeliveries)window.syncAllDeliveries();
+    }catch(e){
+      try{if(window.syncAllDeliveries)window.syncAllDeliveries();}catch(_){ }
+    }
     renderCommissionsStable();
+    try{if(typeof window.renderAffaires==='function' && window.currentScreen==='affaires')window.renderAffaires();}catch(e){}
+    return true;
+  }
+  function saveLineBank(dealId, lineId, banque){
+    saveCommLinePatch(dealId, lineId, 0, 'banque', banque);
+  }
+  function openCommLineEditor(dealId, lineId){
+    if(!dealId){toastComm('Affaire introuvable');return;}
+    var found=findDealLine(dealId, lineId);
+    if(found && typeof window.openLineModal==='function'){
+      try{window.openLineModal(dealId, found.idx);return;}catch(e){}
+    }
+    if(typeof openDealFromCommission==='function')openDealFromCommission(dealId);
   }
   function renderCommissionsStable(){
     var scrollPos=captureCommScroll();
@@ -13363,7 +13494,31 @@ document.addEventListener('DOMContentLoaded',function(){
     cont.innerHTML=html; bindCommissionsStable(); bindCommSuivi();
     restoreCommScroll(scrollPos);
   }
-  function bindCommissionsStable(){var qEl=byId('comm-search-sticky');if(qEl&&!qEl._commStable){qEl._commStable=true;qEl.oninput=function(){window.commSearchFinal=this.value;renderCommissionsStable()}}var sort=byId('comm-final-sort');if(sort)sort.onclick=function(){window.commSortFinal=(window.commSortFinal||localStorage.getItem('commSortFinal')||'desc')==='asc'?'desc':'asc';localStorage.setItem('commSortFinal',window.commSortFinal);renderCommissionsStable()};qsa('.comm-final-kpi').forEach(function(x){x.onclick=function(){window.commFilterFinal=this.dataset.f||'all';renderCommissionsStable()}});qsa('.comm-final-month').forEach(function(x){x.onclick=function(){var k=this.dataset.k, cur=Object.prototype.hasOwnProperty.call(window.commOpenStateFinal,k)?!!window.commOpenStateFinal[k]:(k===currentYm());window.commOpenStateFinal[k]=!cur;renderCommissionsStable()}});qsa('.comm-final-open,.comm-final-line').forEach(function(el){el.onclick=function(){var id=this.dataset.id||this.dataset.deal;if(id)openDealFromCommission(id)}});qsa('.comm-final-check').forEach(function(c){c.onchange=function(e){e.stopPropagation();var list=getDeliveries(), d=list.find(function(x){return String(x.id)===String(c.dataset.id)});if(!d)return;if(c.dataset.k==='rcvDelivery'){d.rcvMaint=c.checked;d.rcvPaccar=c.checked;d.rcvPrime=c.checked}else d[c.dataset.k]=c.checked;saveDeliveries(list);renderCommissionsStable()}});qsa('.comm-prime-check').forEach(function(c){c.onchange=function(e){e.stopPropagation();saveUnitFlag(c.dataset.id,Number(c.dataset.unit)||0,c.dataset.k,c.checked);}});qsa('.comm-bank').forEach(function(s){s.onchange=function(e){e.stopPropagation();saveLineBank(s.dataset.deal,s.dataset.line,s.value);}});}
+  function bindCommissionsStable(){
+    var qEl=byId('comm-search-sticky');
+    if(qEl&&!qEl._commStable){qEl._commStable=true;qEl.oninput=function(){window.commSearchFinal=this.value;renderCommissionsStable()}}
+    var sort=byId('comm-final-sort');
+    if(sort)sort.onclick=function(){window.commSortFinal=(window.commSortFinal||localStorage.getItem('commSortFinal')||'desc')==='asc'?'desc':'asc';localStorage.setItem('commSortFinal',window.commSortFinal);renderCommissionsStable()};
+    qsa('.comm-final-kpi').forEach(function(x){x.onclick=function(){window.commFilterFinal=this.dataset.f||'all';renderCommissionsStable()}});
+    qsa('.comm-final-month').forEach(function(x){x.onclick=function(){var k=this.dataset.k, cur=Object.prototype.hasOwnProperty.call(window.commOpenStateFinal,k)?!!window.commOpenStateFinal[k]:(k===currentYm());window.commOpenStateFinal[k]=!cur;renderCommissionsStable()}});
+    qsa('.comm-final-open,.comm-final-line').forEach(function(el){el.onclick=function(){var id=this.dataset.id||this.dataset.deal;if(id)openDealFromCommission(id)}});
+    qsa('.comm-final-check').forEach(function(c){c.onchange=function(e){e.stopPropagation();var list=getDeliveries(), d=list.find(function(x){return String(x.id)===String(c.dataset.id)});if(!d)return;if(c.dataset.k==='rcvDelivery'){d.rcvMaint=c.checked;d.rcvPaccar=c.checked;d.rcvPrime=c.checked}else d[c.dataset.k]=c.checked;saveDeliveries(list);renderCommissionsStable()}});
+    qsa('.comm-prime-check').forEach(function(c){c.onchange=function(e){e.stopPropagation();saveUnitFlag(c.dataset.id,Number(c.dataset.unit)||0,c.dataset.k,c.checked);}});
+    qsa('.comm-edit-line').forEach(function(b){b.onclick=function(e){e.stopPropagation();openCommLineEditor(b.dataset.deal,b.dataset.line);}});
+    qsa('.comm-line-field').forEach(function(el){
+      var evt=el.tagName==='SELECT'?'change':'change';
+      el.addEventListener(evt,function(e){
+        e.stopPropagation();
+        saveCommLinePatch(el.dataset.deal, el.dataset.line, el.dataset.unit, el.dataset.field, el.value);
+      });
+      // Keep typing without full re-render until blur/change; Enter commits dates/text.
+      if(el.tagName==='INPUT' && (el.type==='text'||el.type==='number')){
+        el.addEventListener('keydown',function(e){
+          if(e.key==='Enter'){e.preventDefault();el.blur();}
+        });
+      }
+    });
+  }
   var previousRenderScreen=window.renderScreen;
   window.renderCommissions=renderCommissionsStable; window.renderLivraisons=renderCommissionsStable;
   window.renderScreen=function(name){if(name==='livraisons'||name==='commissions'){renderCommissionsStable();return}return previousRenderScreen?previousRenderScreen(name):undefined};
