@@ -235,6 +235,9 @@ input[type=file]{display:none}
 .gf-chip.mask-exclude{background:var(--orange-bg);border-color:var(--orange);color:var(--orange)}
 .gf-chip.mask-only{background:var(--green-bg);border-color:var(--green);color:var(--green)}
 .gf-chip.disabled{opacity:.4;pointer-events:none}
+.mat-sort-th{cursor:pointer;user-select:none;white-space:nowrap;transition:color .15s}
+.mat-sort-th:hover{color:var(--daf)!important}
+.mat-sort-th.on{color:var(--daf)!important;font-weight:800}
 .save-bar{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--text3);padding:3px 0}
 .save-dot{width:5px;height:5px;border-radius:50%;background:var(--text3)}
 .save-dot.ok{background:var(--green)}.save-dot.warn{background:var(--orange)}.save-dot.err{background:var(--red)}
@@ -466,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-02-v2-client-won-units-qty-001';
+const APP_BUILD='2026-12-03-v2-marche-marque-annee-sort-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1211,16 +1214,26 @@ const GF = {
       saveAppSettings(st);
     }catch(e){}
   }
+  function _normMatSort(s){
+    s=s||{};
+    return {col:s.col!=null?String(s.col):'', dir:(s.dir==='asc'?'asc':'desc')};
+  }
   window.v2PersistMarcheWorkView=function(){
-    writeNamed('marche', {gf:pickGF(MARCHE_KEYS)}, function(){return _marcheSig;}, function(s){_marcheSig=s;});
+    writeNamed('marche', {
+      gf:pickGF(MARCHE_KEYS),
+      matSortPdm:_normMatSort(window.marcheMatSortPdm),
+      matSortCnt:_normMatSort(window.marcheMatSortCnt)
+    }, function(){return _marcheSig;}, function(s){_marcheSig=s;});
   };
   window.v2RestoreMarcheWorkView=function(){
     var v=readNamed('marche');
-    if(!v||!v.gf)return;
+    if(!v)return;
     var sig=JSON.stringify(v);
     if(sig===_marcheSig)return;
     _marcheSig=sig;
-    putGF(MARCHE_KEYS, v.gf);
+    if(v.gf)putGF(MARCHE_KEYS, v.gf);
+    if(v.matSortPdm)window.marcheMatSortPdm=_normMatSort(v.matSortPdm);
+    if(v.matSortCnt)window.marcheMatSortCnt=_normMatSort(v.matSortCnt);
   };
   window.v2PersistToursWorkView=function(){
     var sortEl=typeof $==='function'?$('tours-sort-sel'):null;
@@ -1249,7 +1262,11 @@ const GF = {
   };
   window.v2CaptureWorkViews=function(){
     var out={
-      marche:{gf:pickGF(MARCHE_KEYS)},
+      marche:{
+        gf:pickGF(MARCHE_KEYS),
+        matSortPdm:_normMatSort(window.marcheMatSortPdm),
+        matSortCnt:_normMatSort(window.marcheMatSortCnt)
+      },
       tours:{
         gf:pickGF(TOURS_KEYS),
         toursF:(typeof toursF!=='undefined'?toursF:'all'),
@@ -3615,15 +3632,52 @@ function _computeMarcheGraphCtx(filtVeh, filtered, totalVeh){
   var matData={};matBrands.forEach(function(b){matData[b]={};matYears.forEach(function(y){matData[b][y]=0;});});
   var totalByYear={};matYears.forEach(function(y){totalByYear[y]=0;});
   filtVeh.forEach(function(v){var y=marketYearKey(v);var b=marketBrand(v);totalByYear[y]=(totalByYear[y]||0)+1;if(matData[b])matData[b][y]=(matData[b][y]||0)+1;});
-  var brandAvg={};matBrands.forEach(function(b){var vals=matYears.map(function(y){return totalByYear[y]>0?matData[b][y]/totalByYear[y]*100:0;});brandAvg[b]=vals.reduce(function(a,c){return a+c;},0)/(vals.length||1);});
+  var brandAvg={};var brandTot={};
+  matBrands.forEach(function(b){
+    var vals=matYears.map(function(y){return totalByYear[y]>0?matData[b][y]/totalByYear[y]*100:0;});
+    brandAvg[b]=vals.reduce(function(a,c){return a+c;},0)/(vals.length||1);
+    brandTot[b]=matYears.reduce(function(a,y){return a+(matData[b][y]||0);},0);
+  });
+  if(!window.marcheMatSortPdm)window.marcheMatSortPdm={col:'',dir:'desc'};
+  if(!window.marcheMatSortCnt)window.marcheMatSortCnt={col:'',dir:'desc'};
+  function _matSortArrow(kind,col){
+    var st=kind==='pdm'?window.marcheMatSortPdm:window.marcheMatSortCnt;
+    if(!st||String(st.col||'')!==String(col))return '';
+    return st.dir==='asc'?' ↑':' ↓';
+  }
+  function _matSortTh(kind,col,label,style){
+    var st=kind==='pdm'?window.marcheMatSortPdm:window.marcheMatSortCnt;
+    var on=!!(st&&String(st.col||'')===String(col));
+    return '<th class="mat-sort-th'+(on?' on':'')+'" data-mat-sort-kind="'+kind+'" data-mat-sort-col="'+escH(String(col))+'" title="'+(on?(st.dir==='asc'?'Croissant — cliquer pour décroissant':'Décroissant — cliquer pour croissant'):'Trier les marques')+'" style="'+style+'">'+label+_matSortArrow(kind,col)+'</th>';
+  }
+  function _sortMatBrands(kind){
+    var st=kind==='pdm'?window.marcheMatSortPdm:window.marcheMatSortCnt;
+    var col=st&&st.col?String(st.col):'';
+    if(!col)return matBrands.slice();
+    var dir=st.dir==='asc'?1:-1;
+    return matBrands.slice().sort(function(a,b){
+      var va=0,vb=0;
+      if(kind==='pdm'){
+        if(col==='moy'||col==='total'){va=brandAvg[a]||0;vb=brandAvg[b]||0;}
+        else{va=totalByYear[col]>0?(matData[a][col]||0)/totalByYear[col]*100:0;vb=totalByYear[col]>0?(matData[b][col]||0)/totalByYear[col]*100:0;}
+      }else{
+        if(col==='total'||col==='moy'){va=brandTot[a]||0;vb=brandTot[b]||0;}
+        else{va=matData[a][col]||0;vb=matData[b][col]||0;}
+      }
+      if(va!==vb)return (va-vb)*dir;
+      return String(a).localeCompare(String(b),'fr',{sensitivity:'base'});
+    });
+  }
+  var brandsPdm=_sortMatBrands('pdm');
+  var brandsCnt=_sortMatBrands('cnt');
   var mPDM='<tr><th style="padding:4px 6px;text-align:left;color:var(--text3);position:sticky;left:0;background:var(--bg2);">Marque</th>';
-  for(var my=0;my<matYears.length;my++)mPDM+='<th style="padding:4px 6px;text-align:center;color:var(--text3);">'+matYears[my]+'</th>';
-  mPDM+='<th style="padding:4px 6px;text-align:center;color:var(--daf);border-left:1px solid var(--border);">Moy.</th></tr>';
-  for(var mb=0;mb<matBrands.length;mb++){var bb=matBrands[mb];mPDM+='<tr><td style="padding:4px 6px;font-weight:600;white-space:nowrap;position:sticky;left:0;background:var(--bg2);color:var(--text2);">'+escH(bb)+'</td>';for(var my2=0;my2<matYears.length;my2++){var yr=matYears[my2];var pct2=totalByYear[yr]>0?Math.round(matData[bb][yr]/totalByYear[yr]*100):0;var above=pct2>brandAvg[bb];mPDM+='<td style="padding:4px 6px;text-align:center;background:'+(above?'rgba(58,184,122,.25)':'transparent')+';color:'+(above?'var(--green)':'var(--text2)')+';font-weight:'+(above?'700':'400')+';">'+pct2+'%</td>';}mPDM+='<td style="padding:4px 6px;text-align:center;font-weight:800;color:var(--daf);border-left:1px solid var(--border);">'+Math.round(brandAvg[bb])+'%</td></tr>';}
+  for(var my=0;my<matYears.length;my++)mPDM+=_matSortTh('pdm',matYears[my],String(matYears[my]),'padding:4px 6px;text-align:center;color:var(--text3);');
+  mPDM+=_matSortTh('pdm','moy','Moy.','padding:4px 6px;text-align:center;color:var(--daf);border-left:1px solid var(--border);')+'</tr>';
+  for(var mb=0;mb<brandsPdm.length;mb++){var bb=brandsPdm[mb];mPDM+='<tr><td style="padding:4px 6px;font-weight:600;white-space:nowrap;position:sticky;left:0;background:var(--bg2);color:var(--text2);">'+escH(bb)+'</td>';for(var my2=0;my2<matYears.length;my2++){var yr=matYears[my2];var pct2=totalByYear[yr]>0?Math.round(matData[bb][yr]/totalByYear[yr]*100):0;var above=pct2>brandAvg[bb];mPDM+='<td style="padding:4px 6px;text-align:center;background:'+(above?'rgba(58,184,122,.25)':'transparent')+';color:'+(above?'var(--green)':'var(--text2)')+';font-weight:'+(above?'700':'400')+';">'+pct2+'%</td>';}mPDM+='<td style="padding:4px 6px;text-align:center;font-weight:800;color:var(--daf);border-left:1px solid var(--border);">'+Math.round(brandAvg[bb])+'%</td></tr>';}
   var mCNT='<tr><th style="padding:4px 6px;text-align:left;color:var(--text3);position:sticky;left:0;background:var(--bg2);">Marque</th>';
-  for(var my3=0;my3<matYears.length;my3++)mCNT+='<th style="padding:4px 6px;text-align:center;color:var(--text3);">'+matYears[my3]+'</th>';
-  mCNT+='<th style="padding:4px 6px;text-align:center;color:var(--text3);">Total</th></tr>';
-  for(var mb3=0;mb3<matBrands.length;mb3++){var bb3=matBrands[mb3];var tot3=matYears.reduce(function(a,y){return a+(matData[bb3][y]||0);},0);mCNT+='<tr><td style="padding:4px 6px;font-weight:600;white-space:nowrap;position:sticky;left:0;background:var(--bg2);color:var(--text2);">'+getBrandLogo(bb3)+' '+escH(bb3)+'</td>';for(var my4=0;my4<matYears.length;my4++){var yr4=matYears[my4];var n4=matData[bb3][yr4]||0;mCNT+='<td style="padding:4px 6px;text-align:center;color:'+(n4>0?'var(--text)':'var(--text3)')+';cursor:'+(n4>0?'pointer':'default')+';transition:background .15s;"'+(n4>0?' data-matbrand="'+escH(bb3)+'" data-matyear="'+yr4+'" class="mat-cell"':'')+'>'+(n4||'—')+'</td>';}mCNT+='<td style="padding:4px 6px;text-align:center;font-weight:700;color:var(--daf);cursor:pointer;" data-matbrand="'+escH(bb3)+'" data-matyear="all" class="mat-cell">'+tot3+'</td></tr>';}
+  for(var my3=0;my3<matYears.length;my3++)mCNT+=_matSortTh('cnt',matYears[my3],String(matYears[my3]),'padding:4px 6px;text-align:center;color:var(--text3);');
+  mCNT+=_matSortTh('cnt','total','Total','padding:4px 6px;text-align:center;color:var(--text3);')+'</tr>';
+  for(var mb3=0;mb3<brandsCnt.length;mb3++){var bb3=brandsCnt[mb3];var tot3=brandTot[bb3]||0;mCNT+='<tr><td style="padding:4px 6px;font-weight:600;white-space:nowrap;position:sticky;left:0;background:var(--bg2);color:var(--text2);">'+getBrandLogo(bb3)+' '+escH(bb3)+'</td>';for(var my4=0;my4<matYears.length;my4++){var yr4=matYears[my4];var n4=matData[bb3][yr4]||0;mCNT+='<td style="padding:4px 6px;text-align:center;color:'+(n4>0?'var(--text)':'var(--text3)')+';cursor:'+(n4>0?'pointer':'default')+';transition:background .15s;"'+(n4>0?' data-matbrand="'+escH(bb3)+'" data-matyear="'+yr4+'" class="mat-cell"':'')+'>'+(n4||'—')+'</td>';}mCNT+='<td style="padding:4px 6px;text-align:center;font-weight:700;color:var(--daf);cursor:pointer;" data-matbrand="'+escH(bb3)+'" data-matyear="all" class="mat-cell">'+tot3+'</td></tr>';}
   var matGrandTotal=matYears.reduce(function(a,y){return a+(totalByYear[y]||0);},0);
   mCNT+='<tr style="border-top:1px solid var(--border);"><td style="padding:4px 6px;font-weight:700;position:sticky;left:0;background:var(--bg2);color:var(--text3);">Total</td>';
   for(var my5=0;my5<matYears.length;my5++)mCNT+='<td style="padding:4px 6px;text-align:center;font-weight:700;color:var(--text3);cursor:pointer;" data-matbrand="all" data-matyear="'+matYears[my5]+'" class="mat-cell">'+(totalByYear[matYears[my5]]||0)+'</td>';
@@ -4070,6 +4124,23 @@ function _renderMarcheDeferred(ctx){
 }
 
 function _bindMarcheDeferredInteractions(filtVeh){
+  QA('.mat-sort-th').forEach(function(th){
+    th.onclick=function(e){
+      if(e){e.preventDefault();e.stopPropagation();}
+      var kind=this.dataset.matSortKind==='pdm'?'pdm':'cnt';
+      var col=this.dataset.matSortCol!=null?String(this.dataset.matSortCol):'';
+      if(!col)return;
+      var key=kind==='pdm'?'marcheMatSortPdm':'marcheMatSortCnt';
+      var cur=window[key]||{col:'',dir:'desc'};
+      if(String(cur.col||'')===col){
+        window[key]={col:col,dir:cur.dir==='asc'?'desc':'asc'};
+      }else{
+        window[key]={col:col,dir:'desc'};
+      }
+      try{if(typeof window.v2PersistMarcheWorkView==='function')window.v2PersistMarcheWorkView();}catch(err){}
+      renderMarche();
+    };
+  });
   function mkCarroDetail(carroName,prefix){
     var src=prefix==='daf'?filtVeh.filter(isDaf):filtVeh;
     var matched=src.filter(function(v){return norm(v.carrosserie||'')===norm(carroName);}).sort(function(a,b){return(b.date||'').localeCompare(a.date||'');});
