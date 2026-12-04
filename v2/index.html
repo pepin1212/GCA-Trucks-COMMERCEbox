@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-04-v2-commissions-unpaid-mail-001';
+const APP_BUILD='2026-12-04-v2-suivi-total-row-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -13760,6 +13760,32 @@ document.addEventListener('DOMContentLoaded',function(){
   function lineFieldAttr(d){
     return ' data-deal="'+esc(d.dealId||'')+'" data-line="'+esc(d.sourceLineId||'')+'" data-unit="'+esc(d.unitIndex!=null?d.unitIndex:0)+'"';
   }
+  function isVoRow(d){var v=norm2((d&&d.vnvo)||'VN'); return v==='VO'||v.indexOf('OCCAS')>=0;}
+  function hasCerRow(d){var m=norm2((d&&d.maintenance)||''); return !!m&&m!=='NON'&&m!=='SANS';}
+  function suiviDistinctClientKey(d){return String((d&&d.siteKey)||(d&&d.tva)||(d&&d.client)||'').toLowerCase();}
+  function excelGridTotalRow(list, withEditCol){
+    var vo=0,vn=0,priceVo=0,priceVn=0,margVo=0,margVn=0,cer=0,vnPctSum=0,vnPctN=0,clients={};
+    (list||[]).forEach(function(d){
+      clients[suiviDistinctClientKey(d)]=1;
+      if(isVoRow(d)){vo++; priceVo+=num(d.salePrice); margVo+=marginEuroOf(d);}
+      else{vn++; priceVn+=num(d.salePrice); margVn+=marginEuroOf(d); var p=num(d.marginPct); if(d.marginPct!==''&&d.marginPct!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}
+      if(hasCerRow(d))cer++;
+    });
+    var nClients=Object.keys(clients).length;
+    var split=function(a,b,fmt){fmt=fmt||function(x){return String(x);}; return 'VN : '+fmt(a)+'<br>VO : '+fmt(b);};
+    var moyVn=vnPctN?(String(Math.round(vnPctSum/vnPctN*10)/10).replace('.',',')+' %<br><span style="font-size:9px;font-weight:700;color:var(--text3);">moy. VN</span>'):'—';
+    var tdS='border:1px solid var(--border);padding:4px;background:var(--bg3);font-weight:800;border-top:2px solid var(--border);';
+    var td=function(c,a){return '<td style="'+tdS+(a?'text-align:'+a+';':'')+'">'+c+'</td>';};
+    var dash='—';
+    var html='<tr class="comm-suivi-total">';
+    if(withEditCol)html+=td('');
+    html+=td('TOTAL')+td(String(nClients))+td(split(vn,vo))+td(dash)+td(dash)+td(dash)
+      +td(split(priceVn,priceVo,function(v){return v?euro(v):'—';}),'right')
+      +td(split(margVn,margVo,function(v){return v?euro(v):'—';}),'right')
+      +td(moyVn,'right')+td(dash)+td(dash)+td(String(cer))
+      +td(dash)+td(dash)+td(dash)+td(dash)+td(dash);
+    return html+'</tr>';
+  }
   function excelGrid(list){
     var heads=['','Date de commande','Client','N° production','Modèle','VN ou VO','Carrossier','Prix de vente','Marge','% de marge','Banque','Date de livraison','CER','Prime commande','Prime CER','Prime marge ≥7%','Prime PACCAR','Prime exceptionnelle'];
     var html='<div id="comm-excel-scroll" style="overflow-x:auto;margin:0 0 8px;"><table style="border-collapse:collapse;min-width:1780px;width:100%;font-size:11px;background:var(--bg);"><tr>';
@@ -13798,6 +13824,7 @@ document.addEventListener('DOMContentLoaded',function(){
         +extraPrimeCell(d)
         +'</tr>';
     });
+    if(list.length)html+=excelGridTotalRow(list,true);
     return html+'</table></div>';
   }
   function captureCommScroll(){
