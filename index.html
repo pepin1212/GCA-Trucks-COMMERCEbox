@@ -11999,10 +11999,10 @@ document.addEventListener('DOMContentLoaded',function(){
   function hasCerRow(d){var m=norm2((d&&d.maintenance)||''); return !!m&&m!=='NON'&&m!=='SANS';}
   function suiviDistinctClientKey(d){return String((d&&d.siteKey)||(d&&d.tva)||(d&&d.client)||'').toLowerCase();}
   function excelGridTotalRow(list, withEditCol){
-    var vo=0,vn=0,priceVo=0,priceVn=0,margVo=0,margVn=0,cer=0,vnPctSum=0,vnPctN=0,clients={};
+    var vo=0,vn=0,priceVo=0,priceVn=0,margVn=0,cer=0,vnPctSum=0,vnPctN=0,clients={};
     (list||[]).forEach(function(d){
       clients[suiviDistinctClientKey(d)]=1;
-      if(isVoRow(d)){vo++; priceVo+=num(d.salePrice); margVo+=marginEuroOf(d);}
+      if(isVoRow(d)){vo++; priceVo+=num(d.salePrice);}
       else{vn++; priceVn+=num(d.salePrice); margVn+=marginEuroOf(d); var p=num(d.marginPct); if(d.marginPct!==''&&d.marginPct!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}
       if(hasCerRow(d))cer++;
     });
@@ -12016,7 +12016,7 @@ document.addEventListener('DOMContentLoaded',function(){
     if(withEditCol)html+=td('');
     html+=td('TOTAL')+td(String(nClients))+td(split(vn,vo))+td(dash)+td(dash)+td(dash)
       +td(split(priceVn,priceVo,function(v){return v?euro(v):'—';}),'right')
-      +td(split(margVn,margVo,function(v){return v?euro(v):'—';}),'right')
+      +td(margVn?euro(margVn):'—','right')
       +td(moyVn,'right')+td(dash)+td(dash)+td(String(cer))
       +td(dash)+td(dash)+td(dash)+td(dash)+td(dash);
     return html+'</tr>';
