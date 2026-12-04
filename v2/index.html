@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-04-v2-suivi-marge-vn-only-001';
+const APP_BUILD='2026-12-04-v2-commissions-year-mode-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -983,6 +983,9 @@ function restoreActivityFromBackup(data){
     if(ui.affairesYearsFilter!=null)window.affairesYearsFilter=Array.isArray(ui.affairesYearsFilter)?ui.affairesYearsFilter.slice():[];
     if(ui.affairesSortBy!=null)window.affairesSortBy=ui.affairesSortBy||'';
     if(ui.affairesSortDir!=null)window.affairesSortDir=(ui.affairesSortDir==='desc'?'desc':'asc');
+    if(ui.commYearsFilter!=null)window.commYearsFilter=Array.isArray(ui.commYearsFilter)?ui.commYearsFilter.map(String):[];
+    if(ui.commYearModeOrders!=null)window.commYearModeOrders=!!ui.commYearModeOrders;
+    if(ui.commYearModeDeliveries!=null)window.commYearModeDeliveries=!!ui.commYearModeDeliveries;
   }catch(e){}
   try{if(typeof window.v2ApplyWorkViews==='function')window.v2ApplyWorkViews(ui.workViews||null);}catch(e){}
 }
@@ -1034,7 +1037,10 @@ function getBackupData(){
       affairesVnVoFilter:(typeof window.affairesVnVoFilter!=='undefined'?window.affairesVnVoFilter:'all'),
       affairesYearsFilter:(Array.isArray(window.affairesYearsFilter)?window.affairesYearsFilter.slice():[]),
       affairesSortBy:(typeof window.affairesSortBy!=='undefined'?window.affairesSortBy:null),
-      affairesSortDir:(typeof window.affairesSortDir!=='undefined'?window.affairesSortDir:'asc')
+      affairesSortDir:(typeof window.affairesSortDir!=='undefined'?window.affairesSortDir:'asc'),
+      commYearsFilter:(Array.isArray(window.commYearsFilter)?window.commYearsFilter.map(String):[]),
+      commYearModeOrders:(window.commYearModeOrders!==false),
+      commYearModeDeliveries:(window.commYearModeDeliveries!==false)
     },
     exportDate:new Date().toISOString()
   };
@@ -1281,6 +1287,11 @@ const GF = {
         sortBy:(window.affairesSortBy||null),
         sortDir:(window.affairesSortDir||'asc')
       },
+      commissions:{
+        years:(Array.isArray(window.commYearsFilter)?window.commYearsFilter.map(String):[]),
+        yearModeOrders:(window.commYearModeOrders!==false),
+        yearModeDeliveries:(window.commYearModeDeliveries!==false)
+      },
       projets:{
         sort:(typeof projetSort!=='undefined'?projetSort:null),
         filter:(typeof projetFilter!=='undefined'?projetFilter:null),
@@ -1303,7 +1314,7 @@ const GF = {
         var st=getAppSettings();
         if(!st.workViews)st.workViews={};
         var dirty=false;
-        ['marche','tours','plan','affaires','projets'].forEach(function(k){
+        ['marche','tours','plan','affaires','commissions','projets'].forEach(function(k){
           if(views[k] && !st.workViews[k]){st.workViews[k]=views[k]; dirty=true;}
         });
         if(views.immat && !st.immatWorkView){st.immatWorkView=views.immat; dirty=true;}
@@ -1327,6 +1338,15 @@ const GF = {
         if(aff.sortBy!=null)window.affairesSortBy=aff.sortBy||'';
         if(aff.sortDir!=null)window.affairesSortDir=(aff.sortDir==='desc'?'desc':'asc');
       }
+      var comm=st2.workViews&&st2.workViews.commissions;
+      if(comm){
+        if(comm.years!=null)window.commYearsFilter=Array.isArray(comm.years)?comm.years.map(String):[];
+        if(comm.yearModeOrders!=null)window.commYearModeOrders=!!comm.yearModeOrders;
+        if(comm.yearModeDeliveries!=null)window.commYearModeDeliveries=!!comm.yearModeDeliveries;
+        if(window.commYearModeOrders===false&&window.commYearModeDeliveries===false){
+          window.commYearModeOrders=true; window.commYearModeDeliveries=true;
+        }
+      }
       var pr=st2.workViews&&st2.workViews.projets;
       if(pr){
         if(pr.sort!=null){try{projetSort=pr.sort;}catch(e){}}
@@ -1344,6 +1364,25 @@ const GF = {
       if(st.workViews._affSig===sig)return;
       st.workViews._affSig=sig;
       st.workViews.affaires=payload;
+      saveAppSettings(st);
+    }catch(e){}
+  };
+  window.v2PersistCommissionsWorkView=function(){
+    try{
+      var st=getAppSettings();
+      if(!st.workViews)st.workViews={};
+      var ord=window.commYearModeOrders!==false;
+      var liv=window.commYearModeDeliveries!==false;
+      if(!ord&&!liv){ord=true;liv=true;window.commYearModeOrders=true;window.commYearModeDeliveries=true;}
+      var payload={
+        years:(Array.isArray(window.commYearsFilter)?window.commYearsFilter.map(String):[]),
+        yearModeOrders:ord,
+        yearModeDeliveries:liv
+      };
+      var sig=JSON.stringify(payload);
+      if(st.workViews._commSig===sig)return;
+      st.workViews._commSig=sig;
+      st.workViews.commissions=payload;
       saveAppSettings(st);
     }catch(e){}
   };
@@ -13386,9 +13425,36 @@ document.addEventListener('DOMContentLoaded',function(){
     window.commYearsFilter=Array.isArray(years)?years.map(String):[];
     var f=window.commFilterFinal||'all';
     if(typeof f==='string'&&f.indexOf('year_')===0)window.commFilterFinal='all';
+    try{if(typeof window.v2PersistCommissionsWorkView==='function')window.v2PersistCommissionsWorkView();}catch(e){}
   }
-  function matchesYearsMulti(e,years){if(!years||!years.length)return true; return years.indexOf(entrySourceYear(e))>=0;}
-  function matchesFilter(e,f){var cm=currentYm(), nm=shiftYm(cm,1); if(f==='monthTotal')f='monthNow'; if(f==='unpaidPast')f='unpaidAll'; if(!f||f==='all')return true; if(typeof f==='string'&&f.indexOf('year_')===0)return entrySourceYear(e)===f.slice(5); if(f==='monthNow')return e.month===cm; if(f==='monthNext')return e.month===nm; if(f==='unpaidAll'){if(!e.month||e.month==='sans-date'||e.month>cm)return false;return entryRest(e)>0;} return true;}
+  function getCommYearMode(){
+    var ord=window.commYearModeOrders!==false;
+    var liv=window.commYearModeDeliveries!==false;
+    if(!ord&&!liv){ord=true;liv=true;window.commYearModeOrders=true;window.commYearModeDeliveries=true;}
+    return {orders:ord,deliveries:liv};
+  }
+  function setCommYearMode(part, on){
+    var mode=getCommYearMode();
+    if(part==='orders')mode.orders=!!on;
+    else if(part==='deliveries')mode.deliveries=!!on;
+    if(!mode.orders&&!mode.deliveries){
+      // Keep at least one mode active (chips are year-filter scopes).
+      if(part==='orders')mode.orders=true; else mode.deliveries=true;
+    }
+    window.commYearModeOrders=!!mode.orders;
+    window.commYearModeDeliveries=!!mode.deliveries;
+    try{if(typeof window.v2PersistCommissionsWorkView==='function')window.v2PersistCommissionsWorkView();}catch(e){}
+    return getCommYearMode();
+  }
+  function matchesYearsMulti(e,years){
+    if(!years||!years.length)return true;
+    if(years.indexOf(entrySourceYear(e))<0)return false;
+    var mode=getCommYearMode();
+    if(e&&e.kind==='order')return !!mode.orders;
+    if(e&&e.kind==='delivery')return !!mode.deliveries;
+    return true;
+  }
+  function matchesFilter(e,f){var cm=currentYm(), nm=shiftYm(cm,1); if(f==='monthTotal')f='monthNow'; if(f==='unpaidPast')f='unpaidAll'; if(!f||f==='all')return true; if(typeof f==='string'&&f.indexOf('year_')===0){if(entrySourceYear(e)!==f.slice(5))return false; var mode=getCommYearMode(); if(e&&e.kind==='order')return !!mode.orders; if(e&&e.kind==='delivery')return !!mode.deliveries; return true;} if(f==='monthNow')return e.month===cm; if(f==='monthNext')return e.month===nm; if(f==='unpaidAll'){if(!e.month||e.month==='sans-date'||e.month>cm)return false;return entryRest(e)>0;} return true;}
   function totalEntryAmount(e){return e.kind==='order'?orderCommission(e.d):deliveryCommission(e.d)}
   function receivedEntryAmount(e){return e.kind==='order'?orderReceived(e.d):deliveryReceived(e.d)}
   function openDealFromCommission(id){if(!id)return;try{if(typeof window.openDealV213==='function'){window.openDealV213(id);return}}catch(e){}try{if(typeof window.showScreen==='function')window.showScreen('affaires')}catch(e){}setTimeout(function(){var el=document.querySelector('[data-deal-id="'+String(id).replace(/"/g,'\\"')+'"]');if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.style.outline='2px solid var(--daf)';el.style.outlineOffset='3px';setTimeout(function(){el.style.outline='';el.style.outlineOffset=''},1800)}},180)}
@@ -13418,40 +13484,48 @@ document.addEventListener('DOMContentLoaded',function(){
   function clientAggKey(d){return String((d&&d.siteKey)||(d&&d.tva)||(d&&d.client)||'sans-client');}
   function clientAggName(d){var n=String((d&&d.client)||'').trim(); return n||'Client';}
   function yearAggRows(rows){
-    var map={};
+    var map={}, mode=getCommYearMode();
     (rows||[]).forEach(function(raw){
       truckCopies(raw).forEach(function(d){
         var isVo=isVoUnit(d);
         var empty={y:'',cmdVO:0,cmdVN:0,livVO:0,livVN:0};
-        var oy=yearOfDate(d.orderDate); if(oy){if(!map[oy])map[oy]=Object.assign({},empty,{y:oy}); if(isVo)map[oy].cmdVO++; else map[oy].cmdVN++;}
-        var dy=yearOfDate(d.deliveryDate); if(dy){if(!map[dy])map[dy]=Object.assign({},empty,{y:dy}); if(isVo)map[dy].livVO++; else map[dy].livVN++;}
+        if(mode.orders){
+          var oy=yearOfDate(d.orderDate); if(oy){if(!map[oy])map[oy]=Object.assign({},empty,{y:oy}); if(isVo)map[oy].cmdVO++; else map[oy].cmdVN++;}
+        }
+        if(mode.deliveries){
+          var dy=yearOfDate(d.deliveryDate); if(dy){if(!map[dy])map[dy]=Object.assign({},empty,{y:dy}); if(isVo)map[dy].livVO++; else map[dy].livVN++;}
+        }
       });
     });
     return Object.keys(map).sort().reverse().map(function(k){return map[k];});
   }
   function monthAggRowsForYear(rows, year){
-    var map={}, y=String(year||'');
+    var map={}, y=String(year||''), mode=getCommYearMode();
     if(!y)return [];
     (rows||[]).forEach(function(raw){
       truckCopies(raw).forEach(function(d){
         var isVo=isVoUnit(d);
         var empty={m:'',cmdVO:0,cmdVN:0,livVO:0,livVN:0};
-        var om=monthOfDate(d.orderDate);
-        if(om&&om.slice(0,4)===y){if(!map[om])map[om]=Object.assign({},empty,{m:om}); if(isVo)map[om].cmdVO++; else map[om].cmdVN++;}
-        var dm=monthOfDate(d.deliveryDate);
-        if(dm&&dm.slice(0,4)===y){if(!map[dm])map[dm]=Object.assign({},empty,{m:dm}); if(isVo)map[dm].livVO++; else map[dm].livVN++;}
+        if(mode.orders){
+          var om=monthOfDate(d.orderDate);
+          if(om&&om.slice(0,4)===y){if(!map[om])map[om]=Object.assign({},empty,{m:om}); if(isVo)map[om].cmdVO++; else map[om].cmdVN++;}
+        }
+        if(mode.deliveries){
+          var dm=monthOfDate(d.deliveryDate);
+          if(dm&&dm.slice(0,4)===y){if(!map[dm])map[dm]=Object.assign({},empty,{m:dm}); if(isVo)map[dm].livVO++; else map[dm].livVN++;}
+        }
       });
     });
     return Object.keys(map).sort().map(function(k){return map[k];});
   }
   function clientAggRowsForMonth(rows, ym){
-    var map={}, m=String(ym||'');
+    var map={}, m=String(ym||''), mode=getCommYearMode();
     if(!m)return [];
     (rows||[]).forEach(function(raw){
       truckCopies(raw).forEach(function(d){
         var isVo=isVoUnit(d);
         var om=monthOfDate(d.orderDate), dm=monthOfDate(d.deliveryDate);
-        var hitOrder=om===m, hitLiv=dm===m;
+        var hitOrder=!!mode.orders&&om===m, hitLiv=!!mode.deliveries&&dm===m;
         if(!hitOrder&&!hitLiv)return;
         var k=clientAggKey(d);
         if(!map[k])map[k]={k:k,name:clientAggName(d),siteKey:String((d&&d.siteKey)||''),tva:String((d&&d.tva)||''),cmdVO:0,cmdVN:0,livVO:0,livVN:0};
@@ -13466,22 +13540,43 @@ document.addEventListener('DOMContentLoaded',function(){
   function filterRowsByYear(rows, year){
     var years=Array.isArray(year)?year.map(String):(year?[String(year)]:[]);
     if(!years.length)return rows||[];
+    var mode=getCommYearMode();
+    var wantOrder=!!mode.orders, wantLiv=!!mode.deliveries;
+    if(!wantOrder&&!wantLiv){wantOrder=true;wantLiv=true;}
     return (rows||[]).filter(function(raw){
       return truckCopies(raw).some(function(d){
         var oy=yearOfDate(d.orderDate), dy=yearOfDate(d.deliveryDate);
-        return (oy&&years.indexOf(oy)>=0) || (dy&&years.indexOf(dy)>=0);
+        var hitO=wantOrder&&oy&&years.indexOf(oy)>=0;
+        var hitL=wantLiv&&dy&&years.indexOf(dy)>=0;
+        return hitO||hitL;
       });
     });
+  }
+  function commYearModeChipsHtml(){
+    var mode=getCommYearMode();
+    return '<span style="font-size:9px;font-weight:800;color:var(--text3);letter-spacing:.4px;">SUR</span>'
+      +'<button type="button" class="gf-chip comm-year-mode-chip'+(mode.orders?' on':'')+'" data-mode="orders" style="font-size:10px;font-weight:800;padding:5px 11px;" title="Filtrer l’année sur la date de commande">COMMANDES</button>'
+      +'<button type="button" class="gf-chip comm-year-mode-chip'+(mode.deliveries?' on':'')+'" data-mode="deliveries" style="font-size:10px;font-weight:800;padding:5px 11px;" title="Filtrer l’année sur la date de livraison">LIVRAISONS</button>';
+  }
+  function commYearFilterLabel(selected, mode){
+    if(!selected||!selected.length)return '';
+    var base=selected.length===1?('FILTRE '+selected[0]):(selected.length+' ANNÉES');
+    var parts=[];
+    if(mode&&mode.orders)parts.push('CMD');
+    if(mode&&mode.deliveries)parts.push('LIV');
+    if(parts.length&&parts.length<2)base+=' · '+parts.join('+');
+    return base;
   }
   function commYearSummaryHtml(rows){
     var hidden=localStorage.getItem('commYearSummaryHidden')==='1';
     var selected=getCommYearsFilter();
+    var mode=getCommYearMode();
     var years=yearAggRows(rows);
     var yearOpts=years.map(function(r){return r.y;});
-    var filterLabel=selected.length?(selected.length===1?('FILTRE '+selected[0]):(selected.length+' ANNÉES')):'';
+    var filterLabel=commYearFilterLabel(selected, mode);
     var dropHtml='';
     try{if(typeof window.yearMultiDropdownHtml==='function')dropHtml=window.yearMultiDropdownHtml('comm-year',yearOpts,selected);}catch(e){}
-    var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 12px 0;">'+dropHtml+'</div>';
+    var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 12px 0;">'+dropHtml+commYearModeChipsHtml()+'</div>';
     html+='<div class="card" id="comm-year-summary" style="margin:8px 12px 10px;"><div class="card-title" id="comm-year-toggle" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>'+(hidden?'▶':'▼')+' Récapitulatif par année</span>'+(filterLabel?'<span style="font-size:9px;color:var(--daf);font-weight:800;letter-spacing:.3px;">'+esc(filterLabel)+'</span>':'')+'</div>';
     if(hidden)return html+'</div>';
     if(!years.length){html+='<div style="font-size:11px;color:var(--text3);">Aucune année détectée.</div>'; return html+'</div>';}
@@ -13590,6 +13685,15 @@ document.addEventListener('DOMContentLoaded',function(){
     };});
     var yClear=byId('comm-year-clear'); if(yClear)yClear.onclick=function(e){e.stopPropagation(); window.commYearExpanded={}; window.commMonthExpanded={}; setCommYearsFilter([]); renderCommissionsStable();};
     try{if(typeof window.bindYearMultiDropdown==='function')window.bindYearMultiDropdown('comm-year',function(){return getCommYearsFilter();},function(v){setCommYearsFilter(v);},function(){renderCommissionsStable();});}catch(e){}
+    qsa('.comm-year-mode-chip').forEach(function(btn){btn.onclick=function(e){
+      e.preventDefault();e.stopPropagation();
+      var part=this.getAttribute('data-mode')||'';
+      if(part!=='orders'&&part!=='deliveries')return;
+      var mode=getCommYearMode();
+      var next=part==='orders'?!mode.orders:!mode.deliveries;
+      setCommYearMode(part, next);
+      renderCommissionsStable();
+    };});
     var tog=byId('comm-suivi-toggle'); if(tog)tog.onclick=function(){localStorage.setItem('commSuiviHidden', localStorage.getItem('commSuiviHidden')==='1'?'0':'1'); renderCommissionsStable();};
     qsa('.comm-suivi-month').forEach(function(el){el.onclick=function(){var k=this.getAttribute('data-k');window.commSuiviOpen[k]=!window.commSuiviOpen[k];renderCommissionsStable();};});
     qsa('.comm-suivi-client').forEach(function(el){el.onclick=function(e){
