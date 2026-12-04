@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-03-v2-marche-marque-annee-sort-001';
+const APP_BUILD='2026-12-04-v2-commissions-month-orange-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -13619,17 +13619,24 @@ document.addEventListener('DOMContentLoaded',function(){
     };});
   }
   var BANK_LIST=['','PACCAR FINANCE','BANQUE CLIENT','SOLUTION FINANCE','LA BANQUE POSTALE','MUTUALEASE','BNP','FRANFI','LIXXBAIL','INVESTLEASE','DAVID GEET','ALMES','SOCOFI','AUTRE'];
-  function primeCell(amount, on, due, id, unit, key){
+  // Fond prime : perçue=vert ; non perçue mois courant=orange ; non perçue mois passés=rouge ; futur=transparent
+  function primePayBg(on, srcDate){
+    var m=payYm(srcDate), cm=currentYm();
+    if(!m||m>cm)return 'transparent';
+    if(on)return 'rgba(58,184,122,.38)';
+    if(m===cm)return 'rgba(224,120,48,.38)';
+    return 'rgba(224,80,80,.38)';
+  }
+  function primeCell(amount, on, srcDate, id, unit, key){
     if(!(amount>0)&&key!=='rcvEx')return '<td style="border:1px solid var(--border);padding:4px;text-align:center;color:var(--text3);">—</td>';
-    var bg=due?(on?'rgba(58,184,122,.38)':'rgba(224,80,80,.38)'):'transparent';
+    var bg=primePayBg(on, srcDate);
     return '<td style="border:1px solid var(--border);padding:3px;background:'+bg+';"><label style="display:flex;align-items:center;justify-content:flex-end;gap:4px;font-weight:800;white-space:nowrap;"><input type="checkbox" class="comm-prime-check" data-id="'+esc(id)+'" data-unit="'+unit+'" data-k="'+key+'" '+(on?'checked':'')+' onclick="event.stopPropagation()">'+euro(amount)+'</label></td>';
   }
   function extraPrimeCell(d){
     var amount=extraCommission(d);
-    var due=payArrived(d.deliveryDate);
     var on=!!d.rcvEx;
-    var bg=due?(on?'rgba(58,184,122,.38)':'rgba(224,80,80,.38)'):(amount>0?'transparent':'transparent');
-    return '<td style="border:1px solid var(--border);padding:3px;background:'+bg+';">'
+    var bg=primePayBg(on, d.deliveryDate);
+    return '<td style="border:1px solid var(--border);padding:3px;background:'+bg+'">'
       +'<div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;">'
       +'<input type="number" step="1" min="0" class="form-input comm-line-field" data-deal="'+esc(d.dealId||'')+'" data-line="'+esc(d.sourceLineId||'')+'" data-unit="'+esc(d.unitIndex!=null?d.unitIndex:0)+'" data-field="exceptionalPrime" value="'+(d.exceptionalPrime!=null&&d.exceptionalPrime!==''?esc(d.exceptionalPrime):'')+'" placeholder="0" style="font-size:10px;padding:2px 4px;width:72px;text-align:right;" onclick="event.stopPropagation()">'
       +'<label style="display:flex;align-items:center;gap:3px;font-weight:800;white-space:nowrap;"><input type="checkbox" class="comm-prime-check" data-id="'+esc(d.id)+'" data-unit="'+(d.unitIndex||0)+'" data-k="rcvEx" '+(on?'checked':'')+' onclick="event.stopPropagation()">'+(amount>0?euro(amount):'')+'</label>'
@@ -13657,8 +13664,6 @@ document.addEventListener('DOMContentLoaded',function(){
     html+='</tr>';
     var inp='font-size:10px;padding:3px 4px;width:100%;min-width:0;box-sizing:border-box;';
     list.forEach(function(d){
-      var dueOrder=payArrived(d.orderDate);
-      var dueDel=payArrived(d.deliveryDate);
       var tract=norm2(d.type||'').indexOf('TRACT')>=0;
       var bank=bankLabel(d);
       var opts=BANK_LIST.map(function(b){return '<option value="'+esc(b)+'" '+(bank===b?'selected':'')+'>'+esc(b||'—')+'</option>';}).join('');
@@ -13683,10 +13688,10 @@ document.addEventListener('DOMContentLoaded',function(){
         +'<td style="border:1px solid var(--border);padding:3px;"><select class="form-input comm-line-field"'+attr+' data-field="banque" style="'+inp+'min-width:140px;" onclick="event.stopPropagation()">'+opts+'</select></td>'
         +'<td style="border:1px solid var(--border);padding:3px;"><input class="form-input comm-line-field" type="date"'+attr+' data-field="deliveryDate" value="'+esc(dateInputVal(d.deliveryDate))+'" style="'+inp+'min-width:118px;" onclick="event.stopPropagation()"></td>'
         +'<td style="border:1px solid var(--border);padding:3px;"><select class="form-input comm-line-field"'+attr+' data-field="maintenance" style="'+inp+'min-width:100px;" onclick="event.stopPropagation()">'+maintOptionsHtml(d.maintenance)+'</select></td>'
-        +primeCell(orderCommission(d), !!d.rcvOrder, dueOrder, d.id, d.unitIndex, 'rcvOrder')
-        +primeCell(maintenanceCommission(d), !!d.rcvMaint, dueDel, d.id, d.unitIndex, 'rcvMaint')
-        +primeCell(primeCommission(d), !!d.rcvPrime, dueDel, d.id, d.unitIndex, 'rcvPrime')
-        +primeCell(paccarCommission(d), !!d.rcvPaccar, dueDel, d.id, d.unitIndex, 'rcvPaccar')
+        +primeCell(orderCommission(d), !!d.rcvOrder, d.orderDate, d.id, d.unitIndex, 'rcvOrder')
+        +primeCell(maintenanceCommission(d), !!d.rcvMaint, d.deliveryDate, d.id, d.unitIndex, 'rcvMaint')
+        +primeCell(primeCommission(d), !!d.rcvPrime, d.deliveryDate, d.id, d.unitIndex, 'rcvPrime')
+        +primeCell(paccarCommission(d), !!d.rcvPaccar, d.deliveryDate, d.id, d.unitIndex, 'rcvPaccar')
         +extraPrimeCell(d)
         +'</tr>';
     });
