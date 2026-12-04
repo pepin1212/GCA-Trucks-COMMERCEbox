@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-04-v2-commissions-month-orange-001';
+const APP_BUILD='2026-12-04-v2-commissions-month-yellow-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -13619,12 +13619,12 @@ document.addEventListener('DOMContentLoaded',function(){
     };});
   }
   var BANK_LIST=['','PACCAR FINANCE','BANQUE CLIENT','SOLUTION FINANCE','LA BANQUE POSTALE','MUTUALEASE','BNP','FRANFI','LIXXBAIL','INVESTLEASE','DAVID GEET','ALMES','SOCOFI','AUTRE'];
-  // Fond prime : perçue=vert ; non perçue mois courant=orange ; non perçue mois passés=rouge ; futur=transparent
+  // Fond prime : perçue=vert ; non perçue mois courant=jaune ; non perçue mois passés=rouge ; futur=transparent
   function primePayBg(on, srcDate){
     var m=payYm(srcDate), cm=currentYm();
     if(!m||m>cm)return 'transparent';
     if(on)return 'rgba(58,184,122,.38)';
-    if(m===cm)return 'rgba(224,120,48,.38)';
+    if(m===cm)return 'rgba(255,230,0,.38)';
     return 'rgba(224,80,80,.38)';
   }
   function primeCell(amount, on, srcDate, id, unit, key){
