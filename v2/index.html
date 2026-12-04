@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-04-v2-commissions-year-mode-001';
+const APP_BUILD='2026-12-04-v2-financement-paccar-count-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -13866,14 +13866,17 @@ document.addEventListener('DOMContentLoaded',function(){
   }
   function isVoRow(d){var v=norm2((d&&d.vnvo)||'VN'); return v==='VO'||v.indexOf('OCCAS')>=0;}
   function hasCerRow(d){var m=norm2((d&&d.maintenance)||''); return !!m&&m!=='NON'&&m!=='SANS';}
+  // Financement = PACCAR Finance : banque / lessor / paccar (même règle que bankLabel + commission)
+  function isPaccarFinanceRow(d){return norm2(bankLabel(d)).indexOf('PACCAR')>=0;}
   function suiviDistinctClientKey(d){return String((d&&d.siteKey)||(d&&d.tva)||(d&&d.client)||'').toLowerCase();}
   function excelGridTotalRow(list, withEditCol){
-    var vo=0,vn=0,priceVo=0,priceVn=0,margVn=0,cer=0,vnPctSum=0,vnPctN=0,clients={};
+    var vo=0,vn=0,priceVo=0,priceVn=0,margVn=0,cer=0,paccarFin=0,vnPctSum=0,vnPctN=0,clients={};
     (list||[]).forEach(function(d){
       clients[suiviDistinctClientKey(d)]=1;
       if(isVoRow(d)){vo++; priceVo+=num(d.salePrice);}
       else{vn++; priceVn+=num(d.salePrice); margVn+=marginEuroOf(d); var p=num(d.marginPct); if(d.marginPct!==''&&d.marginPct!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}
       if(hasCerRow(d))cer++;
+      if(isPaccarFinanceRow(d))paccarFin++;
     });
     var nClients=Object.keys(clients).length;
     var split=function(a,b,fmt){fmt=fmt||function(x){return String(x);}; return 'VN : '+fmt(a)+'<br>VO : '+fmt(b);};
@@ -13886,7 +13889,7 @@ document.addEventListener('DOMContentLoaded',function(){
     html+=td('TOTAL')+td(String(nClients))+td(split(vn,vo))+td(dash)+td(dash)+td(dash)
       +td(split(priceVn,priceVo,function(v){return v?euro(v):'—';}),'right')
       +td(margVn?euro(margVn):'—','right')
-      +td(moyVn,'right')+td(dash)+td(dash)+td(String(cer))
+      +td(moyVn,'right')+td(String(paccarFin))+td(dash)+td(String(cer))
       +td(dash)+td(dash)+td(dash)+td(dash)+td(dash);
     return html+'</tr>';
   }
