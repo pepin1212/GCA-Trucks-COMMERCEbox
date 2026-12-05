@@ -39,7 +39,9 @@
     leafletLoading: null,
     geocodeBusy: false,
     geocodeAbort: false,
-    geocodeProgress: { done: 0, total: 0, fails: 0 },
+    geocodeForceQueued: false,
+    geocodeProgress: { done: 0, total: 0, fails: 0, startedAt: 0, lastTickAt: 0, samplesMs: [] },
+    geocodeHideTimer: null,
     selectedKey: null,
     panelMeOpen: true,
     panelSearchOpen: true,
@@ -550,69 +552,240 @@
     scheduleGeoPersist();
     return true;
   }
+  function formatEta(ms) {
+    if (!isFinite(ms) || ms < 0) return '';
+    var sec = Math.round(ms / 1000);
+    if (sec < 8) return 'Quelques secondes…';
+    if (sec < 60) return 'Environ ' + sec + ' s restantes';
+    var min = Math.round(sec / 60);
+    if (min < 60) return 'Environ ' + min + ' min restante' + (min > 1 ? 's' : '');
+    var h = Math.floor(min / 60);
+    var rm = min % 60;
+    return 'Environ ' + h + ' h' + (rm ? ' ' + rm + ' min' : '') + ' restantes';
+  }
+  function estimateEtaMs(prog) {
+    var samples = (prog && prog.samplesMs) || [];
+    if (samples.length < 5 || !prog.total || prog.done >= prog.total) return null;
+    var sum = 0;
+    for (var i = 0; i < samples.length; i++) sum += samples[i];
+    var avg = sum / samples.length;
+    if (!(avg > 40) || !(avg < 20000)) return null; // hors plage crédible
+    return avg * (prog.total - prog.done);
+  }
+  function setGeoPanelState(state) {
+    var panel = $('map-geo-progress');
+    if (!panel) return;
+    panel.classList.remove('busy', 'done', 'warn', 'idle');
+    panel.classList.add(state || 'idle');
+  }
+  function scrollToFailList() {
+    var box = $('map-fail-list');
+    if (!box) return;
+    box.style.display = 'block';
+    try {
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (e) {
+      try { box.scrollIntoView(true); } catch (e2) {}
+    }
+  }
   function runGeocodeBatch(force) {
-    if (MAP_STATE.geocodeBusy) return;
+    if (MAP_STATE.geocodeBusy) {
+      if (force) {
+        // « Relancer » pendant un batch : stop, puis reprise forcée à la fin de l’abort
+        MAP_STATE.geocodeForceQueued = true;
+        MAP_STATE.geocodeAbort = true;
+        updateGeocodeUi('Relance du géocodage…', { state: 'busy' });
+        return;
+      }
+      // Batch déjà en cours (ex. retour sur MAP) — rafraîchir l’UI sans relancer
+      updateGeocodeUi('Géocodage des adresses en cours…', { state: 'busy' });
+      return;
+    }
     if (isReadOnly() || !navigator.onLine) {
-      updateGeocodeUi(isReadOnly() ? 'Hors ligne — géocodage en pause (lecture seule)' : 'Pas de réseau — géocodage impossible');
+      var offlineMsg = isReadOnly()
+        ? 'Hors ligne — géocodage en pause (lecture seule)'
+        : 'Pas de réseau — géocodage impossible';
+      MAP_STATE.geocodeProgress = MAP_STATE.geocodeProgress || { done: 0, total: 0, fails: 0 };
+      updateGeocodeUi(offlineMsg, { state: 'warn', pct: 0 });
       return;
     }
     var points = collectMapPoints();
     var need = force
       ? points.filter(function (p) { return !!(p.address || p.adresse || p.ville); })
       : pointsNeedingGeocode(points);
+    var failsNow = failedAddresses(points).length;
     if (!need.length) {
-      MAP_STATE.geocodeProgress = { done: 0, total: 0, fails: failedAddresses(points).length };
-      updateGeocodeUi('Géocodage à jour');
+      MAP_STATE.geocodeProgress = {
+        done: 0, total: 0, fails: failsNow, startedAt: 0, lastTickAt: 0, samplesMs: []
+      };
+      updateGeocodeUi(
+        failsNow
+          ? 'Toutes les adresses sont localisées'
+          : 'Toutes les adresses sont localisées',
+        { state: failsNow ? 'warn' : 'done', pct: 100, doneMsg: true }
+      );
       refreshMapMarkers();
       renderNearLists();
+      renderFailList();
       return;
     }
+    clearTimeout(MAP_STATE.geocodeHideTimer);
     MAP_STATE.geocodeBusy = true;
     MAP_STATE.geocodeAbort = false;
-    MAP_STATE.geocodeProgress = { done: 0, total: need.length, fails: 0 };
-    updateGeocodeUi('Géocodage… 0/' + need.length);
+    var now = Date.now();
+    MAP_STATE.geocodeProgress = {
+      done: 0, total: need.length, fails: 0,
+      startedAt: now, lastTickAt: now, samplesMs: []
+    };
+    updateGeocodeUi('Géocodage des adresses en cours…', { state: 'busy' });
     var i = 0;
     function next() {
       if (MAP_STATE.geocodeAbort || isReadOnly()) {
         MAP_STATE.geocodeBusy = false;
-        updateGeocodeUi(isReadOnly() ? 'Hors ligne — géocodage interrompu' : 'Géocodage arrêté');
+        var queued = MAP_STATE.geocodeForceQueued;
+        MAP_STATE.geocodeForceQueued = false;
+        if (queued && !isReadOnly() && navigator.onLine) {
+          setTimeout(function () { runGeocodeBatch(true); }, 80);
+          return;
+        }
+        updateGeocodeUi(
+          isReadOnly() ? 'Hors ligne — géocodage interrompu (lecture seule)' : 'Géocodage arrêté',
+          { state: 'warn' }
+        );
         return;
       }
       if (i >= need.length) {
         MAP_STATE.geocodeBusy = false;
         var fails = failedAddresses(collectMapPoints()).length;
         MAP_STATE.geocodeProgress.fails = fails;
-        updateGeocodeUi('Géocodage terminé' + (fails ? ' · ' + fails + ' introuvable(s)' : ''));
+        MAP_STATE.geocodeProgress.done = need.length;
+        updateGeocodeUi('Toutes les adresses sont localisées', {
+          state: fails ? 'warn' : 'done',
+          pct: 100,
+          doneMsg: true
+        });
         refreshMapMarkers();
         renderNearLists();
         renderFailList();
         return;
       }
       var p = need[i++];
+      var tickStart = Date.now();
       geocodeOne(p).then(function (res) {
         writeGeoResult(p, res);
         if (!res) MAP_STATE.geocodeProgress.fails++;
         MAP_STATE.geocodeProgress.done = i;
-        updateGeocodeUi('Géocodage… ' + i + '/' + need.length);
+        var elapsed = Date.now() - tickStart;
+        var samples = MAP_STATE.geocodeProgress.samplesMs;
+        samples.push(elapsed + (res && res.source === 'nominatim' ? 1100 : 220));
+        if (samples.length > 40) samples.shift();
+        MAP_STATE.geocodeProgress.lastTickAt = Date.now();
+        updateGeocodeUi('Géocodage des adresses en cours…', { state: 'busy' });
         if (i % 5 === 0) { refreshMapMarkers(); renderNearLists(); }
         setTimeout(next, res && res.source === 'nominatim' ? 1100 : 220);
       }).catch(function () {
         writeGeoResult(p, null);
         MAP_STATE.geocodeProgress.fails++;
         MAP_STATE.geocodeProgress.done = i;
-        updateGeocodeUi('Géocodage… ' + i + '/' + need.length);
+        var samples2 = MAP_STATE.geocodeProgress.samplesMs;
+        samples2.push((Date.now() - tickStart) + 300);
+        if (samples2.length > 40) samples2.shift();
+        MAP_STATE.geocodeProgress.lastTickAt = Date.now();
+        updateGeocodeUi('Géocodage des adresses en cours…', { state: 'busy' });
         setTimeout(next, 300);
       });
     }
     next();
   }
-  function updateGeocodeUi(msg) {
-    var bar = $('map-geo-bar'), lbl = $('map-geo-lbl');
+  function updateGeocodeUi(msg, opts) {
+    opts = opts || {};
+    var bar = $('map-geo-bar');
+    var lbl = $('map-geo-lbl');
+    var pctEl = $('map-geo-pct');
+    var countEl = $('map-geo-count');
+    var etaEl = $('map-geo-eta');
+    var failBtn = $('map-geo-fails-link');
     var prog = MAP_STATE.geocodeProgress || {};
-    if (lbl) lbl.textContent = msg || '';
+    var total = Number(prog.total) || 0;
+    var done = Number(prog.done) || 0;
+    var fails = Number(prog.fails) || 0;
+    var pct;
+    if (opts.pct != null) pct = Math.max(0, Math.min(100, Math.round(opts.pct)));
+    else if (total > 0) pct = Math.round(100 * done / total);
+    else if (opts.doneMsg || (msg && /localisées|à jour|terminé/i.test(msg))) pct = 100;
+    else pct = 0;
+
+    if (opts.state) setGeoPanelState(opts.state);
+    else if (MAP_STATE.geocodeBusy) setGeoPanelState('busy');
+
+    if (lbl && msg != null) lbl.textContent = msg;
+    if (pctEl) pctEl.textContent = (total > 0 || opts.doneMsg || pct > 0) ? (pct + '%') : '—';
+
+    if (countEl) {
+      if (opts.doneMsg) {
+        if (fails > 0) {
+          countEl.textContent = 'Toutes traitées · ' + fails + ' adresse' + (fails > 1 ? 's' : '') + ' introuvable' + (fails > 1 ? 's' : '');
+        } else if (total > 0) {
+          countEl.textContent = total + ' adresse' + (total > 1 ? 's' : '') + ' localisée' + (total > 1 ? 's' : '');
+        } else {
+          countEl.textContent = 'Aucune adresse à localiser';
+        }
+      } else if (total > 0) {
+        countEl.textContent = 'Géocodage des adresses : ' + done + ' / ' + total
+          + ((msg && /hors ligne|réseau|pause|interrompu|arrêté|impossible/i.test(msg)) ? ' (en pause)' : '');
+      } else if (msg && /hors ligne|réseau|pause|interrompu|arrêté|impossible/i.test(msg || '')) {
+        countEl.textContent = 'Géocodage en pause';
+      } else {
+        countEl.textContent = 'Géocodage des adresses : —';
+      }
+    }
+
+    if (etaEl) {
+      if (MAP_STATE.geocodeBusy && total > 0) {
+        var etaMs = estimateEtaMs(prog);
+        etaEl.textContent = etaMs != null ? formatEta(etaMs) : (done < 5 ? 'Estimation en cours…' : '');
+      } else if (opts.doneMsg) {
+        etaEl.textContent = fails
+          ? 'Corrigez les adresses introuvables dans la liste ci-dessous.'
+          : '';
+      } else if (msg && /hors ligne|réseau|pause|interrompu|impossible/i.test(msg || '')) {
+        etaEl.textContent = 'La carte reste consultable. Le géocodage reprendra avec le réseau.';
+      } else {
+        etaEl.textContent = '';
+      }
+    }
+
     if (bar) {
-      var pct = prog.total ? Math.round(100 * (prog.done || 0) / prog.total) : (msg && /à jour|terminé/i.test(msg) ? 100 : 0);
       bar.style.width = pct + '%';
+      // Masquer la piste remplie une fois terminé (message + compteur restent)
+      if (opts.doneMsg && !MAP_STATE.geocodeBusy) {
+        clearTimeout(MAP_STATE.geocodeHideTimer);
+        MAP_STATE.geocodeHideTimer = setTimeout(function () {
+          if (MAP_STATE.geocodeBusy) return;
+          var track = $('map-geo-track');
+          if (bar) bar.style.width = '0%';
+          if (track) track.style.opacity = '0.35';
+        }, 1200);
+      } else {
+        var track2 = $('map-geo-track');
+        if (track2) track2.style.opacity = '1';
+      }
+    }
+
+    if (failBtn) {
+      if (fails > 0 && (opts.doneMsg || !MAP_STATE.geocodeBusy)) {
+        failBtn.textContent = 'Voir les ' + fails + ' adresse' + (fails > 1 ? 's' : '') + ' introuvable' + (fails > 1 ? 's' : '');
+        failBtn.classList.add('show');
+        if (!failBtn._wired) {
+          failBtn._wired = true;
+          failBtn.onclick = function () {
+            renderFailList();
+            scrollToFailList();
+          };
+        }
+      } else {
+        failBtn.classList.remove('show');
+      }
     }
   }
 
@@ -1382,7 +1555,7 @@
       var note = $('map-offline-note');
       if (note) note.style.display = 'none';
       if (typeof currentScreen !== 'undefined' && currentScreen === 'map') {
-        updateGeocodeUi('Réseau de retour');
+        updateGeocodeUi('Réseau de retour — reprise du géocodage…', { state: 'busy' });
         setTimeout(function () { runGeocodeBatch(false); }, 400);
       }
     });
@@ -1393,7 +1566,7 @@
         note.textContent = 'Hors ligne — lecture seule. Pas d’écriture dans le coffre.';
       }
       if (MAP_STATE.geocodeBusy) MAP_STATE.geocodeAbort = true;
-      updateGeocodeUi('Hors ligne — géocodage en pause');
+      updateGeocodeUi('Hors ligne — géocodage en pause (lecture seule)', { state: 'warn' });
     });
   }
 
@@ -1439,10 +1612,17 @@
       geoBtn.disabled = isReadOnly();
       geoBtn.title = isReadOnly() ? 'Hors ligne — écriture coffre interdite' : 'Relancer le géocodage';
     }
+    // Reprise UI si un batch tourne encore en arrière-plan après un changement d’onglet
+    if (MAP_STATE.geocodeBusy) {
+      updateGeocodeUi('Géocodage des adresses en cours…', { state: 'busy' });
+    } else if (isReadOnly() || !navigator.onLine) {
+      updateGeocodeUi('Hors ligne — géocodage en pause (lecture seule)', { state: 'warn', pct: 0 });
+    }
     ensureLeaflet().then(function () {
       initMap();
       refreshAll();
       locateOnce(false);
+      // Ne regéocode que ce qui manque (cache coffre inchangé) ; si busy, runGeocodeBatch rafraîchit l’UI
       setTimeout(function () { runGeocodeBatch(false); }, 500);
     }).catch(function (err) {
       var note = $('map-offline-note');
@@ -1466,7 +1646,8 @@
       var btn = $('map-btn-follow');
       if (btn) { btn.classList.remove('gf-on'); btn.textContent = 'Suivi OFF'; }
     }
-    if (MAP_STATE.geocodeBusy) MAP_STATE.geocodeAbort = true;
+    // Ne PAS interrompre le géocodage : il continue en arrière-plan.
+    // Au retour / rechargement, seuls les manquants sont repris (cache geoCache).
   }
 
   var _prevShow = window.showScreen;
