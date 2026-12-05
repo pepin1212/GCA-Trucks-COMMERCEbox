@@ -606,7 +606,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-perf-001';
+const APP_BUILD='2026-12-05-v2-perf-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -839,10 +839,29 @@ const DB = (() => {
   let _idb = null;
   let _memVehicles = null;
   let _memVehiclesBase = null;
+  // Cache mémoire : évite JSON.parse à chaque DB.get* (clients/settings peuvent faire >500 Ko).
+  // Même modèle que les véhicules (_memVehicles) : get renvoie la référence live.
   const LS = {
-    get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}},
-    set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}},
-    del(k){try{localStorage.removeItem(k);}catch(e){}}
+    _mem: Object.create(null),
+    get(k){
+      if(Object.prototype.hasOwnProperty.call(this._mem,k))return this._mem[k];
+      try{
+        var raw=localStorage.getItem(k);
+        if(raw==null){this._mem[k]=null;return null;}
+        var v=JSON.parse(raw);
+        this._mem[k]=v;
+        return v;
+      }catch(e){this._mem[k]=null;return null;}
+    },
+    set(k,v){
+      try{
+        localStorage.setItem(k,JSON.stringify(v));
+        this._mem[k]=v;
+        return true;
+      }catch(e){return false;}
+    },
+    del(k){try{localStorage.removeItem(k);}catch(e){} delete this._mem[k];},
+    invalidate(k){if(k)delete this._mem[k]; else this._mem=Object.create(null);}
   };
   function idbOpen(){
     return new Promise(function(resolve){
@@ -945,6 +964,8 @@ const DB = (() => {
     key(k){return `daf_v2_${this.getBase()}_${k}`;},
     get(k){return LS.get(this.key(k));},
     set(k,v){const ok=LS.set(this.key(k),v); if(ok)updateSaveStatus(); return ok;},
+    /** Invalide le cache mémoire LS (après écriture localStorage hors DB.set). */
+    invalidateLsCache(k){if(k)LS.invalidate(this.key(k)); else LS.invalidate();},
     getClients(){return this.get('clients')||[];},
     getVehicles(){
       var base=this.getBase();
@@ -2645,7 +2666,7 @@ var _filteredCacheKey = '';
 var _toursDataCache = null;
 var _toursDataCacheKey = '';
 
-function invalidateCache(){_statsCache={};_filteredCache=null;_filteredCacheKey='';_toursDataCache=null;_toursDataCacheKey='';if(typeof invalidateDaf3AnsCache==='function')invalidateDaf3AnsCache();}
+function invalidateCache(){_statsCache={};_filteredCache=null;_filteredCacheKey='';_toursDataCache=null;_toursDataCacheKey='';_distinctCache={ver:-1};_orphanVehCache=null;_orphanVehCacheN=-1;try{invalidateManualGroupIndex();}catch(e){}if(typeof invalidateDaf3AnsCache==='function')invalidateDaf3AnsCache();}
 
 function getStatsCached(tva,sk){
   var key=sk||tva;
@@ -2735,7 +2756,12 @@ function buildIndex(){
   });
   migrateLegacySiteData();
 }
+var _legacySiteMigratedSig='';
 function migrateLegacySiteData(){
+  var clientsN=(DB.getClients()||[]).length;
+  var projN=(DB.getProjects()||[]).length;
+  var sig=String(clientsN)+':'+String(projN)+':'+String((DB.getCRM()&&Object.keys(DB.getCRM()).length)||0);
+  if(_legacySiteMigratedSig===sig)return;
   var changed=false;
   function skForSingleTva(tva){
     var sites=(IDX.sitesByTva&&IDX.sitesByTva[tva])||[];
@@ -2770,6 +2796,7 @@ function migrateLegacySiteData(){
   if(changed){
     DB.saveCRM(crm);DB.saveHistory(hist);DB.saveExclusions(ex);DB.saveProjects(projects);
   }
+  _legacySiteMigratedSig=sig;
 }
 
 // ===== BUSINESS LOGIC =====
@@ -3467,12 +3494,41 @@ function getSiteStats(sk){
 }
 function getEnterpriseName(tva){var sites=getEnterpriseSites(tva);return (sites[0]&&sites[0].nom)||tva||'Entreprise';}
 // ===== DETECT DISTINCT VALUES =====
-function getDistinctVendeurs(){const s=new Set();DB.getClients().forEach(c=>{if(c.vendeur)s.add(c.vendeur);});return Array.from(s).sort();}
-function getDistinctPays(){const s=new Set();DB.getClients().forEach(c=>{if(c.pays)s.add(c.pays);});return Array.from(s).sort();}
-function getDistinctDepts(){const s=new Set();DB.getClients().forEach(c=>{if(c.dept)s.add(c.dept);});return Array.from(s).sort();}
-function getDistinctProfils(){const s=new Set();DB.getClients().forEach(c=>{if(c.profil)s.add(c.profil);});return Array.from(s).sort();}
-function getDistinctAnnees(){const s=new Set();DB.getVehicles().forEach(v=>{const y=getYear(v.date);if(y)s.add(String(y));});return Array.from(s).sort((a,b)=>b-a);}
-function getDistinctCarrosseries(){const s=new Set();DB.getVehicles().forEach(v=>{if(v.carrosserie)s.add(v.carrosserie);});return Array.from(s).sort();}
+var _distinctCache={ver:-1,vendeurs:null,pays:null,depts:null,profils:null,annees:null,carrosseries:null};
+function _distinctVer(){
+  try{return String((DB.getClients()||[]).length)+':'+String((DB.getVehicles()||[]).length);}catch(e){return '0';}
+}
+function _distinctEnsure(){
+  var ver=_distinctVer();
+  if(_distinctCache.ver===ver&&_distinctCache.vendeurs)return;
+  var sV=new Set(),sP=new Set(),sD=new Set(),sPr=new Set();
+  (DB.getClients()||[]).forEach(function(c){
+    if(c.vendeur)sV.add(c.vendeur);
+    if(c.pays)sP.add(c.pays);
+    if(c.dept)sD.add(c.dept);
+    if(c.profil)sPr.add(c.profil);
+  });
+  var sA=new Set(),sC=new Set();
+  (DB.getVehicles()||[]).forEach(function(v){
+    var y=getYear(v.date);if(y)sA.add(String(y));
+    if(v.carrosserie)sC.add(v.carrosserie);
+  });
+  _distinctCache={
+    ver:ver,
+    vendeurs:Array.from(sV).sort(),
+    pays:Array.from(sP).sort(),
+    depts:Array.from(sD).sort(),
+    profils:Array.from(sPr).sort(),
+    annees:Array.from(sA).sort(function(a,b){return b-a;}),
+    carrosseries:Array.from(sC).sort()
+  };
+}
+function getDistinctVendeurs(){_distinctEnsure();return _distinctCache.vendeurs.slice();}
+function getDistinctPays(){_distinctEnsure();return _distinctCache.pays.slice();}
+function getDistinctDepts(){_distinctEnsure();return _distinctCache.depts.slice();}
+function getDistinctProfils(){_distinctEnsure();return _distinctCache.profils.slice();}
+function getDistinctAnnees(){_distinctEnsure();return _distinctCache.annees.slice();}
+function getDistinctCarrosseries(){_distinctEnsure();return _distinctCache.carrosseries.slice();}
 
 // ===== NAVIGATION =====
 var currentScreen='marche';
@@ -3493,11 +3549,14 @@ function showScreen(name){
   const ni=document.querySelector('.nav-item[data-screen="'+name+'"]');
   if(ni)ni.classList.add('active');
   currentScreen=name;
-  // Laisser le changement d’onglet s’afficher avant un rendu lourd (évite le gel au départ de Plan)
+  // Double rAF : laisse le navigateur peindre l’onglet actif AVANT le rendu lourd
+  // (sinon le clic paraît mort plusieurs secondes sur iPhone).
   requestAnimationFrame(function(){
-    if(currentScreen!==name)return;
-    try{renderScreen(name);}catch(err){console.error(err);}
-    if(name==='marche')try{renderGFBar(name);}catch(e2){}
+    requestAnimationFrame(function(){
+      if(currentScreen!==name)return;
+      try{renderScreen(name);}catch(err){console.error(err);}
+      if(name==='marche')try{renderGFBar(name);}catch(e2){}
+    });
   });
 }
 
@@ -5348,15 +5407,30 @@ function bindEvents(){
 function getAppSettings(){return DB.getSettings()||{};}
 function saveAppSettings(st){
   DB.saveSettings(st||{});
+  try{invalidateManualGroupIndex();}catch(e){}
   // Pendant un apply cloud, ne pas déclencher de push (les vues / ensureIn écrivent aussi settings)
   try{if(localStorage.getItem('daf_v2_cloud_apply')==='1')return;}catch(e){}
   autoSave();
 }
 function getManualGroups(){var st=getAppSettings();return st.manualGroups||[];}
-function saveManualGroups(groups){var st=getAppSettings();st.manualGroups=groups||[];saveAppSettings(st);}
+/** Index sk → groupe manuel (évite getAppSettings + parcours à chaque site). */
+var _manualGroupBySite=null;
+function invalidateManualGroupIndex(){_manualGroupBySite=null;}
+function ensureManualGroupIndex(){
+  if(_manualGroupBySite)return _manualGroupBySite;
+  var map=Object.create(null);
+  var groups=getManualGroups();
+  for(var i=0;i<groups.length;i++){
+    var g=groups[i], keys=g&&g.siteKeys||[];
+    for(var j=0;j<keys.length;j++){if(keys[j])map[keys[j]]=g;}
+  }
+  _manualGroupBySite=map;
+  return map;
+}
+function saveManualGroups(groups){var st=getAppSettings();st.manualGroups=groups||[];invalidateManualGroupIndex();saveAppSettings(st);}
 function groupIdForTva(tva){return 'AUTO_TVA_'+String(tva||'').replace(/[^A-Za-z0-9]/g,'_');}
 function makeManualGroupId(){return 'GRP_'+Date.now()+'_'+Math.floor(Math.random()*1000);}
-function siteInManualGroup(sk){var groups=getManualGroups();for(var i=0;i<groups.length;i++){if((groups[i].siteKeys||[]).indexOf(sk)>=0)return groups[i];}return null;}
+function siteInManualGroup(sk){if(!sk)return null;return ensureManualGroupIndex()[sk]||null;}
 function getAutoGroupForSite(c){if(!c||!c.tva)return null;var arr=(IDX.sitesByTva&&IDX.sitesByTva[c.tva])||[];if(arr.length<2)return null;return {id:groupIdForTva(c.tva),name:'',auto:true,tva:c.tva,siteKeys:arr.map(makeSiteKey)};}
 function getGroupForSiteKey(sk){var c=IDX.cBySite&&IDX.cBySite[sk];if(!c)return null;return siteInManualGroup(sk)||getAutoGroupForSite(c);}
 function getGroupById(gid){var groups=getManualGroups();for(var i=0;i<groups.length;i++){if(groups[i].id===gid)return groups[i];}if(String(gid||'').indexOf('AUTO_TVA_')===0){var keys=Object.keys(IDX.sitesByTva||{});for(var k=0;k<keys.length;k++){if(groupIdForTva(keys[k])===gid){var arr=IDX.sitesByTva[keys[k]]||[];return {id:gid,name:'',auto:true,tva:keys[k],siteKeys:arr.map(makeSiteKey)};}}}return null;}
@@ -8168,8 +8242,13 @@ function vehicleHasClientFile(v){
   if(!v)return false;
   return !!resolveClientForVehicle(v);
 }
+var _orphanVehCache=null,_orphanVehCacheN=-1;
 function getOrphanVehicles(){
-  return (DB.getVehicles()||[]).filter(function(v){return !vehicleHasClientFile(v);});
+  var veh=DB.getVehicles()||[];
+  if(_orphanVehCache&&_orphanVehCacheN===veh.length)return _orphanVehCache;
+  _orphanVehCache=veh.filter(function(v){return !vehicleHasClientFile(v);});
+  _orphanVehCacheN=veh.length;
+  return _orphanVehCache;
 }
 function _vehicleParcKey(v){
   return (v.tva||'')+'|'+(v.plaque||'')+'|'+(v.date||'')+'|'+(v.chassis||'')+'|'+(v.siret||'');
@@ -10833,7 +10912,39 @@ document.addEventListener('DOMContentLoaded',function(){
   }
   function saveDeal(d){var ds=deals(),idx=ds.findIndex(function(x){return String(x.id)===String(d.id)});d.status=projectStatusFromDeal(d);syncSuiviToOutcome(d); if(idx>=0)ds[idx]=d;else ds.push(d);saveDeals(ds);syncProject(d);try{syncDealToDeliveries(d);}catch(e){try{syncAllDeliveries();}catch(_){}}}
   function syncProject(d){try{var ps=projects(),changed=false;ps.forEach(function(p){if(String(p.id||p.projectId||'')!==String(d.projectId||d.id))return;p.status=d.status||projectStatusFromDeal(d);p.resultStatus=p.status;p.resultDate=today();try{var sum=(typeof projectDealUnitsSummary==='function')?projectDealUnitsSummary(p,d):null;if(sum){if(sum.total>0)p.camions=sum.total;if(sum.types)p.type=sum.types;p.resultat=sum.text;p.resultatAffaire=sum.text;p.gagnesAffaire=sum.won;p.nb=sum.total;}}catch(_e){var qTot=0,qWon=0;arr(d.lines).forEach(function(l){var q=lineQty(l);qTot+=q;if(lineResult(l)==='GAGNE')qWon+=q;});if(qTot>0){p.camions=qTot;p.nb=qTot;}p.gagnesAffaire=qWon;}changed=true;});if(changed)DB.saveProjects(ps)}catch(e){}}
-  function ensureProjectDeals(){var ds=deals();var changed=false;projects().forEach(function(p){var pid=p.id||p.projectId;if(!pid)return;if(ds.some(function(d){return String(d.projectId)===String(pid)}))return;var c=clients().find(function(x){return String(x.tva||'')===String(p.tva||'')})||{};var q=Math.max(1,i(p.nb||p.qty||p.quantite||p.camions||1));var psk=(typeof resolveProjectSiteKey==='function'?resolveProjectSiteKey(p):'')||p.siteKey||'';var st=p.status||'EN_COURS';var lineRes=(st==='FUTUR'||st==='REPORTE'||st==='REPORTÉ')?'FUTUR':(isClosedOutcome(st)?normOutcome(st):'EN_COURS');var suivi=isClosedOutcome(st)||isClosedOutcome(lineRes)?normOutcome(isClosedOutcome(st)?st:lineRes):'PROPO_A_FAIRE';ds.push({id:uid('deal'),projectId:pid,siteKey:psk,tva:p.tva||'',client:p.client||p.nom||c.nom||'',created:p.created||p.date||today(),comment:p.comment||p.commentaire||'',status:st,suiviStatus:suivi,lines:[{id:uid('line'),created:p.created||p.date||today(),type:p.type||p.typeVehicule||'Tracteur',model:p.model||p.modele||'',qty:q,result:lineRes}]});changed=true;});ds.forEach(function(d){arr(d.lines).forEach(function(l){if(l.result)return;if(i(l.wonQty)>0){l.result='GAGNE';changed=true;}else if(i(l.lostQty)>0){l.result='PERDU';changed=true;}else if(i(l.abandonQty)>0){l.result='ABANDON';changed=true;}else if(i(l.reportQty)>0){l.result='FUTUR';changed=true;}});var st=projectStatusFromDeal(d);if(st&&st!==d.status){d.status=st;changed=true;}if(syncSuiviToOutcome(d))changed=true;});if(changed)saveDeals(ds);return ds}
+  function ensureProjectDeals(){
+    var ds=deals(), changed=false;
+    var have={};
+    ds.forEach(function(d){if(d&&d.projectId!=null)have[String(d.projectId)]=1;});
+    var byTva=(typeof IDX!=='undefined'&&IDX.cByTva)?IDX.cByTva:null;
+    projects().forEach(function(p){
+      var pid=p.id||p.projectId;if(!pid)return;
+      if(have[String(pid)])return;
+      var c=(byTva&&p.tva&&byTva[p.tva])||clients().find(function(x){return String(x.tva||'')===String(p.tva||'');})||{};
+      var q=Math.max(1,i(p.nb||p.qty||p.quantite||p.camions||1));
+      var psk=(typeof resolveProjectSiteKey==='function'?resolveProjectSiteKey(p):'')||p.siteKey||'';
+      var st=p.status||'EN_COURS';
+      var lineRes=(st==='FUTUR'||st==='REPORTE'||st==='REPORTÉ')?'FUTUR':(isClosedOutcome(st)?normOutcome(st):'EN_COURS');
+      var suivi=isClosedOutcome(st)||isClosedOutcome(lineRes)?normOutcome(isClosedOutcome(st)?st:lineRes):'PROPO_A_FAIRE';
+      ds.push({id:uid('deal'),projectId:pid,siteKey:psk,tva:p.tva||'',client:p.client||p.nom||c.nom||'',created:p.created||p.date||today(),comment:p.comment||p.commentaire||'',status:st,suiviStatus:suivi,lines:[{id:uid('line'),created:p.created||p.date||today(),type:p.type||p.typeVehicule||'Tracteur',model:p.model||p.modele||'',qty:q,result:lineRes}]});
+      have[String(pid)]=1;
+      changed=true;
+    });
+    ds.forEach(function(d){
+      arr(d.lines).forEach(function(l){
+        if(l.result)return;
+        if(i(l.wonQty)>0){l.result='GAGNE';changed=true;}
+        else if(i(l.lostQty)>0){l.result='PERDU';changed=true;}
+        else if(i(l.abandonQty)>0){l.result='ABANDON';changed=true;}
+        else if(i(l.reportQty)>0){l.result='FUTUR';changed=true;}
+      });
+      var st=projectStatusFromDeal(d);
+      if(st&&st!==d.status){d.status=st;changed=true;}
+      if(syncSuiviToOutcome(d))changed=true;
+    });
+    if(changed)saveDeals(ds);
+    return ds;
+  }
   function distinctCarrosseries(){var s=new Set(['Fourgon','Benne','Frigorifique','Plateau','Citerne','Ampliroll','Toupie','Porte-conteneur','Savoyarde','Autre']);vehicles().forEach(function(v){if(v.carrosserie)s.add(v.carrosserie)});return Array.from(s).sort()}
   function carrosserieOptions(v){return distinctCarrosseries().map(function(x){return '<option value="'+esc(x)+'" '+(String(v||'')===String(x)?'selected':'')+'>'+esc(x)+'</option>'}).join('')}
   function bankOf(l){
