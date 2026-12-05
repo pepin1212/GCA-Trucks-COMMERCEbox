@@ -584,7 +584,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-map-006';
+const APP_BUILD='2026-12-05-v2-map-007';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -8947,9 +8947,10 @@ renderModeEmploi = function(){
         var projects=DB.getProjects()||[]; var pid=_id('p');
         var p={id:pid,tva:tva,siteKey:sk,nom:nom||c.nom||'',status:type,camions:total,type:'Mixte',date:date,commentaire:commentaire,created:new Date().toISOString(),detailAffaireChaude:true};
         projects.push(p); DB.saveProjects(projects);
-        var deals=_deals(); var d={id:_id('deal'),projectId:pid,created:_today(),siteKey:sk,tva:tva,client:nom||c.nom||'',sourceProjet:true,archived:false,lines:lines.map(function(l){return Object.assign({},l,{client:nom||c.nom||'',wonQty:0,lostQty:0,concurrent:'',comment:''});})};
+        var deals=_deals(); var d={id:_id('deal'),projectId:pid,created:_today(),siteKey:sk,tva:tva,client:nom||c.nom||'',sourceProjet:true,archived:false,comment:commentaire,lines:lines.map(function(l){return Object.assign({},l,{client:nom||c.nom||'',wonQty:0,lostQty:0,concurrent:'',comment:''});})};
         deals.push(d); _saveDeals(deals);
         _history(tva,'PROJET '+type,total+' véhicule(s) · '+commentaire,sk);
+        try{if(window.cbLogActivity)window.cbLogActivity({type:'PROJET_CREATE',status:type,clientNom:nom||c.nom||'',tva:tva,siteKey:sk||'',projectId:pid,commentaire:commentaire,projetDate:date,description:'Projet '+type+' créé · '+total+' camion(s)'+(date?' · '+date:'')+(commentaire?' · '+commentaire:'')});}catch(eLog){}
         buildIndex(); autoSave(); toast('Projet enregistré et ajouté aux Affaires chaudes'); closeModal(); if(fromShortcut){if(currentScreen==='tours')renderTours(); if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true}); if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();}else{if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap(); else openClientSheet(tva); if(currentScreen==='projets')renderProjets(); if(currentScreen==='affaires')renderAffaires(); if(currentScreen==='tours')renderTours();}
       });
     }
@@ -11580,6 +11581,7 @@ document.addEventListener('DOMContentLoaded',function(){
         projects.push({id:pid,tva:selTva,siteKey:selSk||'',nom:selNom,status:type,camions:camions,date:date,commentaire:commentaire,created:new Date().toISOString()});
         try{DB.saveProjects(projects)}catch(e){}
         appendHistoryEntry(selClient||{tva:selTva},{date:new Date().toISOString(),type:'PROJET '+type,text:camions+' camion(s) · '+commentaire},selSk);
+        try{if(window.cbLogActivity)window.cbLogActivity({type:'PROJET_CREATE',status:type,clientNom:selNom,tva:selTva,siteKey:selSk||'',projectId:pid,commentaire:commentaire,projetDate:date,description:'Projet '+type+' créé · '+camions+' camion(s)'+(date?' · '+date:'')+(commentaire?' · '+commentaire:'')});}catch(eLog){}
         // Also create in hotDeals
         var deals=getDeals();
         deals.push({id:'deal_'+Date.now(),projectId:pid,siteKey:selSk||'',tva:selTva,client:selNom,created:date,status:type,suiviStatus:(type==='FUTUR'||type==='REPORTE')?'FUTUR':(type==='GAGNE'||type==='PERDU'||type==='ABANDON'?type:'PROPO_A_FAIRE'),comment:commentaire,lines:[{id:'line_'+Date.now(),type:'Tracteur',model:'',qty:camions,wonQty:0,lostQty:0,concurrent:'',lossComment:'',orderDate:'',deliveryDate:'',productionNo:'',maintenance:'Non',paccar:'Non',marginPct:'',prime:0,result:(type==='FUTUR'||type==='REPORTE')?'FUTUR':(type==='GAGNE'||type==='PERDU'||type==='ABANDON'?type:'EN_COURS'),vnvo:'VN'}]});
@@ -15318,6 +15320,25 @@ document.addEventListener('DOMContentLoaded',function(){
   function dshort(v){if(!v)return '—';var d=new Date(v);if(isNaN(d))return String(v).slice(0,16);return d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'2-digit'})+' '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});}
   function actUi(){if(!window._actUi)window._actUi={filterYear:null,filterMonth:null,filterKind:'',exp:{}};if(window._actUi.filterKind==null)window._actUi.filterKind='';return window._actUi;}
   function isProjetVisiteEvent(e){return !!e&&(e.type==='PAS_PROJET_CREATE'||e.type==='PROJET_CREATE'||e.type==='PROJET_RESULT'||e.type==='SIMPLE_VISITE');}
+  /* Reporting directeur : 3 types uniquement (≠ statut prospection Visité / À visiter / Ne pas visiter). */
+  function reportingTypeLabel(e){
+    if(!e)return '';
+    if(e.type==='SIMPLE_VISITE')return 'Simple visite';
+    if(e.type==='PROJET_CREATE'){
+      var s=String(e.status||'').toUpperCase().replace(/\s+/g,'_').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      if(s==='FUTUR'||s==='REPORTE')return 'Projet futur';
+      if(s==='EN_COURS'||s==='PROJET')return 'Projet en cours';
+      if(/FUTUR/i.test(String(e.status||'')+' '+String(e.description||'')))return 'Projet futur';
+      if(/EN.?COURS/i.test(String(e.status||'')+' '+String(e.description||'')))return 'Projet en cours';
+    }
+    return '';
+  }
+  function isReportingEvent(e){return !!reportingTypeLabel(e);}
+  function dateFRFull(v){
+    var d=new Date(v);
+    if(isNaN(d))return '';
+    return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+  }
   function activityComment(e){
     if(!e)return '';
     if(e.commentaire)return e.commentaire;
@@ -15326,6 +15347,27 @@ document.addEventListener('DOMContentLoaded',function(){
     var mark='camion(s)';
     var i=d.indexOf(mark);
     if(i>=0)return d.slice(i+mark.length).replace(/^\s*·\s*/,'').replace(/^\d{4}-\d{2}-\d{2}\s*·\s*/,'').trim();
+    return '';
+  }
+  /* Export reporting : commentaire saisi à la création (champ journal `commentaire`). Cellule vide si absent. */
+  function reportingComment(e){
+    if(!e)return '';
+    var c=String(e.commentaire||'').trim();
+    if(c)return c;
+    if(e.type==='PROJET_CREATE'&&e.projectId){
+      try{
+        var p=(typeof DB!=='undefined'&&DB.getProjects?DB.getProjects():[]).find(function(x){return x&&String(x.id)===String(e.projectId);});
+        var pc=String((p&&(p.commentaire||p.comment))||'').trim();
+        if(pc)return pc;
+      }catch(err){}
+    }
+    if(e.type==='PROJET_CREATE'){
+      var d=String(e.description||'');
+      var mark='camion(s)';
+      var i=d.indexOf(mark);
+      if(i>=0)return d.slice(i+mark.length).replace(/^\s*·\s*/,'').replace(/^\d{4}-\d{2}-\d{2}\s*·\s*/,'').trim();
+    }
+    /* SIMPLE_VISITE : ne pas reprendre le libellé par défaut « Visite client » */
     return '';
   }
   function eventYear(e){var d=new Date(e.date);return isNaN(d)?'Sans date':String(d.getFullYear());}
@@ -15418,7 +15460,23 @@ document.addEventListener('DOMContentLoaded',function(){
     html+='</div><div class="filter-row" style="margin:6px 0 0;padding:0;flex-wrap:wrap;">'
       +'<div class="fpill'+(!ui.filterKind?' active':'')+'" data-act-fk="">Tout</div>'
       +'<div class="fpill'+(ui.filterKind==='projet'?' active':'')+'" data-act-fk="projet">Projet / Pas de projet / Visite</div>'
-      +'</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">'
+      +'</div><div class="filter-row" style="margin:6px 0 0;padding:0;flex-wrap:wrap;">';
+    ;(function(){
+      var now=new Date();
+      var cy=String(now.getFullYear()), cm=String(now.getMonth()+1).padStart(2,'0');
+      var prev=new Date(now.getFullYear(),now.getMonth()-1,1);
+      var py=String(prev.getFullYear()), pm=String(prev.getMonth()+1).padStart(2,'0');
+      var periodActive='';
+      if(!ui.filterYear&&!ui.filterMonth)periodActive='tout';
+      else if(ui.filterYear===cy&&ui.filterMonth===cm)periodActive='mois';
+      else if(ui.filterYear===py&&ui.filterMonth===pm)periodActive='dernier';
+      else if(ui.filterYear===cy&&!ui.filterMonth)periodActive='annee';
+      html+='<div class="fpill'+(periodActive==='mois'?' active':'')+'" data-act-period="mois">Mois en cours</div>'
+        +'<div class="fpill'+(periodActive==='dernier'?' active':'')+'" data-act-period="dernier">Mois dernier</div>'
+        +'<div class="fpill'+(periodActive==='annee'?' active':'')+'" data-act-period="annee">Année</div>'
+        +'<div class="fpill'+(periodActive==='tout'?' active':'')+'" data-act-period="tout">Toute période</div>';
+    })();
+    html+='</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">'
       +'<button type="button" class="btn btn-ghost btn-sm" id="act-expand-all" style="font-size:9px;">Tout ouvrir</button>'
       +'<button type="button" class="btn btn-ghost btn-sm" id="act-collapse-all" style="font-size:9px;">Tout fermer</button></div>';
     el.innerHTML=html;
@@ -15440,6 +15498,27 @@ document.addEventListener('DOMContentLoaded',function(){
     qsa('#activite-filters [data-act-fk]').forEach(function(p){
       p.onclick=function(){ui.filterKind=this.getAttribute('data-act-fk')||'';renderActivitePage();};
     });
+    qsa('#activite-filters [data-act-period]').forEach(function(p){
+      p.onclick=function(){
+        var kind=this.getAttribute('data-act-period')||'';
+        var now=new Date();
+        if(kind==='mois'){
+          ui.filterYear=String(now.getFullYear());
+          ui.filterMonth=String(now.getMonth()+1).padStart(2,'0');
+        }else if(kind==='dernier'){
+          var prev=new Date(now.getFullYear(),now.getMonth()-1,1);
+          ui.filterYear=String(prev.getFullYear());
+          ui.filterMonth=String(prev.getMonth()+1).padStart(2,'0');
+        }else if(kind==='annee'){
+          ui.filterYear=String(now.getFullYear());
+          ui.filterMonth=null;
+        }else{
+          ui.filterYear=null;
+          ui.filterMonth=null;
+        }
+        renderActivitePage();
+      };
+    });
     var exA=byId('act-expand-all'); if(exA)exA.onclick=function(){
       Object.keys(byYear).forEach(function(y){
         if(ui.filterYear&&ui.filterYear!==y)return;
@@ -15453,37 +15532,59 @@ document.addEventListener('DOMContentLoaded',function(){
     };
     var colA=byId('act-collapse-all'); if(colA)colA.onclick=function(){ui.exp={};renderActivitePage();};
   }
+  function exportActiviteReporting(rows){
+    if(typeof XLSX==='undefined'){try{toast('xlsx.full.min.js requis');}catch(e){}return;}
+    var exportRows=(rows||[]).filter(isReportingEvent).slice().sort(function(a,b){
+      return String(b.date||'').localeCompare(String(a.date||''));
+    });
+    var data=[['Date','Type','Nom du client','Commentaire']];
+    exportRows.forEach(function(e){
+      data.push([dateFRFull(e.date),reportingTypeLabel(e),e.clientNom||'',reportingComment(e)]);
+    });
+    var wb=XLSX.utils.book_new();
+    var ws=XLSX.utils.aoa_to_sheet(data);
+    ws['!cols']=[{wch:12},{wch:18},{wch:36},{wch:48}];
+    XLSX.utils.book_append_sheet(wb,ws,'Reporting');
+    XLSX.writeFile(wb,'Reporting_Activite_'+new Date().toISOString().slice(0,10)+'.xlsx');
+    try{toast(exportRows.length?'Export : '+exportRows.length+' ligne'+(exportRows.length>1?'s':'')+' (Date / Type / Client / Commentaire)':'Aucune ligne Projet/Visite à exporter');}catch(e){}
+  }
   function renderActivitePage(){
     ensureActiviteScreen();
     var cont=byId('activite-content'); if(!cont)return;
     var ui=actUi();
     var q=String((byId('activite-search')||{}).value||'').toLowerCase().trim();
-    var rows=getAL().filter(function(e){
+    var baseRows=getAL().filter(function(e){
       if(ui.filterKind==='projet'&&!isProjetVisiteEvent(e))return false;
       if(!q)return true;
       return (String(e.clientNom||'')+' '+actionLabel(e.type)+' '+String(e.status||'')+' '+String(e.description||'')+' '+String(e.commentaire||'')+' '+String(e.type||'')).toLowerCase().indexOf(q)>=0;
     });
+    /* Affichage + export = même jeu filtré (année / mois inclus). */
+    var rows=baseRows.filter(function(e){
+      if(ui.filterYear&&eventYear(e)!==ui.filterYear)return false;
+      if(ui.filterMonth&&eventMonth(e)!==ui.filterMonth)return false;
+      return true;
+    });
+    var byYearAll=groupRowsByYearMonth(baseRows);
     var byYear=groupRowsByYearMonth(rows);
-    renderActiviteFilters(byYear,rows);
+    renderActiviteFilters(byYearAll,baseRows);
     var years=Object.keys(byYear).filter(function(y){return y!=='Sans date';}).sort(function(a,b){return b.localeCompare(a);});
     if(byYear['Sans date'])years.push('Sans date');
-    if(ui.filterYear)years=years.filter(function(y){return y===ui.filterYear;});
     if(!Object.keys(ui.exp).length&&years.length){
       var cy=String(new Date().getFullYear());
       if(byYear[cy]){ui.exp['y_'+cy]=true;var cm=String(new Date().getMonth()+1).padStart(2,'0');if(byYear[cy][cm])ui.exp['m_'+cy+'_'+cm]=true;}
       else ui.exp['y_'+years[0]]=true;
     }
+    var reportCount=rows.filter(isReportingEvent).length;
     var html='<div style="padding:4px 0 8px;"><div style="display:flex;gap:6px;align-items:center;padding:0 12px 8px;flex-wrap:wrap;">'
-      +'<button type="button" class="btn btn-secondary btn-sm" id="cb-act-export-v60" style="font-size:10px;">📥 Exporter XLSX</button>'
+      +'<button type="button" class="btn btn-secondary btn-sm" id="cb-act-export-v60" style="font-size:10px;" title="Exporter Date / Type / Client / Commentaire (Excel) selon les filtres">📥 Exporter</button>'
       +'<button type="button" class="btn btn-red btn-sm" id="cb-act-clear-v64" style="font-size:10px;">🗑 Supprimer</button>'
-      +'<span style="font-size:10px;color:var(--text3);">'+rows.length+' événement'+(rows.length>1?'s':'')+'</span></div>';
+      +'<span style="font-size:10px;color:var(--text3);">'+rows.length+' événement'+(rows.length>1?'s':'')+(reportCount?' · '+reportCount+' exportable'+(reportCount>1?'s':'')+'':'')+'</span></div>';
     if(!rows.length){
       html+='<div class="empty-state"><div class="empty-icon">📋</div><div class="empty-title">Aucune activité</div>'
         +'<div class="empty-sub">Toutes les modifications (projets, affaires, fiches client, imports…) s\'affichent ici.</div></div>';
     }else{
       years.forEach(function(y){
         var months=Object.keys(byYear[y]||{}).sort(function(a,b){return b.localeCompare(a);});
-        if(ui.filterMonth)months=months.filter(function(m){return m===ui.filterMonth;});
         var yCount=0;months.forEach(function(m){yCount+=(byYear[y][m]||[]).length;});
         var yKey='y_'+y,yOpen=ui.exp[yKey]===true;
         html+='<div class="sec-hdr '+(yOpen?'sec-open':'')+'" data-act-y="'+esc(yKey)+'" style="margin:0 12px;">'
@@ -15530,13 +15631,7 @@ document.addEventListener('DOMContentLoaded',function(){
         try{toast('Enregistrement supprimé');}catch(e){}
       };
     });
-    var ex=byId('cb-act-export-v60'); if(ex)ex.onclick=function(){
-      if(typeof XLSX==='undefined'){try{toast('xlsx.full.min.js requis');}catch(e){}return;}
-      var data=[['Date','Heure','Client','TVA','Action','Statut','Date du projet','Commentaire','Description']];
-      rows.forEach(function(e){var d=new Date(e.date);data.push([isNaN(d)?'':d.toISOString().slice(0,10),isNaN(d)?'':d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}),e.clientNom||'',e.tva||'',actionLabel(e.type),e.status||'',e.projetDate?String(e.projetDate).slice(0,10):'',activityComment(e),e.description||'']);});
-      var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(data),'Activité');
-      XLSX.writeFile(wb,'DAF_Activite_'+new Date().toISOString().slice(0,10)+'.xlsx');
-    };
+    var ex=byId('cb-act-export-v60'); if(ex)ex.onclick=function(){exportActiviteReporting(rows);};
     var clr=byId('cb-act-clear-v64'); if(clr)clr.onclick=function(){
       openModal('Supprimer le journal d\'activité','<p style="font-size:12px;color:var(--text2);line-height:1.5;">Effacer <strong>tous</strong> les événements enregistrés ?<br><br>Cette action libère de l\'espace et accélère l\'application. Elle est irréversible (exportez avant si besoin).</p>',[
         {label:'Annuler',cls:'btn-ghost'},
@@ -15791,7 +15886,10 @@ document.addEventListener('DOMContentLoaded',function(){
   wrapGlobalFn('importVehicles',function(r){cbLogActivity({type:'IMPORT',description:'Import immatriculations · '+(r&&r.vehicles?r.vehicles.length:0)+' véhicule(s)'});});
   wrapFn('appendHistoryEntry',function(cOrTva,entry,sk){
     var t=entry&&entry.type?String(entry.type):'';
+    /* Ces types ont déjà leur journal dédié (commentaire inclus) via cbLogActivity / wrap saveProjects. */
     if(/PAS DE PROJET/i.test(t))return;
+    if(/SIMPLE VISITE/i.test(t))return;
+    if(/^PROJET\b/i.test(t))return;
     cbLogActivity({type:'CRM',clientNom:clientNomFrom(cOrTva,sk),tva:typeof cOrTva==='object'?cOrTva.tva:cOrTva,siteKey:sk,status:t,description:entry&&entry.text?String(entry.text).slice(0,200):t});
   });
 })();

@@ -1,6 +1,6 @@
 // COMMERCEbox V2 — Service Worker (cache shell distinct de V1)
 // Incrémenter CACHE à chaque release V2.
-const CACHE = 'daf-commercebox-v2-map-2026-12-05-006';
+const CACHE = 'daf-commercebox-v2-map-2026-12-05-007';
 
 function bustUrl(url) {
   if (!url || url.indexOf('http') !== 0) return url;
