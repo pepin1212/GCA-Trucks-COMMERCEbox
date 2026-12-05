@@ -1,6 +1,6 @@
 // COMMERCEbox V2 — Service Worker (cache shell distinct de V1)
 // Incrémenter CACHE à chaque release V2.
-const CACHE = 'daf-commercebox-v2-fusion-2026-12-05-005';
+const CACHE = 'daf-commercebox-v2-fusion-2026-12-05-006';
 
 function bustUrl(url) {
   if (!url || url.indexOf('http') !== 0) return url;
@@ -14,6 +14,7 @@ function isAppShell(url) {
   return /\/v2\/index\.html$/.test(path)
     || /\/v2\/service-worker\.js$/.test(path)
     || /\/v2\/map-clients\.js$/.test(path)
+    || /\/v2\/data\/departements-1000m\.geojson$/.test(path)
     || /\/v2\/?$/.test(path);
 }
 
@@ -29,6 +30,7 @@ self.addEventListener('install', function(e) {
       var assets = [
         'index.html',
         'map-clients.js',
+        'data/departements-1000m.geojson',
         'vendor/leaflet/leaflet.js',
         'vendor/leaflet/leaflet.css',
         'vendor/leaflet/leaflet.markercluster.js',
@@ -65,6 +67,13 @@ self.addEventListener('activate', function(e) {
 self.addEventListener('fetch', function(e) {
   if (e.request.method !== 'GET') return;
   var req = e.request;
+
+  // Ne jamais intercepter le cross-origin (geo.api, ODS, tuiles…) :
+  // un catch « Hors-ligne 503 » cassait les contours JSON sur iPhone.
+  try {
+    var reqOrigin = new URL(req.url).origin;
+    if (reqOrigin !== self.location.origin) return;
+  } catch (eOrig) { return; }
 
   if (isAppShell(req.url)) {
     e.respondWith(

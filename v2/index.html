@@ -650,7 +650,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-005';
+const APP_BUILD='2026-12-05-v2-fusion-006';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6382,7 +6382,30 @@ function _bindToursListEvents(){
   var root=_toursListRoot()||$('tours-list');
   if(!root)return;
   var q=function(sel){return Array.prototype.slice.call(root.querySelectorAll(sel));};
-  q('.sec-hdr[data-ck],.subsec-hdr[data-ck]').forEach(function(el){el.onclick=function(){const k=el.dataset.ck;toursExp[k]=!el.classList.contains('sec-open');renderTours();};});
+  q('.sec-hdr[data-ck],.subsec-hdr[data-ck]').forEach(function(el){
+    el.onclick=function(ev){
+      if(ev.target&&ev.target.closest&&ev.target.closest('[data-map-canton]'))return;
+      const k=el.dataset.ck;
+      var willOpen=!el.classList.contains('sec-open');
+      toursExp[k]=willOpen;
+      // Contour : clic en-tête secteur/ville (pas seulement « Voir carte »)
+      try{
+        if(typeof window.v2MapApplyContourIntent==='function'){
+          if(el.classList.contains('subsec-hdr')||(k&&k.indexOf('v_')===0)){
+            var ville=el.getAttribute('data-map-ville')||'';
+            if(!ville&&k&&k.indexOf('v_')===0){
+              var rest=k.slice(2),us=rest.indexOf('_');
+              if(us>=0)ville=rest.slice(us+1);
+            }
+            window.v2MapApplyContourIntent({kind:'ville',key:ville,cp:el.getAttribute('data-map-cp')||'',open:willOpen});
+          }else if(k&&k.indexOf('c_')===0){
+            window.v2MapApplyContourIntent({kind:'canton',key:k.slice(2),open:willOpen});
+          }
+        }
+      }catch(eC){}
+      renderTours();
+    };
+  });
   q('[data-map-canton]').forEach(function(btn){
     btn.onclick=function(e){
       e.preventDefault();
@@ -20217,7 +20240,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-005"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-006"></script>
 
 </body>
 </html>
