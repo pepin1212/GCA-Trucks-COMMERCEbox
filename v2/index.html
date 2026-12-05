@@ -593,7 +593,7 @@ input[type=file]{display:none}
   <div class="nav-item" data-screen="livraisons"><span class="nav-icon">🚚</span><span class="nav-label">Livraisons</span></div>
   <div class="nav-item" data-screen="activite"><span class="nav-icon">📋</span><span class="nav-label">Activité</span></div>
 
-  <div class="nav-item" id="nav-save-btn"><span class="nav-icon" id="nav-save-icon">&#128190;</span><span class="nav-label" id="nav-save-lbl">Backup</span></div>
+  <div class="nav-item" id="nav-save-btn"><span class="nav-icon" id="nav-save-icon">☁</span><span class="nav-label" id="nav-save-lbl">Load</span></div>
   <div class="nav-item" data-screen="more"><span class="nav-icon">&#9881;&#65039;</span><span class="nav-label">Plus</span></div>
 </nav>
 
@@ -650,7 +650,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-006';
+const APP_BUILD='2026-12-05-v2-fusion-007';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1118,10 +1118,76 @@ function updateSaveStatus(){
     else navIcon.textContent='☁';
   }
   if(navLbl){
-    navLbl.textContent=st.short||'Sync';
-    navLbl.style.color=(st.state==='ok')?'var(--green)':(st.state==='error'?'var(--red)':(st.state==='offline'||st.state==='readonly'||st.state==='queued'||st.state==='behind'?'var(--orange)':'var(--text3)'));
+    var shortLbl=st.short||'Load';
+    // Ne jamais laisser l'ancien libellé « Backup » visible
+    if(/backup/i.test(String(shortLbl)))shortLbl='Load';
+    navLbl.textContent=shortLbl;
+    navLbl.style.color=(st.state==='ok')?'var(--green)':(st.state==='error'?'var(--red)':(st.state==='offline'||st.state==='readonly'||st.state==='queued'||st.state==='behind'||st.state==='syncing'?'var(--orange)':'var(--text3)'));
   }
 }
+function dafHasUnsyncedLocalWork(){
+  try{
+    if(typeof _unsavedChanges!=='undefined'&&_unsavedChanges)return true;
+    if(typeof window.v2CloudHasLocalDirty==='function'&&window.v2CloudHasLocalDirty())return true;
+    var st=(typeof window.v2CloudGetStatus==='function')?window.v2CloudGetStatus():null;
+    if(st&&(st.state==='syncing'||st.state==='queued'))return true;
+  }catch(e){}
+  return false;
+}
+window.dafHasUnsyncedLocalWork=dafHasUnsyncedLocalWork;
+function dafShowUpdateBanner(){
+  var el=$('v2-update-banner');
+  if(!el){
+    el=document.createElement('div');
+    el.id='v2-update-banner';
+    el.setAttribute('role','status');
+    el.style.cssText='display:none;position:fixed;top:max(10px,calc(var(--safe-t,0px)+8px));left:10px;right:10px;z-index:1200;background:rgba(17,20,24,.96);border:1px solid var(--daf);border-radius:12px;padding:10px 12px;font-size:12px;color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.45);';
+    document.body.appendChild(el);
+  }
+  el.style.display='block';
+  el.innerHTML='Nouvelle version disponible. <button type="button" id="v2-update-reload" style="margin-left:8px;background:var(--daf);color:#111;border:none;border-radius:8px;padding:5px 10px;font-weight:800;cursor:pointer;">Recharger</button>';
+  var btn=$('v2-update-reload');
+  if(btn)btn.onclick=function(){
+    try{sessionStorage.setItem('daf_v2_sw_reloaded_'+APP_BUILD,'1');}catch(e){}
+    location.reload();
+  };
+}
+function dafMaybeReloadForNewSw(reason){
+  try{
+    if(sessionStorage.getItem('daf_v2_sw_reloaded_'+APP_BUILD)==='1')return false;
+    if(dafHasUnsyncedLocalWork()){
+      dafShowUpdateBanner();
+      return false;
+    }
+    sessionStorage.setItem('daf_v2_sw_reloaded_'+APP_BUILD,'1');
+    location.reload();
+    return true;
+  }catch(e){return false;}
+}
+window.dafMaybeReloadForNewSw=dafMaybeReloadForNewSw;
+/** Compare APP_BUILD local vs version.json distant (non caché). */
+function dafCheckRemoteVersion(){
+  var url='./version.json?t='+Date.now();
+  return fetch(url,{cache:'no-store',credentials:'omit'}).then(function(r){
+    if(!r.ok)return null;
+    return r.json();
+  }).then(function(v){
+    if(!v||!v.build)return null;
+    if(v.build!==APP_BUILD){
+      if(dafHasUnsyncedLocalWork())dafShowUpdateBanner();
+      else if(sessionStorage.getItem('daf_v2_ver_reload_'+v.build)!=='1'){
+        sessionStorage.setItem('daf_v2_ver_reload_'+v.build,'1');
+        var path=location.pathname||'/';
+        if(!/index\.html$/i.test(path)){
+          path=(path.replace(/\/?$/,'/')+'index.html').replace(/\/+/g,'/');
+        }
+        location.replace(path+'?v='+encodeURIComponent(v.build)+'&t='+Date.now());
+      }else dafShowUpdateBanner();
+    }
+    return v;
+  }).catch(function(){return null;});
+}
+window.dafCheckRemoteVersion=dafCheckRemoteVersion;
 
 function getBackupFilename(){
   const base=DB.getBases()[DB.getBase()]||'Base';
@@ -5441,12 +5507,43 @@ function bindEvents(){
   bindMarcheSearchEvents();
   // Enregistrement du service worker pour le mode hors-ligne (PWA).
   if('serviceWorker' in navigator){
-    navigator.serviceWorker.register('./service-worker.js?v='+encodeURIComponent(APP_BUILD)).then(function(reg){
+    var swUrl='./service-worker.js?v='+encodeURIComponent(APP_BUILD);
+    var hadSwController=!!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('message',function(ev){
+      var data=ev&&ev.data;
+      if(!data||data.type!=='SW_ACTIVATED')return;
+      // Nouveau build seulement — ignore claim initial / même version
+      if(data.build&&data.build===APP_BUILD)return;
+      if(typeof dafMaybeReloadForNewSw==='function')dafMaybeReloadForNewSw('sw-activated');
+      else if(typeof dafShowUpdateBanner==='function')dafShowUpdateBanner();
+    });
+    navigator.serviceWorker.addEventListener('controllerchange',function(){
+      if(window.__dafV2SwControllerChanged)return;
+      // Premier claim (pas de controller avant) : pas de reload — évite boucle au 1er lancement
+      if(!hadSwController){hadSwController=true;return;}
+      window.__dafV2SwControllerChanged=true;
+      if(typeof dafMaybeReloadForNewSw==='function')dafMaybeReloadForNewSw('controllerchange');
+    });
+    navigator.serviceWorker.register(swUrl).then(function(reg){
       console.log('[DAF-CommerceBox] Service Worker enregistré :', reg.scope);
-      reg.update();
+      try{reg.update();}catch(e){}
+      if(reg.waiting){
+        try{reg.waiting.postMessage({type:'SKIP_WAITING'});}catch(e){}
+        if(hadSwController&&typeof dafMaybeReloadForNewSw==='function')dafMaybeReloadForNewSw('waiting');
+      }
+      reg.addEventListener('updatefound',function(){
+        var nw=reg.installing;
+        if(!nw)return;
+        nw.addEventListener('statechange',function(){
+          if(nw.state==='installed'&&navigator.serviceWorker.controller){
+            if(typeof dafMaybeReloadForNewSw==='function')dafMaybeReloadForNewSw('updatefound');
+          }
+        });
+      });
     }).catch(function(err){
       console.warn('[DAF-CommerceBox] Service Worker échec :', err);
     });
+    try{if(typeof dafCheckRemoteVersion==='function')dafCheckRemoteVersion();}catch(e){}
   }
 }
 
@@ -17293,7 +17390,7 @@ document.addEventListener('DOMContentLoaded',function(){
   // Ancienne file offline (option A) — nettoyée au boot cloud-first ; ne plus écrire
   var LS_QUEUE_LEGACY='daf_v2_cloud_queue';
 
-  var _status={state:'local',label:'Local',short:'Sync'};
+  var _status={state:'local',label:'Local',short:'Load'};
   var _timer=null;
   var _retryTimer=null;
   var _heartbeatTimer=null;
@@ -18063,7 +18160,7 @@ document.addEventListener('DOMContentLoaded',function(){
 
   function pullCloudAlways(token, uid, meta){
     if(!shouldPullCloud(meta))return Promise.resolve({meta:meta,data:null,pulled:false});
-    setSyncStatus('syncing','chargement cloud…','R'+(meta.revision!=null?meta.revision:localRev())+' · load');
+    setSyncStatus('syncing','chargement cloud…','R'+(meta.revision!=null?meta.revision:localRev())+' · Load');
     return loadPayload(token, uid, meta.parts).then(function(data){
       if(!data)return {meta:meta,data:null,pulled:false};
       lsSet(LS_APPLY,'1');
@@ -18102,7 +18199,7 @@ document.addEventListener('DOMContentLoaded',function(){
             return refreshHeartbeatIfOwner(s.access_token, uid).then(function(){return {pulled:false};});
           }
           if(cloudRev>localRev())setSyncStatus('behind','en retard','R'+cloudRev+' · en retard');
-          else setSyncStatus('syncing','chargement cloud…','R'+cloudRev+' · load');
+          else setSyncStatus('syncing','chargement cloud…','R'+cloudRev+' · Load');
           return pullCloudAlways(s.access_token, uid, meta).then(function(pack){
             if(pack&&pack.pulled){
               refreshUiAfterCloudPull();
@@ -18138,7 +18235,7 @@ document.addEventListener('DOMContentLoaded',function(){
       if(msg0)msg0.textContent='Internet requis pour charger le cloud.';
       return;
     }
-    setSyncStatus('syncing','chargement cloud…','R'+localRev()+' · load');
+    setSyncStatus('syncing','chargement cloud…','R'+localRev()+' · Load');
     ensureAuth().then(function(s){
       return fetchUserId(s.access_token).then(function(uid){
         return loadMeta(s.access_token, uid).then(function(meta){
@@ -18402,6 +18499,7 @@ document.addEventListener('DOMContentLoaded',function(){
   window.v2CloudScheduleSave=scheduleSave;
   window.v2CloudFlush=flush;
   window.v2CloudGetStatus=function(){return _status;};
+  window.v2CloudHasLocalDirty=function(){return !!_localDirty;};
   window.v2CloudIsReadOnly=function(){return !!_readOnly || !online();};
   // Appelé à la fin d’applyBackupData (avant levée du flag) — coupe les pushes parasites
   window.v2CloudAfterLocalApply=function(){
@@ -20240,7 +20338,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-006"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-007"></script>
 
 </body>
 </html>
