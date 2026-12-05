@@ -302,8 +302,24 @@ input[type=file]{display:none}
 #map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:7;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
 #map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
 #map-search-wrap{position:relative;z-index:20;}
-#map-geo-track{height:3px;background:var(--bg3);border-radius:2px;overflow:hidden;margin-top:4px;}
-#map-geo-bar{height:100%;width:0;background:var(--daf);transition:width .2s;}
+/* Progression géocodage MAP — bien visible, carte reste utilisable */
+#map-geo-progress{margin:0 12px 8px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--border);transition:opacity .25s,border-color .2s,background .2s;}
+#map-geo-progress.busy{border-color:var(--daf-border);background:var(--daf-bg);}
+#map-geo-progress.done{border-color:rgba(58,184,122,.4);background:var(--green-bg);}
+#map-geo-progress.warn{border-color:rgba(224,120,48,.4);background:var(--orange-bg);}
+#map-geo-progress.idle{opacity:.85;}
+#map-geo-progress .map-geo-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+#map-geo-lbl{font-size:11px;font-weight:700;color:var(--text);line-height:1.35;min-width:0;}
+#map-geo-pct{font-size:12px;font-weight:800;color:var(--daf);font-variant-numeric:tabular-nums;flex-shrink:0;}
+#map-geo-progress.done #map-geo-pct{color:var(--green);}
+#map-geo-progress.warn #map-geo-pct{color:var(--orange);}
+#map-geo-count{font-size:11px;color:var(--text2);margin-top:3px;font-variant-numeric:tabular-nums;}
+#map-geo-eta{font-size:10px;color:var(--text3);margin-top:2px;min-height:1.2em;}
+#map-geo-track{height:6px;background:var(--bg3);border-radius:4px;overflow:hidden;margin-top:6px;}
+#map-geo-bar{height:100%;width:0;background:linear-gradient(90deg,var(--daf),var(--daf2));transition:width .2s ease-out;border-radius:4px;}
+#map-geo-progress.done #map-geo-bar{background:var(--green);}
+#map-geo-fails-link{display:none;margin-top:6px;padding:0;border:none;background:none;color:var(--orange);font-size:11px;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
+#map-geo-fails-link.show{display:inline-block;}
 .map-pin{background:transparent!important;border:none!important;}
 @media (min-width:900px){
   #screen-map .map-body{flex-direction:row;}
@@ -429,9 +445,15 @@ input[type=file]{display:none}
           <button type="button" class="gf-btn" id="map-btn-geocode">Relancer le géocodage</button>
         </div>
       </div>
-      <div style="padding:0 12px 8px;">
-        <div style="font-size:10px;color:var(--text3);" id="map-geo-lbl">Géocodage en attente</div>
+      <div id="map-geo-progress" class="idle" aria-live="polite">
+        <div class="map-geo-top">
+          <div id="map-geo-lbl">Géocodage en attente</div>
+          <div id="map-geo-pct">—</div>
+        </div>
+        <div id="map-geo-count">Géocodage des adresses : —</div>
+        <div id="map-geo-eta"></div>
         <div id="map-geo-track"><div id="map-geo-bar"></div></div>
+        <button type="button" id="map-geo-fails-link">Voir les adresses introuvables</button>
       </div>
     </div>
     <div id="map-search-wrap">
@@ -584,7 +606,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-map-007';
+const APP_BUILD='2026-12-05-v2-map-geocoding-progress-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -19820,7 +19842,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-map-007"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-map-geocoding-progress-001"></script>
 
 </body>
 </html>
