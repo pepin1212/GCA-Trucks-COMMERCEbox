@@ -474,12 +474,21 @@
     persistMapWorkView();
   }
 
-  /* ========== Contours (ville officielle / canton CRM ≈ enveloppe) ==========
-   * Ville : geo.api.gouv.fr communes (Licence Ouverte) — ~10–60 Ko, cache local.
-   * Canton Tournée = SECTEUR/ZONE commercial ≠ canton INSEE → pas de contour officiel
-   * fiable ; enveloppe convexe des sites géocodés (style pointillé = approx).
-   * Cache : localStorage `daf_v2_map_contours_v1` uniquement (jamais sync cloud).
+  /* ========== Contours (ville officielle / secteur = départements) ==========
+   * Ville : geo.api.gouv.fr communes (Licence Ouverte) — cache local.
+   * Secteur/canton CRM : contours officiels des DÉPARTEMENTS retenus (CP clients),
+   *   source Admin Express via etalab departements-1000m (geo.api.gouv.fr ne sert
+   *   pas la géométrie département) + repli OpenDataSoft. Seuil anti-isolé :
+   *   ≥2 sites OU ≥5 % des sites du secteur.
+   * Cache : localStorage `daf_v2_map_contours_v1` (jamais sync cloud).
    */
+  var DEPT_FC_URL = 'https://etalab-datasets.geo.data.gouv.fr/contours-administratifs/2025/geojson/departements-1000m.geojson';
+  var DEPT_ODS_URL = 'https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/georef-france-departement/records';
+  var _deptFcMemory = null;
+  var _deptFcPromise = null;
+  var _deptNameMemory = null;
+  /** codes dépts retenus par secteur (pour en-têtes liste). */
+  var _cantonDeptsCache = {};
   var CONTOUR_CACHE_KEY = 'daf_v2_map_contours_v1';
   var CONTOUR_CACHE_MAX = 60;
   var CONTOUR_WORLD = [[-85, -180], [-85, 180], [85, 180], [85, -180], [-85, -180]];
@@ -592,10 +601,13 @@
     }
     if (!rings.length) return null;
 
-    var approx = !!opts.approx;
-    var stroke = approx ? '#e8a020' : '#4a90d9';
-    var fill = approx ? '#e8a020' : '#4a90d9';
+      var sector = !!opts.sector;
+    var approx = !!opts.approx && !sector;
+    var stroke = (sector || approx) ? '#e8a020' : '#4a90d9';
+    var fill = stroke;
     var dash = approx ? '6 6' : null;
+    var weight = sector ? 3.5 : (approx ? 2 : 2.5);
+    var fillOp = sector ? 0.12 : (approx ? 0.10 : 0.16);
 
     // Masque léger : monde avec trous = sélection
     try {
@@ -613,13 +625,13 @@
     rings.forEach(function (ring) {
       var poly = L.polygon(ring, {
         color: stroke,
-        weight: approx ? 2 : 2.5,
+        weight: weight,
         opacity: 0.95,
         dashArray: dash,
         fillColor: fill,
-        fillOpacity: approx ? 0.10 : 0.16,
+        fillOpacity: fillOp,
         interactive: false,
-        className: approx ? 'map-contour-approx' : 'map-contour-official'
+        className: sector ? 'map-contour-sector' : (approx ? 'map-contour-approx' : 'map-contour-official')
       }).addTo(MAP_STATE.contourLayer);
       try {
         var b = poly.getBounds();
@@ -637,105 +649,222 @@
     return bounds;
   }
 
-  /** Enveloppe convexe (Andrew) à partir de points {lat,lng}. */
-  function convexHullLatLng(points) {
-    var pts = (points || []).filter(function (p) {
-      return p && isFinite(+p.lat) && isFinite(+p.lng);
-    }).map(function (p) { return { lat: +p.lat, lng: +p.lng }; });
-    if (pts.length < 2) return null;
-    pts.sort(function (a, b) { return a.lng === b.lng ? a.lat - b.lat : a.lng - b.lng; });
-    // dedupe
-    var uniq = [];
-    for (var i = 0; i < pts.length; i++) {
-      if (!uniq.length || uniq[uniq.length - 1].lng !== pts[i].lng || uniq[uniq.length - 1].lat !== pts[i].lat) uniq.push(pts[i]);
+  /** Code département depuis un client (champ explicite ou CP). */
+  function deptCodeFromClient(c) {
+    if (!c) return null;
+    var raw = String(c.departement || c.dept || c.codeDepartement || c.departementCode || '').trim().toUpperCase();
+    if (/^(2A|2B)$/.test(raw)) return raw;
+    if (/^\d{2,3}$/.test(raw)) {
+      if (raw.indexOf('97') === 0 && raw.length >= 3) return raw.slice(0, 3);
+      return raw.slice(0, 2);
     }
-    pts = uniq;
-    if (pts.length === 2) {
-      // petit losange autour du segment
-      var a = pts[0], b = pts[1];
-      var dx = (b.lng - a.lng) || 0.001, dy = (b.lat - a.lat) || 0.001;
-      var nx = -dy * 0.015, ny = dx * 0.015;
-      return [
-        [a.lat + ny, a.lng + nx], [b.lat + ny, b.lng + nx],
-        [b.lat - ny, b.lng - nx], [a.lat - ny, a.lng - nx],
-        [a.lat + ny, a.lng + nx]
-      ];
+    var cp = String(c.cp || c.codePostal || '').replace(/\s/g, '');
+    if (cp.length < 2) return null;
+    if (/^97[1-8]/.test(cp) || /^98\d/.test(cp)) return cp.slice(0, 3);
+    // Corse : 200/201 → 2A, 202/206 → 2B (approx)
+    if (cp.indexOf('20') === 0) {
+      var pref = cp.slice(0, 3);
+      if (pref === '200' || pref === '201') return '2A';
+      if (pref === '202' || pref === '206') return '2B';
+      return '2A';
     }
-    function cross(o, a, b) {
-      return (a.lng - o.lng) * (b.lat - o.lat) - (a.lat - o.lat) * (b.lng - o.lng);
-    }
-    var lower = [];
-    for (var j = 0; j < pts.length; j++) {
-      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pts[j]) <= 0) lower.pop();
-      lower.push(pts[j]);
-    }
-    var upper = [];
-    for (var k = pts.length - 1; k >= 0; k--) {
-      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pts[k]) <= 0) upper.pop();
-      upper.push(pts[k]);
-    }
-    upper.pop(); lower.pop();
-    var hull = lower.concat(upper);
-    if (hull.length < 3) return null;
-    // léger pad radial depuis le centroïde (~1 km)
-    var clat = 0, clng = 0;
-    for (var h = 0; h < hull.length; h++) { clat += hull[h].lat; clng += hull[h].lng; }
-    clat /= hull.length; clng /= hull.length;
-    var pad = 0.01;
-    var ring = hull.map(function (p) {
-      var dlat = p.lat - clat, dlng = p.lng - clng;
-      var len = Math.sqrt(dlat * dlat + dlng * dlng) || 0.001;
-      return [p.lat + (dlat / len) * pad, p.lng + (dlng / len) * pad];
-    });
-    ring.push(ring[0].slice());
-    return ring;
+    return cp.slice(0, 2);
   }
 
-  function cantonEnvelopeGeojson(cantonName) {
+  /**
+   * Départements d'un secteur CRM avec seuil anti-isolé :
+   * retenu si count ≥ 2 OU count/total ≥ 5 % (si total=1 → le seul dépt).
+   */
+  function resolveCantonDepartements(cantonName) {
     var name = String(cantonName || '').trim() || 'Sans canton';
-    var pts = withCoords(collectMapPoints());
-    var coords = [];
-    for (var i = 0; i < pts.length; i++) {
-      var p = pts[i];
-      if (!p || p.kind !== 'site' || !p.client || !p.geo) continue;
-      if (cantonOfClient(p.client) !== name) continue;
-      coords.push({ lat: +p.geo.lat, lng: +p.geo.lng });
+    if (_cantonDeptsCache[name] && _cantonDeptsCache[name].at > Date.now() - 30000) {
+      return _cantonDeptsCache[name];
     }
-    if (!coords.length) {
-      var cen = cantonCentroid(name, pts);
-      if (!cen) return null;
-      // cercle approx 8 km en polygone
-      var ring = [];
-      for (var a = 0; a <= 24; a++) {
-        var rad = (a / 24) * Math.PI * 2;
-        ring.push([cen.lat + Math.cos(rad) * 0.07, cen.lng + Math.sin(rad) * 0.1]);
+    var counts = {};
+    var total = 0;
+    try {
+      var clients = (DB && DB.getClients) ? (DB.getClients() || []) : [];
+      for (var i = 0; i < clients.length; i++) {
+        var c = clients[i];
+        if (!c || cantonOfClient(c) !== name) continue;
+        var dep = deptCodeFromClient(c);
+        if (!dep) continue;
+        counts[dep] = (counts[dep] || 0) + 1;
+        total++;
       }
-      return {
-        type: 'Feature',
-        properties: { approx: true, label: name },
-        geometry: { type: 'Polygon', coordinates: [ring.map(function (ll) { return [ll[1], ll[0]]; })] }
-      };
+    } catch (e) {}
+    var codes = [];
+    var rejected = [];
+    Object.keys(counts).forEach(function (dep) {
+      var n = counts[dep];
+      var share = total ? n / total : 0;
+      if (total <= 1 || n >= 2 || share >= 0.05) codes.push(dep);
+      else rejected.push({ code: dep, n: n });
+    });
+    codes.sort();
+    // Si tout a été filtré (cas pathologique) → garder le dépt majoritaire
+    if (!codes.length && Object.keys(counts).length) {
+      var top = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0];
+      if (top) codes = [top];
     }
-    if (coords.length === 1) {
-      var c0 = coords[0];
-      var r2 = [];
-      for (var b = 0; b <= 24; b++) {
-        var rad2 = (b / 24) * Math.PI * 2;
-        r2.push([c0.lng + Math.sin(rad2) * 0.04, c0.lat + Math.cos(rad2) * 0.03]);
+    var result = { codes: codes, counts: counts, total: total, rejected: rejected, at: Date.now() };
+    _cantonDeptsCache[name] = result;
+    return result;
+  }
+
+  function simplifyDeptFeature(feat) {
+    if (!feat || !feat.geometry) return feat;
+    try {
+      var g = feat.geometry;
+      if (g.type === 'Polygon') {
+        g.coordinates = g.coordinates.map(function (ring, idx) {
+          return idx === 0 ? simplifyLngLatRing(ring, 180) : simplifyLngLatRing(ring, 40);
+        });
+      } else if (g.type === 'MultiPolygon') {
+        g.coordinates = g.coordinates.map(function (poly) {
+          return poly.map(function (ring, idx) {
+            return idx === 0 ? simplifyLngLatRing(ring, 180) : simplifyLngLatRing(ring, 40);
+          });
+        });
       }
-      return {
-        type: 'Feature',
-        properties: { approx: true, label: name },
-        geometry: { type: 'Polygon', coordinates: [r2] }
-      };
+    } catch (e) {}
+    return feat;
+  }
+
+  function loadDeptNameMap() {
+    if (_deptNameMemory) return Promise.resolve(_deptNameMemory);
+    var cached = contourCacheGet('dept:names');
+    if (cached && cached.geojson && typeof cached.geojson === 'object') {
+      _deptNameMemory = cached.geojson;
+      return Promise.resolve(_deptNameMemory);
     }
-    var hull = convexHullLatLng(coords);
-    if (!hull) return null;
-    return {
-      type: 'Feature',
-      properties: { approx: true, label: name, n: coords.length },
-      geometry: { type: 'Polygon', coordinates: [hull.map(function (ll) { return [ll[1], ll[0]]; })] }
-    };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve({});
+    }
+    return fetch('https://geo.api.gouv.fr/departements?fields=nom,code', { credentials: 'omit' })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (arr) {
+        var map = {};
+        (arr || []).forEach(function (d) { if (d && d.code) map[d.code] = d.nom || d.code; });
+        _deptNameMemory = map;
+        try { contourCacheSet('dept:names', map, { kind: 'meta', label: 'dept-names' }); } catch (e) {}
+        return map;
+      })
+      .catch(function () { return {}; });
+  }
+
+  function loadAllDeptContours() {
+    if (_deptFcMemory) return Promise.resolve(_deptFcMemory);
+    var cached = contourCacheGet('depts:all:1000m:2025');
+    if (cached && cached.geojson && cached.geojson.features) {
+      _deptFcMemory = cached.geojson;
+      return Promise.resolve(_deptFcMemory);
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.resolve(null);
+    }
+    if (_deptFcPromise) return _deptFcPromise;
+    _deptFcPromise = fetch(DEPT_FC_URL, { credentials: 'omit' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('http ' + r.status);
+        return r.json();
+      })
+      .then(function (fc) {
+        if (!fc || !fc.features) return null;
+        fc.features.forEach(simplifyDeptFeature);
+        _deptFcMemory = fc;
+        // Per-dept cache (plus sûr que tout le fichier si quota)
+        try {
+          fc.features.forEach(function (f) {
+            var code = f.properties && f.properties.code;
+            if (!code) return;
+            contourCacheSet('dept:' + code, {
+              type: 'Feature',
+              properties: { code: code, nom: f.properties.nom },
+              geometry: f.geometry
+            }, { kind: 'dept', label: code });
+          });
+        } catch (ePer) {}
+        try { contourCacheSet('depts:all:1000m:2025', fc, { kind: 'dept-all', label: 'all' }); } catch (eAll) {}
+        return fc;
+      })
+      .catch(function () {
+        _deptFcPromise = null;
+        return null;
+      });
+    return _deptFcPromise;
+  }
+
+  function fetchOneDeptOds(code) {
+    var cacheKey = 'dept:' + code;
+    var cached = contourCacheGet(cacheKey);
+    if (cached && cached.geojson) return Promise.resolve(cached.geojson);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(null);
+    var url = DEPT_ODS_URL + '?select=dep_code%2Cdep_name%2Cgeo_shape&where=dep_code%3D%22'
+      + encodeURIComponent(code) + '%22&limit=1';
+    return fetch(url, { credentials: 'omit' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var row = j && j.results && j.results[0];
+        if (!row || !row.geo_shape) return null;
+        var feat = simplifyDeptFeature({
+          type: 'Feature',
+          properties: { code: code, nom: row.dep_name || code },
+          geometry: row.geo_shape.geometry || row.geo_shape
+        });
+        contourCacheSet(cacheKey, feat, { kind: 'dept', label: code });
+        return feat;
+      })
+      .catch(function () { return null; });
+  }
+
+  function fetchDepartementContours(codes) {
+    codes = (codes || []).slice();
+    if (!codes.length) return Promise.resolve(null);
+    // 1) cache unitaire
+    var missing = [];
+    var features = [];
+    codes.forEach(function (code) {
+      var hit = contourCacheGet('dept:' + code);
+      if (hit && hit.geojson) features.push(hit.geojson);
+      else missing.push(code);
+    });
+    if (!missing.length) {
+      return Promise.resolve({ type: 'FeatureCollection', features: features });
+    }
+    // 2) fichier etalab (tous dépts) puis filtre
+    return loadAllDeptContours().then(function (fc) {
+      if (fc && fc.features) {
+        var by = {};
+        fc.features.forEach(function (f) {
+          var c = f.properties && f.properties.code;
+          if (c) by[c] = f;
+        });
+        missing.forEach(function (code) {
+          if (by[code]) features.push(by[code]);
+        });
+        missing = missing.filter(function (code) {
+          return !features.some(function (f) { return f.properties && f.properties.code === code; });
+        });
+      }
+      if (!missing.length) {
+        return { type: 'FeatureCollection', features: features };
+      }
+      // 3) repli ODS unitaire
+      return Promise.all(missing.map(fetchOneDeptOds)).then(function (extra) {
+        extra.forEach(function (f) { if (f) features.push(f); });
+        return features.length ? { type: 'FeatureCollection', features: features } : null;
+      });
+    });
+  }
+
+  function cantonDeptsLabel(cantonName) {
+    var info = resolveCantonDepartements(cantonName);
+    if (!info.codes.length) return '';
+    var names = _deptNameMemory || {};
+    return 'Dépts ' + info.codes.map(function (c) {
+      return names[c] ? (c + ' ' + names[c]) : c;
+    }).join(' · ');
   }
 
   function fetchCommuneContour(ville, cp) {
@@ -827,25 +956,34 @@
     var name = String(canton || '').trim();
     if (!name || name === 'Sans canton') return;
     var token = ++MAP_STATE.contourToken;
-    MAP_STATE.contourSel = { kind: 'canton', key: name, label: name, approx: true };
-    var cacheKey = 'canton-env:' + name.toLowerCase();
+    var info = resolveCantonDepartements(name);
+    MAP_STATE.contourSel = {
+      kind: 'canton',
+      key: name,
+      label: name,
+      approx: false,
+      sector: true,
+      depts: info.codes.slice()
+    };
+    MAP_STATE.contourBusy = true;
     var t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-
-    var cached = contourCacheGet(cacheKey);
-    var gj = cached && cached.geojson;
-    // enveloppe basée sur les sites courants (rafraîchir si peu de points en cache)
-    var fresh = cantonEnvelopeGeojson(name);
-    if (fresh) {
-      gj = fresh;
-      contourCacheSet(cacheKey, fresh, { kind: 'canton', label: name, approx: true });
-    }
-    if (token !== MAP_STATE.contourToken) return;
-    if (!gj) {
+    if (!info.codes.length) {
+      MAP_STATE.contourBusy = false;
       clearContourLayers();
       return;
     }
-    paintContour(gj, { approx: true, fit: opts.fit !== false });
-    MAP_STATE._lastContourMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
+    Promise.all([fetchDepartementContours(info.codes), loadDeptNameMap()]).then(function (pair) {
+      if (token !== MAP_STATE.contourToken) return;
+      MAP_STATE.contourBusy = false;
+      var gj = pair[0];
+      if (!gj || !gj.features || !gj.features.length) {
+        clearContourLayers();
+        return;
+      }
+      paintContour(gj, { sector: true, approx: false, fit: opts.fit !== false });
+      MAP_STATE._lastContourMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
+      MAP_STATE._lastContourDepts = info.codes.slice();
+    });
   }
 
   /**
@@ -2660,26 +2798,45 @@
   window.v2MapShowCantonContour = showCantonContour;
   window.v2MapClearContour = clearMapContour;
   window.v2MapSyncContour = syncContourFromSheet;
+  window.v2MapCantonDepts = resolveCantonDepartements;
+  window.v2MapCantonDeptsLabel = cantonDeptsLabel;
   window.v2MapAfterSheetRender = function () {
     syncSheetTabUi();
     syncExtentButtons();
     try { syncContourFromSheet(); } catch (eC) {}
+    // Noms de dépts pour les en-têtes (1 fois, puis évent. refresh liste)
+    try {
+      loadDeptNameMap().then(function (map) {
+        if (map && Object.keys(map).length && !window._mapDeptNamesPainted) {
+          window._mapDeptNamesPainted = true;
+          if (typeof renderTours === 'function' && isMapScreenActive()) {
+            try { renderTours(); } catch (eR) {}
+          }
+        }
+      });
+    } catch (eN) {}
   };
-  /** Bench rapide contour (enveloppe canton + fetch commune si online). */
+  /** Bench rapide contour secteur (départements). */
   window.v2MapBenchContour = function (opts) {
     opts = opts || {};
     var out = { offline: typeof navigator !== 'undefined' && !navigator.onLine };
+    var cant = opts.canton || MAP_STATE.myCanton || 'Nantes';
     var t0 = performance.now();
-    var env = cantonEnvelopeGeojson(opts.canton || MAP_STATE.myCanton || 'Nantes');
-    out.envelopeMs = Math.round(performance.now() - t0);
-    out.envelopeOk = !!env;
-    if (env && MAP_STATE.map) {
-      var t1 = performance.now();
-      paintContour(env, { approx: true, fit: false });
-      out.paintMs = Math.round(performance.now() - t1);
-      clearContourLayers();
-    }
-    return out;
+    var info = resolveCantonDepartements(cant);
+    out.resolveMs = Math.round(performance.now() - t0);
+    out.depts = info.codes;
+    out.counts = info.counts;
+    return fetchDepartementContours(info.codes).then(function (gj) {
+      out.fetchMs = Math.round(performance.now() - t0);
+      out.features = gj && gj.features ? gj.features.length : 0;
+      if (gj && MAP_STATE.map) {
+        var t1 = performance.now();
+        paintContour(gj, { sector: true, fit: false });
+        out.paintMs = Math.round(performance.now() - t1);
+        clearContourLayers();
+      }
+      return out;
+    });
   };
   window.v2MapRenderSheet = function () {
     if (typeof renderTours === 'function') try { renderTours(); } catch (e) {}
