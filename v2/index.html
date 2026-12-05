@@ -275,11 +275,13 @@ input[type=file]{display:none}
 .brand-logo svg{display:block;max-height:22px;width:auto}
 /* MAP clients (proximité terrain) */
 #screen-map.screen.active{display:flex;flex-direction:column;overflow:hidden;padding-bottom:calc(var(--nav-h) + 8px);}
-#screen-map .map-top{flex-shrink:0;background:var(--bg2);border-bottom:1px solid var(--border);z-index:5;}
-#screen-map .map-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;}
-#map-canvas{flex:1;min-width:0;min-height:160px;background:var(--bg3);}
+#screen-map .map-top{flex-shrink:0;background:var(--bg2);border-bottom:1px solid var(--border);z-index:50;position:relative;}
+#screen-map .map-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;overflow:hidden;}
+/* Isoler Leaflet : ses panes (z-index 200–1000) ne doivent pas passer devant volet / nav / fiche */
+#map-canvas{flex:1;min-width:0;min-height:160px;background:var(--bg3);position:relative;z-index:0;isolation:isolate;}
+#map-canvas .leaflet-container{z-index:0!important;}
 /* Variante B — volet glissant (fusion MAP + Tournée) */
-#map-lists{position:absolute;left:0;right:0;bottom:0;z-index:8;display:flex;flex-direction:column;max-height:42%;min-height:120px;overflow:hidden;background:rgba(17,20,24,.98);border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.45);transition:max-height .22s ease;}
+#map-lists{position:absolute;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;max-height:42%;min-height:120px;overflow:hidden;background:rgba(17,20,24,.98);border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.45);transition:max-height .22s ease;-webkit-transform:translateZ(0);transform:translateZ(0);}
 #map-lists.sheet-mid{max-height:58%;}
 #map-lists.sheet-full{max-height:78%;}
 #map-lists .map-sheet-handle{flex-shrink:0;width:42px;height:4px;border-radius:4px;background:var(--border2);margin:8px auto 2px;cursor:grab;}
@@ -312,10 +314,10 @@ input[type=file]{display:none}
 .map-near-item .tours-proj-quick{margin-right:0;flex-shrink:0;}
 .map-pin-barred{position:relative;}
 .map-pin-barred:after{content:'';position:absolute;left:1px;right:1px;top:50%;height:2px;background:#fff;transform:rotate(-35deg);opacity:.9;}
-#map-detail{position:absolute;left:10px;right:10px;bottom:calc(42% + 14px);z-index:9;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:32%;overflow-y:auto;display:none;}
-#map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:7;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
-#map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
-#map-search-wrap{position:relative;z-index:20;}
+#map-detail{position:absolute;left:10px;right:10px;bottom:calc(42% + 14px);z-index:40;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:32%;overflow-y:auto;display:none;}
+#map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:35;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
+#map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:60;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
+#map-search-wrap{position:relative;z-index:55;}
 /* Progression géocodage MAP — bien visible, carte reste utilisable */
 #map-geo-progress{margin:0 12px 8px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--border);transition:opacity .25s,border-color .2s,background .2s;}
 #map-geo-progress.busy{border-color:var(--daf-border);background:var(--daf-bg);}
@@ -642,7 +644,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-001';
+const APP_BUILD='2026-12-05-v2-fusion-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -20068,7 +20070,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-001"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-002"></script>
 
 </body>
 </html>
