@@ -280,21 +280,38 @@ input[type=file]{display:none}
 /* Isoler Leaflet : ses panes (z-index 200–1000) ne doivent pas passer devant volet / nav / fiche */
 #map-canvas{flex:1;min-width:0;min-height:160px;background:var(--bg3);position:relative;z-index:0;isolation:isolate;}
 #map-canvas .leaflet-container{z-index:0!important;}
-/* Variante B — volet glissant (fusion MAP + Tournée) */
-#map-lists{position:absolute;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;max-height:42%;min-height:120px;overflow:hidden;background:rgba(17,20,24,.98);border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.45);transition:max-height .22s ease;-webkit-transform:translateZ(0);transform:translateZ(0);}
-#map-lists.sheet-mid{max-height:58%;}
+/* Variante B — volet 3 positions (réduit / mi / plein) — défaut RÉDUIT */
+#map-lists{position:absolute;left:0;right:0;bottom:0;z-index:30;display:flex;flex-direction:column;max-height:42%;min-height:0;overflow:hidden;background:rgba(17,20,24,.98);border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.45);transition:max-height .22s ease,height .22s ease;-webkit-transform:translateZ(0);transform:translateZ(0);}
+#map-lists.sheet-low{max-height:92px;height:92px;}
+#map-lists.sheet-mid{max-height:42%;}
 #map-lists.sheet-full{max-height:78%;}
-#map-lists .map-sheet-handle{flex-shrink:0;width:42px;height:4px;border-radius:4px;background:var(--border2);margin:8px auto 2px;cursor:grab;}
-#map-lists .map-sheet-hdr{flex-shrink:0;padding:4px 12px 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
-#map-lists .map-sheet-title{font-size:13px;font-weight:800;}
-#map-lists .map-sheet-meta{font-size:10px;color:var(--text3);}
+#map-lists .map-sheet-handle{flex-shrink:0;width:42px;height:4px;border-radius:4px;background:var(--border2);margin:6px auto 2px;cursor:grab;}
+#map-lists .map-sheet-hdr{flex-shrink:0;padding:2px 12px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+#map-lists .map-sheet-title{font-size:12px;font-weight:800;}
+#map-lists .map-sheet-meta{font-size:9px;color:var(--text3);}
 #map-sheet-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;}
-#map-sheet-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:4px 12px 8px;}
+#map-sheet-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:2px 12px 6px;}
 #map-sheet-kpi .kpi-card{padding:7px 4px;margin:0;cursor:default;}
 #map-sheet-kpi .kpi-val{font-size:15px;}
 #map-sheet-kpi .kpi-lbl{font-size:8px;}
-#map-extent-bar{display:flex;flex-wrap:wrap;gap:5px;padding:0 12px 6px;align-items:center;}
+/* Position réduite : poignée + KPI seulement */
+#map-lists.sheet-low .map-sheet-hdr{display:none;}
+#map-lists.sheet-low #map-sheet-scroll{overflow:hidden;}
+#map-lists.sheet-low #map-sheet-scroll > *:not(#map-sheet-kpi){display:none!important;}
+#map-lists.sheet-low #map-sheet-kpi{padding:0 10px 8px;gap:4px;}
+#map-lists.sheet-low #map-sheet-kpi .kpi-card{padding:4px 2px;}
+#map-lists.sheet-low #map-sheet-kpi .kpi-val{font-size:13px;}
+#map-extent-bar{display:flex;flex-wrap:nowrap;gap:5px;padding:0 12px 6px;align-items:center;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+#map-extent-bar::-webkit-scrollbar{display:none;}
+#map-extent-bar .gf-chip,#map-extent-bar .form-input,#map-extent-bar .gf-btn{flex-shrink:0;}
 #map-extent-bar .gf-chip.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
+#map-extent-bar.map-extent-collapsed > :not(#map-filters-toggle):not(.map-extent-keep){display:none;}
+#map-tours-filters{display:none;border-bottom:1px solid var(--border);}
+#map-tours-filters.open{display:block;}
+#map-geo-progress.collapsed{margin:0 12px 4px;padding:4px 8px;}
+#map-geo-progress.collapsed .map-geo-top,#map-geo-progress.collapsed #map-geo-count,#map-geo-progress.collapsed #map-geo-eta,#map-geo-progress.collapsed #map-geo-track{display:none!important;}
+#map-geo-progress.collapsed #map-geo-fails-link{margin-top:0;display:inline-block;}
+#map-geo-progress.collapsed.no-fails{display:none!important;}
 .map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
 .map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
 .map-acc-panel{display:none;border-bottom:1px solid var(--border);}
@@ -323,7 +340,7 @@ input[type=file]{display:none}
 .map-near-item .tours-proj-quick{margin-right:0;flex-shrink:0;}
 .map-pin-barred{position:relative;}
 .map-pin-barred:after{content:'';position:absolute;left:1px;right:1px;top:50%;height:2px;background:#fff;transform:rotate(-35deg);opacity:.9;}
-#map-detail{position:absolute;left:10px;right:10px;bottom:calc(42% + 14px);z-index:40;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:32%;overflow-y:auto;display:none;}
+#map-detail{position:absolute;left:10px;right:10px;bottom:calc(var(--map-sheet-h,92px) + 10px);z-index:40;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:32%;overflow-y:auto;display:none;}
 #map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:35;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
 #map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:60;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
 #map-search-wrap{position:relative;z-index:55;}
@@ -456,12 +473,13 @@ input[type=file]{display:none}
       </div>
       <div id="map-search-dd"></div>
     </div>
-    <div id="map-extent-bar">
-      <span style="font-size:9px;color:var(--text3);">Carte :</span>
-      <button type="button" class="gf-chip on" id="map-extent-canton" data-extent="canton" title="Marqueurs du canton où je suis">Mon canton</button>
-      <button type="button" class="gf-chip" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon">Rayon</button>
-      <button type="button" class="gf-chip" id="map-extent-all" data-extent="all" title="Tous les clients géocodés (plus lourd)">Tout</button>
-      <select id="map-filter-radius" class="form-input" style="width:auto;min-width:78px;padding:4px 7px;font-size:10px;">
+    <div id="map-extent-bar" class="map-extent-collapsed">
+      <button type="button" class="gf-chip map-extent-keep" id="map-filters-toggle" title="Afficher / masquer les filtres carte">Filtres</button>
+      <span class="map-extent-keep" style="font-size:9px;color:var(--text3);">Carte :</span>
+      <button type="button" class="gf-chip on map-extent-keep" id="map-extent-canton" data-extent="canton" title="Marqueurs du canton où je suis">Mon canton</button>
+      <button type="button" class="gf-chip map-extent-keep" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon">Rayon</button>
+      <button type="button" class="gf-chip map-extent-keep" id="map-extent-all" data-extent="all" title="Tous les clients géocodés (plus lourd)">Tout</button>
+      <select id="map-filter-radius" class="form-input map-extent-keep" style="width:auto;min-width:78px;padding:4px 7px;font-size:10px;">
         <option value="5">5 km</option>
         <option value="10" selected>10 km</option>
         <option value="25">25 km</option>
@@ -476,14 +494,15 @@ input[type=file]{display:none}
     <div id="map-canvas" role="application" aria-label="Carte des clients"></div>
     <div id="map-offline-note"></div>
     <div id="map-detail"></div>
-    <div id="map-lists" class="sheet-mid">
-      <div class="map-sheet-handle" id="map-sheet-handle" title="Tirer pour agrandir"></div>
+    <div id="map-lists" class="sheet-low">
+      <div class="map-sheet-handle" id="map-sheet-handle" title="Tirer pour agrandir / réduire"></div>
       <div class="map-sheet-hdr">
         <div>
           <div class="map-sheet-title" id="map-sheet-title">Liste · canton / ville</div>
           <div class="map-sheet-meta" id="map-sheet-meta">Filtres Tournée · score · Waze</div>
         </div>
         <div style="display:flex;gap:4px;flex-wrap:wrap;">
+          <button type="button" class="gf-chip" id="map-tours-filters-toggle" title="Filtres tournée">Filtres</button>
           <button type="button" class="gf-chip on" id="map-sheet-tab-list" data-sheet-tab="list">Liste</button>
           <button type="button" class="gf-chip" id="map-sheet-tab-near" data-sheet-tab="near">Proximité</button>
         </div>
@@ -494,6 +513,7 @@ input[type=file]{display:none}
           <span>🔍</span>
           <input type="text" id="tours-search" placeholder="Client, ville, canton, vendeur, SIRET…">
         </div>
+        <div id="map-tours-filters">
         <div class="filter-row" id="tours-fpills" style="background:var(--bg2);">
           <div class="fpill active" data-f="all">Tous</div>
           <div class="fpill" data-f="daf_with">Avec DAF</div>
@@ -538,6 +558,7 @@ input[type=file]{display:none}
           <button class="btn btn-secondary btn-sm" id="btn-expand">Ouvrir</button>
           <button class="btn btn-secondary btn-sm" id="btn-collapse">Fermer</button>
           <button class="btn btn-ghost btn-sm" id="btn-tours-reset">Tous</button>
+        </div>
         </div>
         <div id="map-sheet-list"></div>
         <div id="map-near-wrap" style="display:none;">
@@ -653,7 +674,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-009';
+const APP_BUILD='2026-12-05-v2-fusion-010';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -20356,7 +20377,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-009"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-010"></script>
 
 </body>
 </html>
