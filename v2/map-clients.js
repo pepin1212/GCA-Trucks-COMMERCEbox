@@ -1098,10 +1098,45 @@
     } catch (e) { return false; }
   }
 
+  function hideSamePointPick() {
+    var box = $('map-same-point-pick');
+    if (box) { box.classList.remove('show'); box.innerHTML = ''; }
+  }
+  function hideSelFilterBanner() {
+    var b = $('map-sel-filter-banner');
+    if (b) { b.classList.remove('show'); b.innerHTML = ''; }
+  }
+  function highlightListRow(sk) {
+    sk = String(sk || '').replace(/^site:/, '');
+    try {
+      var root = $('map-sheet-list') || $('tours-list');
+      if (!root) return null;
+      var rows = root.querySelectorAll('.client-row[data-sk]');
+      var hit = null;
+      for (var i = 0; i < rows.length; i++) {
+        var on = rows[i].getAttribute('data-sk') === sk;
+        rows[i].classList.toggle('map-row-selected', on);
+        if (on) hit = rows[i];
+      }
+      return hit;
+    } catch (e) { return null; }
+  }
+  function clearListRowHighlights() {
+    try {
+      var root = $('map-sheet-list') || $('tours-list');
+      if (!root) return;
+      var rows = root.querySelectorAll('.client-row.map-row-selected');
+      for (var i = 0; i < rows.length; i++) rows[i].classList.remove('map-row-selected');
+    } catch (e) {}
+  }
   function clearClientMapSelection(opts) {
     opts = opts || {};
     var prev = MAP_STATE.selectedKey;
     MAP_STATE.selectedKey = null;
+    MAP_STATE._pendingListReveal = null;
+    hideSamePointPick();
+    hideSelFilterBanner();
+    clearListRowHighlights();
     try {
       if (MAP_STATE._selPopup && MAP_STATE.map) MAP_STATE.map.closePopup(MAP_STATE._selPopup);
     } catch (eP) {}
@@ -1121,6 +1156,107 @@
       try { refreshMapMarkers(); } catch (eR) {}
       try { renderNearLists(); } catch (eN) {}
     }
+  }
+  function ensureSheetAtLeastMid() {
+    if (MAP_STATE.sheetHeight === 'full') return;
+    if (MAP_STATE.sheetHeight !== 'mid') {
+      MAP_STATE.sheetHeight = 'mid';
+      syncSheetHeight();
+      persistMapWorkView();
+      onMapChromeHeightChanged();
+    }
+  }
+  function resetFiltersToRevealClient() {
+    try {
+      MAP_STATE.visitFilter = [];
+      MAP_STATE.planMask = 'neutral';
+      MAP_STATE.projetMask = 'neutral';
+      MAP_STATE.actifs = 'all';
+      MAP_STATE.profil = '';
+      MAP_STATE.vendeur = '';
+      persistMapWorkView();
+    } catch (eM) {}
+    try {
+      if (typeof GF !== 'undefined') {
+        if (typeof ensureToursMaskTriState === 'function') ensureToursMaskTriState();
+        GF.toursMaskExclus = 'neutral';
+        GF.toursMaskAccessible = 'neutral';
+        GF.toursMaskInactifs = 'neutral';
+        GF.toursMaskProjets = 'neutral';
+        GF.toursMaskSitesSec = 'neutral';
+        GF.toursMaskSansFiche = 'neutral';
+        GF.toursMaskPlanInclus = 'neutral';
+        GF.toursFUrgent = 'neutral';
+        GF.toursFProtocole = 'neutral';
+        GF.toursTypeFilter = 'tous';
+        GF.masquerFlotteNationaleTours = false;
+      }
+      if (typeof toursF !== 'undefined') toursF = 'all';
+      if (typeof toursSearch !== 'undefined') toursSearch = '';
+      var inp = $('tours-search'); if (inp) inp.value = '';
+    } catch (eT) {}
+    try { fillFilterOptions(); } catch (eF) {}
+    try { if (typeof renderTours === 'function') renderTours(); } catch (eR) {}
+    try { refreshAll(); } catch (eA) {}
+    toastSafe('Filtres levés pour afficher le client');
+  }
+  function showSelFilterBanner(sk) {
+    var b = $('map-sel-filter-banner');
+    if (!b) return;
+    b.classList.add('show');
+    b.innerHTML = 'Client masqué par les filtres. '
+      + '<button type="button" id="map-sel-clear-filters" class="gf-chip on" style="margin-left:6px;">Lever les filtres</button>';
+    var btn = $('map-sel-clear-filters');
+    if (btn) btn.onclick = function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      resetFiltersToRevealClient();
+      MAP_STATE._pendingListReveal = { sk: sk, at: Date.now() };
+      setTimeout(function () { revealSelectedInSheet(sk, { retry: true }); }, 80);
+    };
+  }
+  /** Déplie canton/ville, scroll + contour orange sur la ligne. */
+  function revealSelectedInSheet(sk, opts) {
+    opts = opts || {};
+    sk = String(sk || '').replace(/^site:/, '');
+    if (!sk) return;
+    var p = findPoint('site:' + sk) || findPoint(sk);
+    var c = p && p.client;
+    var canton = (c && cantonOfClient(c)) || 'Sans canton';
+    var ville = String((c && c.ville) || '').trim() || 'Sans ville';
+    try {
+      if (typeof toursExp !== 'undefined') {
+        toursExp['c_' + canton] = true;
+        toursExp['v_' + canton + '_' + ville] = true;
+      }
+    } catch (eE) {}
+    MAP_STATE.sheetTab = 'list';
+    syncSheetTabUi();
+    ensureSheetAtLeastMid();
+    MAP_STATE._pendingListReveal = { sk: sk, at: Date.now(), canton: canton, ville: ville };
+    try { if (typeof renderTours === 'function') renderTours(); } catch (eR) {}
+    // renderTours est async (setTimeout 0) — finalise via afterSheet + retries
+    setTimeout(function () { finishListReveal(sk, opts); }, 60);
+    setTimeout(function () { finishListReveal(sk, opts); }, 220);
+    setTimeout(function () { finishListReveal(sk, opts); }, 500);
+  }
+  function finishListReveal(sk, opts) {
+    sk = String(sk || '').replace(/^site:/, '');
+    var row = highlightListRow(sk);
+    if (row) {
+      hideSelFilterBanner();
+      try {
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (eS) {
+        try { row.scrollIntoView(true); } catch (e2) {}
+      }
+      MAP_STATE._pendingListReveal = null;
+      return true;
+    }
+    if (opts && opts.retry) return false;
+    // Pas trouvé → filtres
+    showSelFilterBanner(sk);
+    return false;
   }
 
   function showVilleContour(ville, cp, opts) {
@@ -2115,13 +2251,32 @@
         showCoverageOnHover: false,
         maxClusterRadius: 48,
         spiderfyOnMaxZoom: true,
+        zoomToBoundsOnClick: true,
         // Gros parcs : découpe l’ajout des marqueurs pour ne pas bloquer le thread
         chunkedLoading: true,
         chunkInterval: 200,
         chunkDelay: 40
       });
+      MAP_STATE.cluster.on('clusterclick', function (e) {
+        // Zoom d’abord sur le regroupement (comportement Leaflet.markercluster)
+        try {
+          var b = e.layer.getBounds();
+          if (b && b.isValid()) fitMapBounds(b.pad(0.2), { maxZoom: 17, animate: true });
+        } catch (eC) {}
+      });
       MAP_STATE.map.addLayer(MAP_STATE.cluster);
     }
+    // Clic espace vide carte → désélection
+    MAP_STATE.map.on('click', function (ev) {
+      if (!MAP_STATE.selectedKey) return;
+      // Ignorer si clic provenant d’un marqueur (propagation stoppée) ou picker
+      try {
+        var t = ev && ev.originalEvent && ev.originalEvent.target;
+        if (t && t.closest && (t.closest('.map-pin') || t.closest('#map-same-point-pick') || t.closest('#map-lists'))) return;
+      } catch (eT) {}
+      clearClientMapSelection();
+      _contourIntent = null;
+    });
     bindMapUserMoveGuards();
     setTimeout(function () { try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize(); } catch (e) {} }, 120);
   }
@@ -2188,7 +2343,30 @@
         title: title,
         opacity: (p.visit && p.visit.barred) ? 0.55 : 1
       });
-      m.on('click', (function (pt) { return function () { selectPoint(pt.key); }; })(p));
+      m.on('click', (function (pt) {
+        return function (ev) {
+          if (ev && ev.originalEvent) {
+            try { L.DomEvent.stopPropagation(ev.originalEvent); } catch (eS) {}
+          }
+          // Plusieurs clients au même point → choix compact
+          if (pt.geo && pt.geo.status === 'ok') {
+            var siblings = pointsAtSameCoords(+pt.geo.lat, +pt.geo.lng);
+            if (siblings.length > 1) {
+              // Toggle si déjà sélectionné parmi eux
+              var already = siblings.some(function (s) { return s.key === MAP_STATE.selectedKey; });
+              if (already && MAP_STATE.selectedKey === pt.key) {
+                selectPointFromMarker(pt.key);
+                return;
+              }
+              showSamePointPicker(siblings, [+pt.geo.lat, +pt.geo.lng]);
+              // Pré-sélectionne le premier / celui cliqué
+              selectPoint(pt.key, { from: 'marker', force: true });
+              return;
+            }
+          }
+          selectPointFromMarker(pt.key);
+        };
+      })(p));
       if (cluster) cluster.addLayer(m);
       else m.addTo(MAP_STATE.map);
       byKey[p.key] = m;
@@ -2651,44 +2829,7 @@
     for (var i = 0; i < pts.length; i++) if (pts[i].key === key) return pts[i];
     return null;
   }
-  /**
-   * Sélection client sur la carte (volet ou marqueur).
-   * Reclic = désélection. Pas de contour ville. Volet liste conservé.
-   */
-  function selectPoint(key, opts) {
-    opts = opts || {};
-    if (!key) return;
-    // Toggle désélection
-    if (MAP_STATE.selectedKey === key && opts.force !== true) {
-      clearClientMapSelection();
-      _contourIntent = null;
-      return;
-    }
-    // Remplace toute sélection contour précédente
-    _contourIntent = null;
-    clearMapContour();
-    setContourStatus(null);
-
-    MAP_STATE.selectedKey = key;
-    var p = findPoint(key);
-    if (!p) {
-      // sk brut → clé site:
-      if (key.indexOf('site:') !== 0) p = findPoint('site:' + key);
-      if (p) MAP_STATE.selectedKey = p.key;
-    }
-    try { refreshMapMarkers(); } catch (eM) {}
-    try { renderNearLists(); } catch (eN) {}
-
-    if (!p || !p.geo || p.geo.status !== 'ok' || !MAP_STATE.map) {
-      if (opts.openFiche && p && p.sk) openClientFiche(p.sk);
-      return;
-    }
-
-    var lat = +p.geo.lat, lng = +p.geo.lng;
-    // Zoom fort, point au-dessus du volet (padding bas)
-    focusMapPoint([lat, lng], 17, { animate: true });
-
-    // Halo de mise en évidence
+  function paintSelHalo(lat, lng) {
     try {
       if (MAP_STATE._selHighlight) MAP_STATE.map.removeLayer(MAP_STATE._selHighlight);
     } catch (eH0) {}
@@ -2703,44 +2844,105 @@
         className: 'map-sel-halo'
       }).addTo(MAP_STATE.map);
     } catch (eH1) {}
-
-    // Mini bulle nom + adresse (pas de contour)
-    var addr = p.address || [p.adresse, p.cp, p.ville].filter(Boolean).join(', ') || 'Adresse manquante';
-    var html = '<div style="font-size:12px;font-weight:800;color:#111;max-width:220px;">' + esc(p.label || '') + '</div>'
-      + '<div style="font-size:11px;color:#333;margin-top:3px;line-height:1.35;max-width:220px;">' + esc(addr) + '</div>';
-    try {
-      if (MAP_STATE._selPopup) MAP_STATE.map.closePopup(MAP_STATE._selPopup);
-      MAP_STATE._selPopup = L.popup({
-        closeButton: true,
-        autoClose: true,
-        closeOnClick: false,
-        offset: [0, -12],
-        className: 'map-client-bubble',
-        maxWidth: 240
-      }).setLatLng([lat, lng]).setContent(html).openOn(MAP_STATE.map);
-      MAP_STATE._selPopup.on('remove', function () {
-        // Fermeture bulle ≠ désélection forcée (reclic ligne pour désélectionner)
-      });
-    } catch (ePop) {}
-
-    // Détail compact optionnel (ne masque pas le volet)
-    if (opts.detail !== false) {
-      try { renderDetailPanel(p); } catch (eD) {}
-      // Sur mobile, garder le détail discret pour ne pas écraser le volet
-      try {
-        var panel = $('map-detail');
-        if (panel && opts.miniOnly) {
-          panel.style.display = 'none';
-        }
-      } catch (eHide) {}
+  }
+  function pointsAtSameCoords(lat, lng, tol) {
+    tol = tol == null ? 0.00008 : tol;
+    var pts = withCoords(collectMapPoints()).filter(function (p) {
+      return p && p.kind === 'site' && p.geo && p.geo.status === 'ok'
+        && Math.abs(+p.geo.lat - lat) <= tol && Math.abs(+p.geo.lng - lng) <= tol
+        && pointInMapExtent(p);
+    });
+    return pts;
+  }
+  function showSamePointPicker(pts, latlng) {
+    var box = $('map-same-point-pick');
+    if (!box || !pts || pts.length < 2) { hideSamePointPick(); return; }
+    var pad = visibleSheetPadPx();
+    box.style.bottom = (pad + 8) + 'px';
+    box.innerHTML = '<div style="font-size:11px;font-weight:800;color:var(--daf);margin-bottom:4px;">Plusieurs clients ici</div>';
+    pts.forEach(function (p) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = (p.label || p.sk || 'Client') + (p.address ? ' · ' + p.address : '');
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideSamePointPick();
+        selectPoint(p.key, { from: 'marker', force: true });
+      };
+      box.appendChild(btn);
+    });
+    box.classList.add('show');
+  }
+  /**
+   * Sélection client.
+   * from:'marker' → volet (mi+) + ligne orange, pas de fiche/bulle.
+   * from:'sheet'  → zoom précis (comportement liste).
+   * Reclic marqueur / même clé = désélection.
+   */
+  function selectPoint(key, opts) {
+    opts = opts || {};
+    if (!key) return;
+    var from = opts.from || 'marker';
+    // Normalise clé
+    var raw = String(key);
+    var fullKey = raw.indexOf('site:') === 0 ? raw : ('site:' + raw.replace(/^site:/, ''));
+    // Toggle désélection
+    if (MAP_STATE.selectedKey === fullKey && opts.force !== true) {
+      clearClientMapSelection();
+      _contourIntent = null;
+      return;
     }
+    // Remplace toute sélection contour précédente
+    _contourIntent = null;
+    clearMapContour();
+    setContourStatus(null);
+    hideSamePointPick();
+    hideSelFilterBanner();
+
+    var p = findPoint(fullKey) || findPoint(raw);
+    if (!p && raw.indexOf('site:') !== 0) p = findPoint('site:' + raw);
+    if (!p) return;
+    MAP_STATE.selectedKey = p.key;
+
+    // Fermer fiche overlay / popup
+    try {
+      if (MAP_STATE._selPopup && MAP_STATE.map) MAP_STATE.map.closePopup(MAP_STATE._selPopup);
+    } catch (eP) {}
+    MAP_STATE._selPopup = null;
+    var panel = $('map-detail');
+    if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
+
+    try { refreshMapMarkers(); } catch (eM) {}
+    try { renderNearLists(); } catch (eN) {}
+
+    if (p.geo && p.geo.status === 'ok' && MAP_STATE.map) {
+      var lat = +p.geo.lat, lng = +p.geo.lng;
+      paintSelHalo(lat, lng);
+      if (from === 'sheet') {
+        // Zoom fort depuis la liste
+        focusMapPoint([lat, lng], 17, { animate: true });
+      } else {
+        // Marqueur : garder le point visible au-dessus du volet (cadrage doux)
+        ensureSheetAtLeastMid();
+        var z = MAP_STATE.map.getZoom();
+        if (z < 14) focusMapPoint([lat, lng], 15, { animate: true });
+        else focusMapPoint([lat, lng], Math.max(z, 14), { animate: true });
+      }
+    }
+
+    // Toujours révéler dans le volet (contour orange)
+    revealSelectedInSheet(p.sk || String(p.key).replace(/^site:/, ''));
   }
 
-  /** Clic ligne client dans le volet MAP : sélection carte, sans ouvrir la fiche / sans cacher le volet. */
+  /** Clic ligne client dans le volet MAP : zoom précis, sans ouvrir la fiche. */
   function selectClientFromSheet(sk) {
     if (!sk) return;
     var key = String(sk).indexOf('site:') === 0 ? String(sk) : ('site:' + sk);
-    selectPoint(key, { miniOnly: true, detail: false });
+    selectPoint(key, { from: 'sheet', force: true });
+  }
+  function selectPointFromMarker(key) {
+    selectPoint(key, { from: 'marker' });
   }
   function renderDetailPanel(p) {
     var panel = $('map-detail');
@@ -3316,7 +3518,9 @@
   window.v2MapApplyContourIntent = applyContourIntent;
   window.v2MapSelectClient = selectClientFromSheet;
   window.v2MapSelectPoint = selectPoint;
+  window.v2MapSelectFromMarker = selectPointFromMarker;
   window.v2MapClearClientSelection = clearClientMapSelection;
+  window.v2MapResetFiltersForReveal = resetFiltersToRevealClient;
   window.v2MapCantonCommunes = resolveCantonCommunes;
   window.v2MapCantonCommunesLabel = cantonCommunesLabel;
   window.v2MapCantonDepts = resolveCantonDepartements; // compat
@@ -3328,10 +3532,20 @@
     syncSheetHeight();
     publishSheetCssVar();
     try { syncContourFromSheet(); } catch (eC) {}
+    // Finalise révélation ligne après rebuild liste
+    try {
+      if (MAP_STATE._pendingListReveal && MAP_STATE._pendingListReveal.sk) {
+        finishListReveal(MAP_STATE._pendingListReveal.sk, {});
+      } else if (MAP_STATE.selectedKey) {
+        highlightListRow(String(MAP_STATE.selectedKey).replace(/^site:/, ''));
+      }
+    } catch (eRev) {}
   };
   window.v2MapSheetPadPx = visibleSheetPadPx;
   window.v2MapCycleSheet = cycleSheetHeight;
   window.v2MapSyncSheet = syncSheetHeight;
+  window.v2MapHighlightListRow = highlightListRow;
+  window.v2MapRevealInSheet = revealSelectedInSheet;
   /** Bench rapide contour secteur (communes). */
   window.v2MapBenchContour = function (opts) {
     opts = opts || {};
