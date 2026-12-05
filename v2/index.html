@@ -299,6 +299,12 @@ input[type=file]{display:none}
 .map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
 .map-acc-panel{display:none;border-bottom:1px solid var(--border);}
 .map-acc-panel.open{display:block;}
+.sec-hdr.map-canton-me{border-left:3px solid var(--daf);background:rgba(232,160,32,.06);}
+.sec-hdr .map-canton-meta{font-size:9px;color:var(--text3);margin-top:2px;font-weight:600;letter-spacing:0;text-transform:none;}
+.sec-hdr .map-canton-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+.sec-hdr .map-canton-view{font-size:9px;font-weight:700;padding:3px 7px;border-radius:8px;border:1px solid var(--border2);background:var(--bg2);color:var(--daf);cursor:pointer;text-transform:none;letter-spacing:0;white-space:nowrap;}
+.sec-hdr .map-canton-view.on{background:var(--daf-bg);border-color:var(--daf);}
+.sec-hdr .map-canton-dist{font-size:9px;color:var(--text3);font-weight:600;text-transform:none;letter-spacing:0;}
 .map-near-item{display:flex;width:100%;align-items:center;gap:8px;background:transparent;border:none;border-bottom:1px solid var(--border);padding:9px 12px;cursor:pointer;color:inherit;text-align:left;}
 .map-near-item.on{background:var(--daf-bg);}
 .map-near-item .map-near-main{flex:1;min-width:0;}
@@ -644,7 +650,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-002';
+const APP_BUILD='2026-12-05-v2-fusion-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6377,6 +6383,14 @@ function _bindToursListEvents(){
   if(!root)return;
   var q=function(sel){return Array.prototype.slice.call(root.querySelectorAll(sel));};
   q('.sec-hdr[data-ck],.subsec-hdr[data-ck]').forEach(function(el){el.onclick=function(){const k=el.dataset.ck;toursExp[k]=!el.classList.contains('sec-open');renderTours();};});
+  q('[data-map-canton]').forEach(function(btn){
+    btn.onclick=function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      var cant=btn.getAttribute('data-map-canton')||'';
+      if(cant&&typeof window.v2MapFocusCanton==='function')window.v2MapFocusCanton(cant);
+    };
+  });
   q('.client-row[data-sk]').forEach(function(el){el.onclick=function(){openSiteSheet(el.dataset.sk);};});
   q('.tours-proj-quick').forEach(function(btn){
     btn.onclick=function(e){
@@ -6395,7 +6409,124 @@ function _bindToursListEvents(){
   var ob=root.querySelector('#tours-orphan-banner')||root.querySelector('.tours-orphan-banner');
   if(ob){ob.onclick=function(){ensureToursMaskTriState();GF.toursMaskSansFiche='only';if(toursF==='orphan_immat')toursF='all';renderTours();};}
 }
+function _toursSiteIsAVisiter(c){
+  try{
+    var sk=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
+    if(typeof visitStatusMeta==='function'&&typeof getSiteEtatProspection==='function')
+      return visitStatusMeta(getSiteEtatProspection(sk,c)).key==='a_visiter';
+  }catch(e){}
+  return false;
+}
+function _toursCantonCounters(villes){
+  var sites=0,aVis=0,proj=0;
+  Object.keys(villes).forEach(function(ville){
+    villes[ville].forEach(function(c){
+      sites++;
+      if(_toursSiteIsAVisiter(c))aVis++;
+      if(c.hasProjet||c.hasProjetAnnee)proj++;
+    });
+  });
+  return {sites:sites,aVis:aVis,proj:proj};
+}
+function _renderToursVilleBlock(canton,ville,cls,toursSort){
+  const vk='v_'+canton+'_'+ville,isVOpen=toursExp[vk]===true;
+  var html='<div class="subsec-hdr '+(isVOpen?'sec-open':'')+'" data-ck="'+escH(vk)+'"><div><div style="font-size:11px;font-weight:600;color:var(--text2);">🏙 '+escH(ville)+'</div></div><div style="display:flex;align-items:center;gap:5px;"><span style="font-size:10px;color:var(--text3);">'+cls.length+'</span><span class="sec-chevron" style="font-size:9px;">▶</span></div></div>';
+  if(!isVOpen)return html;
+  var sortedCls=cls.slice();
+  if(toursSort==='parc_desc')sortedCls.sort(function(a,b){return b.parc-a.parc;});
+  else if(toursSort==='parc_asc')sortedCls.sort(function(a,b){return a.parc-b.parc;});
+  else if(toursSort==='nom_asc')sortedCls.sort(function(a,b){return (a.nom||'').localeCompare(b.nom||'');});
+  else if(toursSort==='renew_desc')sortedCls.sort(function(a,b){return (b.dafRenew+b.horsRenew)-(a.dafRenew+a.horsRenew);});
+  else sortedCls.sort(function(a,b){return b.score-a.score;});
+  sortedCls.forEach(function(c){html+=renderClientRow(c,true);});
+  return html;
+}
+/** Volet MAP : tous les cantons (mon canton ouvert en haut), rendu paresseux des villes/lignes. */
+function _renderMapCantonsListHtml(shown,search,toursSort){
+  if(search){
+    if(!window._toursExpBeforeSearch)window._toursExpBeforeSearch=Object.assign({},toursExp);
+  }else if(window._toursExpBeforeSearch){
+    toursExp=window._toursExpBeforeSearch;
+    window._toursExpBeforeSearch=null;
+  }
+  var byCV={};
+  shown.forEach(function(c){
+    var canton=c.canton||'Sans canton',ville=c.ville||'Sans ville';
+    if(!byCV[canton])byCV[canton]={};
+    if(!byCV[canton][ville])byCV[canton][ville]=[];
+    byCV[canton][ville].push(c);
+  });
+  var myCanton=null;
+  try{myCanton=(typeof window.v2MapMyCanton==='function'?window.v2MapMyCanton():null)||(window.v2MapState&&window.v2MapState.myCanton)||null;}catch(e){myCanton=null;}
+  if(myCanton)myCanton=String(myCanton);
+  if(myCanton&&byCV[myCanton]&&toursExp['c_'+myCanton]===undefined&&!search)toursExp['c_'+myCanton]=true;
+  var focusCant=null;
+  try{focusCant=(window.v2MapState&&window.v2MapState.mapFocusCanton)||null;}catch(eF){focusCant=null;}
+  var cantonKeys=Object.keys(byCV);
+  var distCache={};
+  function distOf(cant){
+    if(distCache[cant]!=null)return distCache[cant];
+    var d=Infinity;
+    try{if(typeof window.v2MapCantonDistanceKm==='function')d=window.v2MapCantonDistanceKm(cant);}catch(eD){d=Infinity;}
+    distCache[cant]=d;
+    return d;
+  }
+  cantonKeys.sort(function(a,b){
+    if(myCanton){
+      if(a===myCanton&&b!==myCanton)return -1;
+      if(b===myCanton&&a!==myCanton)return 1;
+    }
+    var da=distOf(a),db=distOf(b);
+    if(da!==db)return da-db;
+    return a.localeCompare(b,'fr');
+  });
+  var html='',t0=typeof performance!=='undefined'?performance.now():0;
+  var openBodies=0;
+  cantonKeys.forEach(function(canton){
+    var ck='c_'+canton,isOpen=toursExp[ck]===true,villes=byCV[canton];
+    var ctr=_toursCantonCounters(villes);
+    var isMe=myCanton&&canton===myCanton;
+    var isFocus=focusCant&&canton===focusCant;
+    var dKm=distOf(canton);
+    var distLbl=(isMe?'ici':(isFinite(dKm)?(dKm<10?dKm.toFixed(1):Math.round(dKm))+' km':'—'));
+    html+='<div class="sec-hdr '+(isOpen?'sec-open':'')+(isMe?' map-canton-me':'')+'" data-ck="'+escH(ck)+'">'
+      +'<div style="min-width:0;flex:1;">'
+      +'<div class="sec-hdr-title">'+(isMe?'📍 ':'')+escH(canton)+(isMe?' · mon canton':'')+'</div>'
+      +'<div class="map-canton-meta">'+ctr.sites+' clients · '+ctr.aVis+' à visiter · '+ctr.proj+' projets</div>'
+      +'</div>'
+      +'<div class="map-canton-actions">'
+      +'<span class="map-canton-dist">'+escH(distLbl)+'</span>'
+      +'<button type="button" class="map-canton-view'+(isFocus?' on':'')+'" data-map-canton="'+escH(canton)+'" title="Afficher ce canton sur la carte">Voir carte</button>'
+      +'<span style="font-size:10px;color:var(--text3);">'+ctr.sites+'</span>'
+      +'<span class="sec-chevron">▶</span>'
+      +'</div></div>';
+    // Rendu paresseux : villes + lignes uniquement si le canton est ouvert
+    if(isOpen){
+      openBodies++;
+      Object.keys(villes).sort(function(a,b){return a.localeCompare(b,'fr');}).forEach(function(ville){
+        html+=_renderToursVilleBlock(canton,ville,villes[ville],toursSort);
+      });
+    }
+  });
+  if(typeof performance!=='undefined'){
+    window._mapCantonsRenderMs=Math.round(performance.now()-t0);
+    window._mapCantonsCount=cantonKeys.length;
+    window._mapCantonsOpen=openBodies;
+  }
+  if(!html&&shown.length){
+    html='<div class="empty-state"><div class="empty-icon">🗺</div><div class="empty-title">Sites disponibles</div><div class="empty-sub">Cliquez un canton pour afficher les villes, puis une ville pour voir les fiches.</div></div>';
+  }else if(shown.length&&!cantonKeys.some(function(c){return toursExp['c_'+c]===true;})){
+    html+='<div class="card" style="margin:8px 12px;padding:10px;font-size:11px;color:var(--text3);text-align:center;">'+cantonKeys.length+' cantons · '+shown.length+' sites · cliquez un canton ▶</div>';
+  }
+  var orphanN=getOrphanVehicles().length;
+  var sfMode=GF.toursMaskSansFiche||'neutral';
+  if(orphanN>0&&sfMode!=='exclude'){
+    html='<div class="tours-orphan-banner" role="button" tabindex="0" id="tours-orphan-banner" style="cursor:pointer;"><div style="font-size:11px;font-weight:800;color:var(--red);">⚠ '+orphanN+' immat. sans fiche client rattachée</div><div style="font-size:10px;color:var(--text2);margin-top:3px;">Cible prioritaire qualité données — cliquez pour afficher la liste (Sans fiche ON)</div></div>'+html;
+  }
+  return html;
+}
 function _renderToursListHtml(shown,search,toursSort){
+  if(currentScreen==='map')return _renderMapCantonsListHtml(shown,search,toursSort);
   if(search){
     if(!window._toursExpBeforeSearch)window._toursExpBeforeSearch=Object.assign({},toursExp);
   }else if(window._toursExpBeforeSearch){
@@ -6410,7 +6541,7 @@ function _renderToursListHtml(shown,search,toursSort){
     const ck='c_'+canton,isOpen=toursExp[ck]===true,villes=byCV[canton];
     let cTotal=0,cDaf=0,cDafR=0,cHorsR=0;Object.values(villes).forEach(cls=>cls.forEach(c=>{cTotal++;if(c.dafCount>0)cDaf++;cDafR+=c.dafRenew;cHorsR+=c.horsRenew;}));
     html+=`<div class="sec-hdr ${isOpen?'sec-open':''}" data-ck="${escH(ck)}"><div><div class="sec-hdr-title">📍 ${escH(canton)}</div><div style="font-size:9px;color:var(--text3);margin-top:1px;">${cTotal} sites · DAF:${cDaf} · R.DAF:${cDafR} · R.Conc:${cHorsR}</div></div><div style="display:flex;align-items:center;gap:6px;"><span style="font-size:10px;color:var(--text3);">${cTotal}</span><span class="sec-chevron">▶</span></div></div>`;
-    if(isOpen){Object.keys(villes).sort().forEach(function(ville){const vk='v_'+canton+'_'+ville,isVOpen=toursExp[vk]===true,cls=villes[ville];html+=`<div class="subsec-hdr ${isVOpen?'sec-open':''}" data-ck="${escH(vk)}"><div><div style="font-size:11px;font-weight:600;color:var(--text2);">🏙 ${escH(ville)}</div></div><div style="display:flex;align-items:center;gap:5px;"><span style="font-size:10px;color:var(--text3);">${cls.length}</span><span class="sec-chevron" style="font-size:9px;">▶</span></div></div>`;if(isVOpen){var sortedCls=cls.slice();if(toursSort==='parc_desc')sortedCls.sort((a,b)=>b.parc-a.parc);else if(toursSort==='parc_asc')sortedCls.sort((a,b)=>a.parc-b.parc);else if(toursSort==='nom_asc')sortedCls.sort((a,b)=>(a.nom||'').localeCompare(b.nom||''));else if(toursSort==='renew_desc')sortedCls.sort((a,b)=>(b.dafRenew+b.horsRenew)-(a.dafRenew+a.horsRenew));else sortedCls.sort((a,b)=>b.score-a.score);sortedCls.forEach(c=>{html+=renderClientRow(c,true);});}});}
+    if(isOpen){Object.keys(villes).sort().forEach(function(ville){html+=_renderToursVilleBlock(canton,ville,villes[ville],toursSort);});}
   });
   if(!html&&shown.length){
     html='<div class="empty-state"><div class="empty-icon">🗺</div><div class="empty-title">Sites disponibles</div><div class="empty-sub">Cliquez un canton pour afficher les villes, puis une ville pour voir les fiches.</div></div>';
@@ -6471,6 +6602,7 @@ function renderTours(){
   var gen=window._toursRenderGen;
   const data=buildToursData();
   const search=toursSearch.toLowerCase().trim();
+  // KPI / carte : filtrés par étendue (canton/rayon/tout). Liste MAP : TOUS les cantons.
   var extentFilter=null;
   if(onMap&&typeof window.v2MapPassesSheetExtent==='function')extentFilter=window.v2MapPassesSheetExtent;
   var baseRowsSites=data.filter(function(c){return passesToursExclusions(c)&&_toursSecondaryVisible(c,'')&&(!extentFilter||extentFilter(c));});
@@ -6480,21 +6612,15 @@ function renderTours(){
   let shown=data.filter(function(c){
     if(!passesToursExclusions(c))return false;
     if(!_toursSecondaryVisible(c,search))return false;
-    if(extentFilter&&!extentFilter(c))return false;
+    // Sur MAP : ne pas restreindre la liste à l'étendue carte (Alain : tous les cantons)
+    if(!onMap&&extentFilter&&!extentFilter(c))return false;
     if(search){const q=search;if(![c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(q))return false;}
     return passesToursFpill(c,f);
   });
   updateToursMaskButtons();
   var kTotalSites=baseRowsSites.length;
   var kUrgent=baseRowsImmat.filter(_toursUrgentForKpi).length;
-  var kAVisiter=baseRowsSites.filter(function(c){
-    try{
-      var sk=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
-      if(typeof visitStatusMeta==='function'&&typeof getSiteEtatProspection==='function')
-        return visitStatusMeta(getSiteEtatProspection(sk,c)).key==='a_visiter';
-    }catch(e){}
-    return false;
-  }).length;
+  var kAVisiter=baseRowsSites.filter(_toursSiteIsAVisiter).length;
   var kProjet=baseRowsSites.filter(function(c){return !!(c.hasProjet||c.hasProjetAnnee);}).length;
   if(onMap){
     var kpiMap=$('map-sheet-kpi');
@@ -6513,10 +6639,13 @@ function renderTours(){
     }
     var meta=$('map-sheet-meta');
     if(meta){
+      var focusC=(window.v2MapState&&window.v2MapState.mapFocusCanton)||null;
+      var myC=(window.v2MapState&&window.v2MapState.myCanton)||null;
       var extLabel=(window.v2MapState&&window.v2MapState.mapExtent==='all')?'France'
         :(window.v2MapState&&window.v2MapState.mapExtent==='radius')?((window.v2MapState.radiusKm||10)+' km')
-        :((window.v2MapState&&window.v2MapState.myCanton)||'canton');
-      meta.textContent=kTotalSites+' sites · '+extLabel+' · tirez le volet';
+        :(focusC||myC||'canton');
+      var nCant=0;try{var set={};shown.forEach(function(c){set[c.canton||'Sans canton']=1;});nCant=Object.keys(set).length;}catch(eN){nCant=0;}
+      meta.textContent=nCant+' cantons · KPI '+kTotalSites+' sites · '+extLabel;
     }
   }else{
     var kClientsInactifs=baseRowsImmat.filter(function(c){return c.isInactif;}).length;
@@ -20070,7 +20199,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-002"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-003"></script>
 
 </body>
 </html>

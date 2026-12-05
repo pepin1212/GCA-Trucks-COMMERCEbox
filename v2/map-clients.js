@@ -21,6 +21,8 @@
     // Étendue carte: canton (défaut) | radius | all
     mapExtent: 'canton',
     myCanton: null,
+    /** Canton affiché sur la carte (bouton « Voir sur la carte ») ; null = myCanton GPS. */
+    mapFocusCanton: null,
     sheetTab: 'list', // list | near
     sheetHeight: 'mid', // mid | full | low
     follow: false,
@@ -418,6 +420,61 @@
     return String((c && c.canton) || '').trim() || 'Sans canton';
   }
 
+  /** Canton actif pour les marqueurs (focus manuel ou canton GPS). */
+  function activeMapCanton() {
+    return MAP_STATE.mapFocusCanton || MAP_STATE.myCanton || null;
+  }
+
+  /** Centroïde approximatif d'un canton (moyenne des sites géocodés). */
+  function cantonCentroid(canton, pointsOpt) {
+    var name = String(canton || '').trim() || 'Sans canton';
+    var pts = withCoords(pointsOpt || collectMapPoints());
+    var sumLat = 0, sumLng = 0, n = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i];
+      if (!p || p.kind !== 'site' || !p.client || !p.geo) continue;
+      if (cantonOfClient(p.client) !== name) continue;
+      sumLat += +p.geo.lat; sumLng += +p.geo.lng; n++;
+    }
+    if (!n) return null;
+    return { lat: sumLat / n, lng: sumLng / n, n: n };
+  }
+
+  /** Distance GPS → centroïde canton (km) ; Infinity si inconnu. */
+  function cantonDistanceKm(canton, pointsOpt) {
+    if (MAP_STATE.myLat == null || MAP_STATE.myLng == null) return Infinity;
+    var c = cantonCentroid(canton, pointsOpt);
+    if (!c) return Infinity;
+    return haversineKm(MAP_STATE.myLat, MAP_STATE.myLng, c.lat, c.lng);
+  }
+
+  /** Bascule l'affichage carte sur un canton (marqueurs + cadrage). */
+  function focusMapOnCanton(canton) {
+    var name = String(canton || '').trim();
+    if (!name) return false;
+    MAP_STATE.mapFocusCanton = name;
+    MAP_STATE.mapExtent = 'canton';
+    persistMapWorkView();
+    syncExtentButtons();
+    refreshMapMarkers();
+    try {
+      var cen = cantonCentroid(name);
+      if (cen && MAP_STATE.map) {
+        MAP_STATE._programmaticView = true;
+        MAP_STATE.map.setView([cen.lat, cen.lng], Math.max(MAP_STATE.map.getZoom() || 10, 11));
+        setTimeout(function () { MAP_STATE._programmaticView = false; }, 120);
+      }
+    } catch (eFit) {}
+    toastSafe('Carte : ' + name);
+    return true;
+  }
+
+  function clearMapFocusCanton() {
+    if (!MAP_STATE.mapFocusCanton) return;
+    MAP_STATE.mapFocusCanton = null;
+    persistMapWorkView();
+  }
+
   /** Déduit le canton « où je suis » = canton du client géocodé le plus proche. */
   function resolveMyCanton(pointsOpt) {
     if (MAP_STATE.myLat == null || MAP_STATE.myLng == null) return null;
@@ -447,8 +504,8 @@
       if (lat == null) return true; // pas encore de GPS → ne rien masquer
       return pointInRadius(p, lat, lng, MAP_STATE.radiusKm);
     }
-    // canton
-    var cant = MAP_STATE.myCanton;
+    // canton (GPS ou focus « Voir sur la carte »)
+    var cant = activeMapCanton();
     if (!cant) {
       // fallback rayon tant que le canton n'est pas connu
       if (MAP_STATE.myLat == null) return true;
@@ -458,13 +515,18 @@
     return false;
   }
 
-  /** Filtre liste Tournée (volet) sur la même étendue que la carte. */
+  /**
+   * Filtre KPI / marqueurs sur l'étendue carte.
+   * Le volet liste affiche désormais TOUS les cantons (pas ce filtre) :
+   * mon canton ouvert en haut, les autres repliés triés par distance.
+   */
   function passesSheetExtent(c) {
     var mode = MAP_STATE.mapExtent || 'canton';
     if (mode === 'all') return true;
     if (mode === 'canton') {
-      if (!MAP_STATE.myCanton) return true;
-      return cantonOfClient(c) === MAP_STATE.myCanton;
+      var cant = activeMapCanton();
+      if (!cant) return true;
+      return cantonOfClient(c) === cant;
     }
     // radius: sites avec coords dans le rayon, ou sans coords → exclus
     if (MAP_STATE.myLat == null && !(MAP_STATE.searchActive && MAP_STATE.searchLat != null)) return true;
@@ -1787,6 +1849,13 @@
       if (!el) return;
       el.className = 'gf-chip' + (MAP_STATE.mapExtent === ext ? ' on' : '');
     });
+    var cantBtn = $('map-extent-canton');
+    if (cantBtn) {
+      var focus = MAP_STATE.mapFocusCanton;
+      var mine = MAP_STATE.myCanton;
+      if (focus && focus !== mine) cantBtn.textContent = 'Canton · ' + focus;
+      else cantBtn.textContent = 'Mon canton';
+    }
   }
   function syncSheetTabUi() {
     var listBtn = $('map-sheet-tab-list'), nearBtn = $('map-sheet-tab-near');
@@ -1867,10 +1936,16 @@
         || (t.closest && (t.closest('#map-extent-canton') || t.closest('#map-extent-radius') || t.closest('#map-extent-all')))) {
         var extBtn = (t.dataset && t.dataset.extent) ? t : (t.closest && t.closest('[data-extent]'));
         var ext = extBtn && extBtn.getAttribute('data-extent');
-        if (ext && ext !== MAP_STATE.mapExtent) {
+        if (ext) {
           MAP_STATE.mapExtent = ext;
-          if (ext === 'canton') resolveMyCanton();
+          if (ext === 'canton') {
+            clearMapFocusCanton();
+            resolveMyCanton();
+          } else if (ext === 'all' || ext === 'radius') {
+            clearMapFocusCanton();
+          }
           persistMapWorkView();
+          syncExtentButtons();
           refreshAll();
           if (typeof renderTours === 'function') try { renderTours(); } catch (eExt) {}
         }
@@ -2144,8 +2219,14 @@
   window.v2MapHaversineKm = haversineKm;
   window.v2MapWazeUrl = wazeUrlForAddress;
   window.v2MapPassesSheetExtent = passesSheetExtent;
+  window.v2MapCantonDistanceKm = cantonDistanceKm;
+  window.v2MapFocusCanton = focusMapOnCanton;
+  window.v2MapClearFocusCanton = clearMapFocusCanton;
+  window.v2MapActiveCanton = activeMapCanton;
+  window.v2MapMyCanton = function () { return MAP_STATE.myCanton; };
   window.v2MapAfterSheetRender = function () {
     syncSheetTabUi();
+    syncExtentButtons();
   };
   window.v2MapRenderSheet = function () {
     if (typeof renderTours === 'function') try { renderTours(); } catch (e) {}
