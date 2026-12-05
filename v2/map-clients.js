@@ -30,7 +30,9 @@
     contourBusy: false,
     contourToken: 0,
     sheetTab: 'list', // list | near
-    sheetHeight: 'mid', // mid | full | low
+    sheetHeight: 'low', // low (défaut terrain) | mid | full
+    mapExtentFiltersOpen: false,
+    toursFiltersOpen: false,
     follow: false,
     myLat: null,
     myLng: null,
@@ -652,7 +654,7 @@
     if (opts.fit !== false && bounds && MAP_STATE.map && bounds.isValid()) {
       MAP_STATE._programmaticView = true;
       try {
-        MAP_STATE.map.fitBounds(bounds.pad(0.12), { animate: true, maxZoom: 14 });
+        fitMapBounds(bounds.pad(0.08), { animate: true, maxZoom: 14 });
       } catch (eFit) {}
       setTimeout(function () { MAP_STATE._programmaticView = false; }, 450);
     }
@@ -1650,6 +1652,23 @@
     panel.classList.remove('busy', 'done', 'warn', 'idle');
     panel.classList.add(state || 'idle');
   }
+  /** Une fois le géocodage terminé à 100 % : masque le bandeau, garde un lien d’échecs. */
+  function collapseGeoProgressIfDone(opts) {
+    opts = opts || {};
+    var panel = $('map-geo-progress');
+    if (!panel) return;
+    var prog = MAP_STATE.geocodeProgress || {};
+    var fails = Number(prog.fails) || 0;
+    var done = !!opts.doneMsg && !MAP_STATE.geocodeBusy;
+    if (!done) {
+      panel.classList.remove('collapsed', 'no-fails');
+      return;
+    }
+    panel.classList.add('collapsed');
+    if (fails > 0) panel.classList.remove('no-fails');
+    else panel.classList.add('no-fails');
+    try { onMapChromeHeightChanged(); } catch (e) {}
+  }
   function scrollToFailList() {
     var box = $('map-fail-list');
     if (!box) return;
@@ -1869,11 +1888,17 @@
 
     if (failBtn) {
       if (fails > 0 && (opts.doneMsg || !MAP_STATE.geocodeBusy)) {
-        failBtn.textContent = 'Voir les ' + fails + ' adresse' + (fails > 1 ? 's' : '') + ' introuvable' + (fails > 1 ? 's' : '');
+        failBtn.textContent = fails + ' adresse' + (fails > 1 ? 's' : '') + ' introuvable' + (fails > 1 ? 's' : '');
         failBtn.classList.add('show');
         if (!failBtn._wired) {
           failBtn._wired = true;
           failBtn.onclick = function () {
+            // Ouvre le volet pour voir la liste d’échecs
+            if (MAP_STATE.sheetHeight === 'low') {
+              MAP_STATE.sheetHeight = 'mid';
+              syncSheetHeight();
+              persistMapWorkView();
+            }
             renderFailList();
             scrollToFailList();
           };
@@ -1882,6 +1907,7 @@
         failBtn.classList.remove('show');
       }
     }
+    collapseGeoProgressIfDone(opts);
   }
 
   /* ---------- Leaflet ---------- */
@@ -1952,16 +1978,87 @@
     MAP_STATE.map.on('dragstart', markUserMovedMap);
     MAP_STATE.map.on('zoomstart', markUserMovedMap);
   }
-  function setMapViewProgrammatic(latlng, zoom) {
-    if (!MAP_STATE.map) return;
+  /** Hauteur visible du volet (px) — padding bas pour ne rien cacher dessous. */
+  function visibleSheetPadPx() {
+    try {
+      if (typeof window.matchMedia === 'function' && window.matchMedia('(min-width:900px)').matches) {
+        return 24;
+      }
+    } catch (eM) {}
+    var sheet = $('map-lists');
+    var h = sheet ? (sheet.offsetHeight || 0) : 0;
+    if (h < 56) h = (MAP_STATE.sheetHeight === 'full' ? 320 : (MAP_STATE.sheetHeight === 'mid' ? 220 : 92));
+    return h + 14;
+  }
+  function publishSheetCssVar() {
+    var sheet = $('map-lists');
+    var h = sheet ? (sheet.offsetHeight || 92) : 92;
+    try {
+      var body = document.querySelector('#screen-map .map-body');
+      if (body) body.style.setProperty('--map-sheet-h', h + 'px');
+      document.documentElement.style.setProperty('--map-sheet-h', h + 'px');
+    } catch (e) {}
+    return h;
+  }
+  function fitMapBounds(bounds, opts) {
+    opts = opts || {};
+    if (!MAP_STATE.map || !bounds) return;
+    var padB = visibleSheetPadPx();
+    MAP_STATE._lastMapFocus = { kind: 'bounds', bounds: bounds, maxZoom: opts.maxZoom || 14 };
     MAP_STATE._programmaticView = true;
     try {
-      MAP_STATE.map.setView(latlng, zoom);
+      MAP_STATE.map.fitBounds(bounds, {
+        animate: opts.animate !== false,
+        maxZoom: opts.maxZoom || 14,
+        paddingTopLeft: [10, 10],
+        paddingBottomRight: [10, padB]
+      });
     } catch (e) {}
-    MAP_STATE.map.once('moveend', function () {
-      MAP_STATE._programmaticView = false;
-    });
-    setTimeout(function () { MAP_STATE._programmaticView = false; }, 400);
+    setTimeout(function () { MAP_STATE._programmaticView = false; }, 450);
+  }
+  function focusMapPoint(latlng, zoom, opts) {
+    opts = opts || {};
+    if (!MAP_STATE.map || !latlng) return;
+    var z = zoom == null ? 17 : zoom;
+    MAP_STATE._lastMapFocus = { kind: 'point', latlng: latlng, zoom: z };
+    MAP_STATE._programmaticView = true;
+    try {
+      MAP_STATE.map.setView(latlng, z, { animate: opts.animate !== false });
+      // Décale le centre vers le haut pour que le point reste au-dessus du volet
+      var padB = visibleSheetPadPx();
+      var shift = Math.round(padB * 0.38);
+      if (shift > 8) {
+        setTimeout(function () {
+          try {
+            MAP_STATE._programmaticView = true;
+            MAP_STATE.map.panBy([0, -shift], { animate: false });
+          } catch (eP) {}
+          setTimeout(function () { MAP_STATE._programmaticView = false; }, 80);
+        }, 40);
+      }
+    } catch (e) {}
+    setTimeout(function () { MAP_STATE._programmaticView = false; }, 500);
+  }
+  function reapplyMapFocusPadding() {
+    if (!MAP_STATE.map || !MAP_STATE._lastMapFocus) return;
+    var f = MAP_STATE._lastMapFocus;
+    if (f.kind === 'bounds' && f.bounds) {
+      fitMapBounds(f.bounds, { animate: false, maxZoom: f.maxZoom || 14 });
+    } else if (f.kind === 'point' && f.latlng) {
+      focusMapPoint(f.latlng, f.zoom || 17, { animate: false });
+    }
+  }
+  function onMapChromeHeightChanged() {
+    publishSheetCssVar();
+    try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize({ animate: false }); } catch (e) {}
+    setTimeout(function () {
+      publishSheetCssVar();
+      try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize({ animate: false }); } catch (e2) {}
+      reapplyMapFocusPadding();
+    }, 240);
+  }
+  function setMapViewProgrammatic(latlng, zoom) {
+    focusMapPoint(latlng, zoom, { animate: true });
   }
   function tryAutoRecenterOnMe() {
     if (!MAP_STATE.autoRecenterArmed || MAP_STATE.autoRecenterDone) return false;
@@ -2588,12 +2685,8 @@
     }
 
     var lat = +p.geo.lat, lng = +p.geo.lng;
-    MAP_STATE._programmaticView = true;
-    try {
-      // Zoom fort centré sur le point exact
-      MAP_STATE.map.setView([lat, lng], 17, { animate: true });
-    } catch (eZ) {}
-    setTimeout(function () { MAP_STATE._programmaticView = false; }, 450);
+    // Zoom fort, point au-dessus du volet (padding bas)
+    focusMapPoint([lat, lng], 17, { animate: true });
 
     // Halo de mise en évidence
     try {
@@ -2761,7 +2854,9 @@
         panelSearchOpen: MAP_STATE.panelSearchOpen,
         mapExtent: MAP_STATE.mapExtent || 'canton',
         sheetTab: MAP_STATE.sheetTab || 'list',
-        sheetHeight: MAP_STATE.sheetHeight || 'mid'
+        sheetHeight: MAP_STATE.sheetHeight || 'low',
+        mapExtentFiltersOpen: !!MAP_STATE.mapExtentFiltersOpen,
+        toursFiltersOpen: !!MAP_STATE.toursFiltersOpen
       };
       persistSettings(st, false);
     } catch (e) {}
@@ -2790,7 +2885,10 @@
       if (v.panelSearchOpen != null) MAP_STATE.panelSearchOpen = !!v.panelSearchOpen;
       if (v.mapExtent === 'canton' || v.mapExtent === 'radius' || v.mapExtent === 'all') MAP_STATE.mapExtent = v.mapExtent;
       if (v.sheetTab === 'list' || v.sheetTab === 'near') MAP_STATE.sheetTab = v.sheetTab;
+      // Mémorise la hauteur seulement si l'utilisateur l'a déjà changée (présente en storage)
       if (v.sheetHeight === 'low' || v.sheetHeight === 'mid' || v.sheetHeight === 'full') MAP_STATE.sheetHeight = v.sheetHeight;
+      if (v.mapExtentFiltersOpen != null) MAP_STATE.mapExtentFiltersOpen = !!v.mapExtentFiltersOpen;
+      if (v.toursFiltersOpen != null) MAP_STATE.toursFiltersOpen = !!v.toursFiltersOpen;
     } catch (e) {}
   }
 
@@ -2816,31 +2914,48 @@
     if (nearBtn) nearBtn.className = 'gf-chip' + (tab === 'near' ? ' on' : '');
     if (listWrap) listWrap.style.display = tab === 'list' ? '' : 'none';
     if (nearWrap) nearWrap.style.display = tab === 'near' ? '' : 'none';
-    // Masquer filtres lourds en mode proximité
-    var mask = $('tours-mask-bar'), pills = $('tours-fpills'), kpi = $('map-sheet-kpi');
+    var kpi = $('map-sheet-kpi');
     var showListChrome = tab === 'list';
-    if (mask) mask.style.display = showListChrome ? '' : 'none';
-    if (pills) pills.style.display = showListChrome ? '' : 'none';
     if (kpi) kpi.style.display = showListChrome ? '' : 'none';
+    var toursBox = $('map-tours-filters');
+    var toursBtn = $('map-tours-filters-toggle');
+    if (toursBtn) {
+      toursBtn.style.display = showListChrome ? '' : 'none';
+      toursBtn.className = 'gf-chip' + (MAP_STATE.toursFiltersOpen ? ' on' : '');
+    }
+    if (toursBox) {
+      if (!showListChrome) toursBox.classList.remove('open');
+      else toursBox.classList.toggle('open', !!MAP_STATE.toursFiltersOpen);
+    }
+    // Recherche liste : visible seulement en mode liste (et hors position réduite via CSS)
+    var searchBar = document.querySelector('#map-sheet-scroll > .search-bar');
+    if (searchBar) searchBar.style.display = showListChrome ? '' : 'none';
+    syncExtentFiltersUi();
+  }
+  function syncExtentFiltersUi() {
+    var bar = $('map-extent-bar');
+    var btn = $('map-filters-toggle');
+    if (!bar) return;
+    bar.classList.toggle('map-extent-collapsed', !MAP_STATE.mapExtentFiltersOpen);
+    if (btn) btn.className = 'gf-chip map-extent-keep' + (MAP_STATE.mapExtentFiltersOpen ? ' on' : '');
   }
   function syncSheetHeight() {
     var sheet = $('map-lists');
     if (!sheet) return;
     sheet.classList.remove('sheet-mid', 'sheet-full', 'sheet-low');
-    var h = MAP_STATE.sheetHeight || 'mid';
+    var h = MAP_STATE.sheetHeight || 'low';
     if (h === 'full') sheet.classList.add('sheet-full');
-    else if (h === 'low') { /* default max-height 42% */ }
-    else sheet.classList.add('sheet-mid');
+    else if (h === 'mid') sheet.classList.add('sheet-mid');
+    else sheet.classList.add('sheet-low');
+    publishSheetCssVar();
   }
   function cycleSheetHeight() {
     var order = ['low', 'mid', 'full'];
-    var i = order.indexOf(MAP_STATE.sheetHeight || 'mid');
+    var i = order.indexOf(MAP_STATE.sheetHeight || 'low');
     MAP_STATE.sheetHeight = order[(i + 1) % order.length];
     syncSheetHeight();
     persistMapWorkView();
-    setTimeout(function () {
-      try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize(); } catch (e) {}
-    }, 240);
+    onMapChromeHeightChanged();
   }
 
   function bindMapUi() {
@@ -2914,6 +3029,21 @@
         }
       } else if (t.id === 'map-sheet-handle' || (t.closest && t.closest('#map-sheet-handle'))) {
         cycleSheetHeight();
+      } else if (t.id === 'map-filters-toggle' || (t.closest && t.closest('#map-filters-toggle'))) {
+        MAP_STATE.mapExtentFiltersOpen = !MAP_STATE.mapExtentFiltersOpen;
+        syncExtentFiltersUi();
+        persistMapWorkView();
+        onMapChromeHeightChanged();
+      } else if (t.id === 'map-tours-filters-toggle' || (t.closest && t.closest('#map-tours-filters-toggle'))) {
+        MAP_STATE.toursFiltersOpen = !MAP_STATE.toursFiltersOpen;
+        // Si filtres ouverts en position réduite → passer en mi-hauteur
+        if (MAP_STATE.toursFiltersOpen && MAP_STATE.sheetHeight === 'low') {
+          MAP_STATE.sheetHeight = 'mid';
+          syncSheetHeight();
+        }
+        syncSheetTabUi();
+        persistMapWorkView();
+        onMapChromeHeightChanged();
       } else if (!(t.closest && t.closest('#map-search-wrap'))) {
         var dd = $('map-search-dd');
         if (dd) dd.style.display = 'none';
@@ -3053,7 +3183,9 @@
     syncAccordionUi();
     syncExtentButtons();
     syncSheetTabUi();
+    syncExtentFiltersUi();
     syncSheetHeight();
+    publishSheetCssVar();
     // À chaque ouverture MAP : préparer un recentrage GPS unique (sauf recherche active)
     // (logique existante map-recenter-001 / PR #66 — non dupliquée)
     if (!MAP_STATE.searchActive) armAutoRecenterOnOpen();
@@ -3078,6 +3210,7 @@
       initMap();
       refreshAll();
       locateOnce(false);
+      onMapChromeHeightChanged();
       // Ne regéocode que ce qui manque (cache coffre inchangé) ; si busy, runGeocodeBatch rafraîchit l’UI
       setTimeout(function () { runGeocodeBatch(false); }, 500);
     }).catch(function (err) {
@@ -3191,8 +3324,14 @@
   window.v2MapAfterSheetRender = function () {
     syncSheetTabUi();
     syncExtentButtons();
+    syncExtentFiltersUi();
+    syncSheetHeight();
+    publishSheetCssVar();
     try { syncContourFromSheet(); } catch (eC) {}
   };
+  window.v2MapSheetPadPx = visibleSheetPadPx;
+  window.v2MapCycleSheet = cycleSheetHeight;
+  window.v2MapSyncSheet = syncSheetHeight;
   /** Bench rapide contour secteur (communes). */
   window.v2MapBenchContour = function (opts) {
     opts = opts || {};
