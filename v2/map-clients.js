@@ -190,13 +190,25 @@
     }
     try {
       if (typeof setSiteEtatProspection === 'function') {
-        setSiteEtatProspection(sk, value || '');
+        // Même chemin que fiche / IMMAT / Plan — autoSave + bus sync via setSiteEtatProspection
+        var prev = window._v2NotifySource;
+        window._v2NotifySource = 'map';
+        try {
+          setSiteEtatProspection(sk, value || '');
+        } finally {
+          window._v2NotifySource = prev || '';
+        }
         return true;
       }
       var st = getSettings();
       if (!st.siteEtatProspection) st.siteEtatProspection = {};
       st.siteEtatProspection[sk] = value || '';
       persistSettings(st, false);
+      try {
+        if (typeof window.v2NotifyDataChanged === 'function') {
+          window.v2NotifyDataChanged({ source: 'map', kinds: ['visit'], sk: sk });
+        }
+      } catch (eN) {}
       return true;
     } catch (e) {
       toastSafe('Impossible d’enregistrer le statut');
@@ -252,7 +264,13 @@
       return;
     }
     if (typeof openToursProjectShortcut === 'function') {
-      openToursProjectShortcut(tva, nom, sk);
+      window._v2NotifySource = 'map';
+      try {
+        openToursProjectShortcut(tva, nom, sk);
+      } finally {
+        // Les workflows remettent la sync via v2RenderMap / v2NotifyDataChanged
+        setTimeout(function () { window._v2NotifySource = ''; }, 0);
+      }
       return;
     }
     toastSafe('Raccourci Projet indisponible');
@@ -1375,6 +1393,29 @@
     if (MAP_STATE.selectedKey) renderDetailPanel(findPoint(MAP_STATE.selectedKey));
   }
 
+  /** Rafraîchissement léger quand une autre page / le cloud a modifié les données. */
+  function softRefreshMap(detail) {
+    detail = detail || {};
+    if (typeof currentScreen !== 'undefined' && currentScreen !== 'map') return;
+    var screen = $('screen-map');
+    if (screen && !screen.classList.contains('active')) return;
+    if (!MAP_STATE.map || !window.L) {
+      renderMapScreen();
+      return;
+    }
+    refreshAll();
+    var needGeo = !!detail.regeocode
+      || (detail.kinds && (
+        detail.kinds.indexOf('address') >= 0
+        || detail.kinds.indexOf('extra') >= 0
+        || detail.kinds.indexOf('client') >= 0
+        || detail.kinds.indexOf('cloud') >= 0
+      ));
+    if (needGeo && !isReadOnly() && navigator.onLine) {
+      setTimeout(function () { runGeocodeBatch(false); }, 200);
+    }
+  }
+
   function renderMapScreen() {
     restoreMapWorkView();
     bindMapUi();
@@ -1465,6 +1506,13 @@
   };
 
   window.v2RenderMap = renderMapScreen;
+  window.v2MapSoftRefresh = softRefreshMap;
+  window.v2MapInvalidateGeo = function (sk, opts) {
+    try {
+      if (typeof window.v2InvalidateGeoForSite === 'function') return window.v2InvalidateGeoForSite(sk, opts);
+    } catch (e) {}
+    return false;
+  };
   window.v2MapState = MAP_STATE;
   window.v2MapCollectPoints = collectMapPoints;
   window.v2MapRunGeocode = runGeocodeBatch;

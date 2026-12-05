@@ -581,7 +581,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-map-004';
+const APP_BUILD='2026-12-05-v2-map-005';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -4802,6 +4802,7 @@ function wfPasProjet(tva,nom,sk){
       if(currentScreen==='tours')renderTours();
       if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true});
       if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();
+      try{if(typeof window.v2NotifyDataChanged==='function')window.v2NotifyDataChanged({source:'workflow',kinds:['crm','project'],sk:sk||'',tva:tva||'',refreshSheet:false,buildIndex:false});}catch(eN){}
     }}
   ]);
 }
@@ -4822,6 +4823,7 @@ function wfSimpleVisite(tva,nom,sk){
       if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();
       else if(sk)openSiteSheet(sk);else openClientSheet(tva);
       if(currentScreen==='tours')renderTours();
+      try{if(typeof window.v2NotifyDataChanged==='function')window.v2NotifyDataChanged({source:'workflow',kinds:['crm'],sk:sk||'',tva:tva||'',refreshSheet:false,buildIndex:false});}catch(eN){}
     }}
   ]);
 }
@@ -4878,6 +4880,7 @@ function wfProjetDetecte(tva,nom,sk){
       }
       if(currentScreen==='projets')renderProjets();
       if(currentScreen==='tours')renderTours();
+      try{if(typeof window.v2NotifyDataChanged==='function')window.v2NotifyDataChanged({source:'workflow',kinds:['project'],sk:sk||'',tva:tva||'',refreshSheet:false,buildIndex:false});}catch(eN){}
     };
   };
 
@@ -5619,7 +5622,11 @@ function openSiteSheet(sk){
   bindCompanyVerificationSheet(sk,c);
   safeOn('tog-exclu-client','change',function(){setClientExcludedState(c,this.checked,sk);toast(this.checked?'Client exclu':'Client réintégré');});
   safeOn('tog-urgent-client','change',function(){saveExclusionRec(c,{urgent:this.checked,manualUrgent:true});buildIndex();if(currentScreen==='tours')renderTours();toast(this.checked?'Client urgent':'Urgence retirée');});
-  safeOn('site-etat-prosp','change',function(){setSiteEtatProspection(sk,this.value);toast('État prospection enregistré');});
+  safeOn('site-etat-prosp','change',function(){
+    window._v2NotifySource='sheet';
+    try{setSiteEtatProspection(sk,this.value);}finally{window._v2NotifySource='';}
+    toast('État prospection enregistré');
+  });
   let parcVisible=false;
   safeOn('btn-toggle-parc','click',function(){parcVisible=!parcVisible;var pl=$('parc-list');if(pl)pl.style.display=parcVisible?'block':'none';this.textContent=parcVisible?'Réduire ▲':'Développer ▼';bindSheetEvents();});
   safeOn('btn-add-contact','click',function(){addContactToSite(sk);});
@@ -6606,7 +6613,111 @@ const ETAT_PROSPECTION_OPTIONS=['À prospecter','Prospecté','Ne pas prospecter'
 function normalizeEtatProspection(v){v=String(v||'').trim(); if(!v)return ''; var n=norm(v); if(/NE\s*PAS\s*VISIT|NE\s*PAS\s*PROSPECT|NON\s*PROSPECT|STOP|BLACKLIST|A\s*NE\s*PAS/.test(n))return 'Ne pas prospecter'; if(n==='A VISITER'||n==='A PROSPECTER'||/PROSPECTER/.test(n))return 'À prospecter'; if(/PROSPECTE|DEJA\s*PROSPECT|VISITE|TERMINE|TRAITE|FAIT|QUALIFIE/.test(n))return 'Prospecté'; if(/NOUVEAU|A\s*RELANCER|RELANCE|RELANCER|EN\s*COURS|TRAVAIL/.test(n))return 'À prospecter'; return v;}
 function renderEtatProspectionSelect(id,value){value=normalizeEtatProspection(value); var html='<select class="form-input" id="'+id+'" style="font-size:11px;padding:5px 7px;"><option value="">État prospection</option>'; ETAT_PROSPECTION_OPTIONS.forEach(function(o){html+='<option value="'+escH(o)+'"'+(value===o?' selected':'')+'>'+escH(o)+'</option>';}); if(value&&ETAT_PROSPECTION_OPTIONS.indexOf(value)<0)html+='<option value="'+escH(value)+'" selected>'+escH(value)+' (importé)</option>'; return html+'</select>'; }
 function getSiteEtatProspection(sk,c){var st=getAppSettings();return normalizeEtatProspection((st.siteEtatProspection&&st.siteEtatProspection[sk]) || (c&&c.etatProspection) || '');}
-function setSiteEtatProspection(sk,val){var st=getAppSettings();if(!st.siteEtatProspection)st.siteEtatProspection={};st.siteEtatProspection[sk]=normalizeEtatProspection(val);saveAppSettings(st);}
+function setSiteEtatProspection(sk,val){
+  var st=getAppSettings();
+  if(!st.siteEtatProspection)st.siteEtatProspection={};
+  st.siteEtatProspection[sk]=normalizeEtatProspection(val);
+  saveAppSettings(st);
+  try{
+    if(typeof window.v2NotifyDataChanged==='function'){
+      window.v2NotifyDataChanged({
+        source: window._v2NotifySource || 'prospection',
+        kinds: ['visit'],
+        sk: sk
+      });
+    }
+  }catch(e){}
+}
+
+/** Invalide le cache géocode d’un site (adresse principale et/ou complémentaires). */
+window.v2InvalidateGeoForSite=function(sk, opts){
+  opts=opts||{};
+  if(!sk)return false;
+  var st=getAppSettings();
+  var changed=false;
+  if(!st.geoCache||typeof st.geoCache!=='object')st.geoCache={};
+  Object.keys(st.geoCache).forEach(function(k){
+    var hit=false;
+    if(!opts.extrasOnly && k==='site:'+sk)hit=true;
+    if(String(k).indexOf('extra:'+sk+':')===0)hit=true;
+    if(hit){delete st.geoCache[k];changed=true;}
+  });
+  if(!opts.extrasOnly){
+    try{
+      var clients=DB.getClients()||[];
+      var ci=false;
+      for(var i=0;i<clients.length;i++){
+        var csk=clients[i]._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(clients[i]):'');
+        if(csk===sk && (clients[i].geoLat!=null || clients[i].geoAddrKey)){
+          delete clients[i].geoLat; delete clients[i].geoLng; delete clients[i].geoAt;
+          delete clients[i].geoScore; delete clients[i].geoQuality; delete clients[i].geoAddrKey;
+          ci=true;
+        }
+      }
+      if(ci){DB.saveClients(clients);changed=true;}
+    }catch(e){}
+  }
+  if(changed){
+    DB.saveSettings(st);
+    if(!opts.skipAutoSave){
+      try{if(localStorage.getItem('daf_v2_cloud_apply')!=='1' && typeof autoSave==='function')autoSave();}catch(e2){}
+    }
+  }
+  return changed;
+};
+
+/**
+ * Bus de synchronisation inter-pages (MAP ↔ fiche ↔ Tournée ↔ Plan…).
+ * detail: { source, kinds[], sk, tva, regeocode, refreshSheet, buildIndex }
+ */
+window.v2NotifyDataChanged=function(detail){
+  detail=detail||{};
+  if(window._v2NotifyBusy)return;
+  window._v2NotifyBusy=true;
+  try{
+    var kinds=detail.kinds||[];
+    var sk=detail.sk||'';
+    var source=detail.source||'';
+    var needIndex=detail.buildIndex===true || kinds.some(function(k){
+      return ['client','project','crm','vehicle','group','cloud','delete'].indexOf(k)>=0;
+    });
+    if(needIndex){
+      try{if(typeof invalidateCache==='function')invalidateCache();}catch(e){}
+      if(detail.buildIndex!==false){
+        try{if(typeof buildIndex==='function')buildIndex();}catch(e2){}
+      }
+    }
+    if(sk && (kinds.indexOf('address')>=0 || kinds.indexOf('delete')>=0)){
+      try{window.v2InvalidateGeoForSite(sk,{skipAutoSave:true});}catch(e3){}
+    }else if(sk && kinds.indexOf('extra')>=0){
+      try{window.v2InvalidateGeoForSite(sk,{extrasOnly:true,skipAutoSave:true});}catch(e4){}
+    }
+    var sheet=$('sheet');
+    if(detail.refreshSheet!==false && sk && sheet && sheet.classList.contains('open') && source!=='sheet'){
+      try{if(typeof openSiteSheet==='function')openSiteSheet(sk);}catch(e5){}
+    }
+    var scr=(typeof currentScreen!=='undefined')?currentScreen:'';
+    if(scr==='map' && source!=='map'){
+      try{
+        if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh(detail);
+        else if(typeof window.v2RenderMap==='function')window.v2RenderMap();
+      }catch(e6){}
+    }else if(source==='map' || source==='workflow' || source==='cloud'){
+      // MAP (ou workflow) a écrit → rafraîchir les écrans métier visibles
+      try{
+        if(scr==='tours' && typeof renderTours==='function')renderTours();
+        else if(scr==='immat' && typeof renderImmat==='function')renderImmat({keepScroll:true});
+        else if(scr==='plan' && typeof window.renderPlanVentes==='function')window.renderPlanVentes();
+        else if(scr==='projets' && typeof renderProjets==='function')renderProjets();
+        else if(scr==='affaires' && typeof renderAffaires==='function')renderAffaires();
+        else if(scr==='marche' && typeof renderMarche==='function'){invalidateCache();renderMarche();}
+        else if(scr==='commissions' && typeof renderCommissions==='function')renderCommissions();
+      }catch(e7){}
+    }
+  }finally{
+    window._v2NotifyBusy=false;
+  }
+};
 
 // ===== VÉRIFICATION REGISTRE OFFICIEL (résistant aux imports — stocké dans settings) =====
 function companyVerificationKey(c){
@@ -7314,6 +7425,19 @@ function _persistClientFiche(c, matchKey){
     var keys=[sk, matchKey, old.manualKey, old.ficheMatchKey, old._siteKey, makeSiteKey(old)];
     renamed=_renameLinkedClientRecords(old.nom, c.nom, keys, c.tva||old.tva||'');
   }
+  var addrChanged=!old || String(old.adresse||'')!==String(c.adresse||'') || String(old.cp||'')!==String(c.cp||'') || String(old.ville||'')!==String(c.ville||'');
+  try{
+    if(typeof window.v2NotifyDataChanged==='function'){
+      window.v2NotifyDataChanged({
+        source: window._v2NotifySource || 'fiche',
+        kinds: addrChanged ? ['client','address'] : ['client'],
+        sk: sk,
+        tva: c.tva || (old && old.tva) || '',
+        regeocode: !!addrChanged,
+        buildIndex: false
+      });
+    }
+  }catch(e){}
   return renamed;
 }
 function _ficheFormHtml(c, creating){
@@ -11762,7 +11886,17 @@ document.addEventListener('DOMContentLoaded',function(){
   var _origOpenSiteSheet=window.openSiteSheet;
   window.openSiteSheet=function(sk){var r=_origOpenSiteSheet?_origOpenSiteSheet(sk):undefined;setTimeout(function(){patchSiteSheet(sk);bindExtraAddressEditButtons(sk);},60);return r;};
   window.getExtraAddresses=function(sk){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};return st.extraAddresses[sk]||[];};
-  function saveExtraAddresses(sk,arr){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};st.extraAddresses[sk]=arr;saveSettingsSafe(st);}
+  function saveExtraAddresses(sk,arr){
+    var st=getSettingsSafe();
+    st.extraAddresses=st.extraAddresses||{};
+    st.extraAddresses[sk]=arr;
+    saveSettingsSafe(st);
+    try{
+      if(typeof window.v2NotifyDataChanged==='function'){
+        window.v2NotifyDataChanged({source:'sheet',kinds:['extra'],sk:sk,regeocode:true,refreshSheet:false});
+      }
+    }catch(e){}
+  }
   window.renderExtraAddressesBlock=function(sk){var arr=getExtraAddresses(sk);var rows=arr.map(function(a,i){var waze='https://waze.com/ul?q='+encodeURIComponent(a.address||'')+'&navigate=yes';return '<div class="base-item" style="align-items:flex-start;"><div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:800;color:var(--daf);">'+safeTxt(a.label||'Adresse')+'</div><div style="font-size:11px;color:var(--text2);">'+safeTxt(a.address||'')+'</div></div><button class="btn btn-ghost btn-sm extra-address-copy" data-i="'+i+'">Copier</button><a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" href="'+waze+'">Waze</a><button class="btn btn-secondary btn-sm extra-address-edit" data-i="'+i+'">Modifier</button><button class="btn btn-red btn-sm extra-address-del" data-i="'+i+'">Suppr.</button></div>';}).join('')||'<div style="font-size:11px;color:var(--text3);padding:8px 0;">Aucune adresse supplémentaire.</div>';return '<div class="card" style="margin:0 0 9px;padding:10px 12px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="card-title" style="margin:0;">📍 Adresses supplémentaires</div><button class="btn btn-secondary btn-sm" id="btn-add-site-address">+ Adresse</button></div>'+rows+'</div>';};
   window.openExtraAddressModal=function(sk,idx){var arr=getExtraAddresses(sk);var a=(idx!==undefined&&idx!==null)?(arr[idx]||{}):{};var labels=['Bureau','Dépôt','Siège','Atelier','Parking','Entrée PL','Autre'];var opts=labels.map(function(l){return '<option '+((a.label||'')===l?'selected':'')+'>'+l+'</option>';}).join('');openModal((idx!==undefined?'Modifier':'Ajouter')+' une adresse','<div class="form-group"><label class="form-label">Légende</label><select class="form-input" id="cb-addr-label">'+opts+'</select></div><div class="form-group"><label class="form-label">Adresse</label><textarea class="form-input form-textarea" id="cb-addr-value" placeholder="Adresse complète">'+safeTxt(a.address||'')+'</textarea></div><button class="btn btn-secondary" id="cb-geo-btn" style="width:100%;margin-bottom:8px;">📍 Utiliser ma position iPhone</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">La géolocalisation crée une adresse GPS latitude/longitude utilisable avec Waze.</div>',[{label:'Enregistrer',cls:'btn-primary',close:false,action:function(){var lab=byId('cb-addr-label').value;var val=byId('cb-addr-value').value.trim();if(!val){toast('Adresse obligatoire');return;}if(idx!==undefined&&idx!==null)arr[idx]={label:lab,address:val};else arr.push({label:lab,address:val});saveExtraAddresses(sk,arr);closeModal();try{openSiteSheet(sk);}catch(e){}}},{label:'Annuler',cls:'btn-ghost'}]);var gb=byId('cb-geo-btn');if(gb)gb.onclick=function(){if(!navigator.geolocation){toast('Géolocalisation non disponible');return;}navigator.geolocation.getCurrentPosition(function(pos){byId('cb-addr-value').value=pos.coords.latitude.toFixed(6)+', '+pos.coords.longitude.toFixed(6);toast('Position ajoutée');},function(){toast('Géolocalisation refusée');});};};
   window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splice(i,1);saveExtraAddresses(sk,arr);try{openSiteSheet(sk);}catch(e){}};
@@ -11786,7 +11920,17 @@ document.addEventListener('DOMContentLoaded',function(){
   function siteKeyOf(c){try{return makeSiteKey(c);}catch(e){return ((c&&c.tva)||'');}}
   function clientAccessible2(c){try{return !!isClientAccessible(c);}catch(e){return norm((c&&c.accessible)||'')==='OUI';}}
   function getExtraAddresses2(sk){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};return st.extraAddresses[sk]||[];}
-  function saveExtraAddresses2(sk,arr){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};st.extraAddresses[sk]=arr;saveSettingsSafe(st);}
+  function saveExtraAddresses2(sk,arr){
+    var st=getSettingsSafe();
+    st.extraAddresses=st.extraAddresses||{};
+    st.extraAddresses[sk]=arr;
+    saveSettingsSafe(st);
+    try{
+      if(typeof window.v2NotifyDataChanged==='function'){
+        window.v2NotifyDataChanged({source:'sheet',kinds:['extra'],sk:sk,regeocode:true,refreshSheet:false});
+      }
+    }catch(e){}
+  }
   function wazeUrl(addr){return 'https://waze.com/ul?q='+encodeURIComponent(addr||'')+'&navigate=yes';}
 
   function addToursSearchClear(){
@@ -16450,7 +16594,8 @@ document.addEventListener('DOMContentLoaded',function(){
       var b=e.target.closest&&e.target.closest('.immat-vopt'); if(!b)return;
       var sk=vmenu._sk, val=b.getAttribute('data-val')||'';
       window._immatLight=true;
-      try{setSiteEtatProspection(sk, val);}finally{window._immatLight=false;}
+      window._v2NotifySource='immat';
+      try{setSiteEtatProspection(sk, val);}finally{window._immatLight=false;window._v2NotifySource='';}
       var row=modelBySk(sk); if(row)row.visit=normalizeEtatProspection(val);
       vmenu.style.display='none';
       renderImmat({tableOnly:true, keepScroll:true});
@@ -19123,7 +19268,8 @@ document.addEventListener('DOMContentLoaded',function(){
         var b=e.target.closest&&e.target.closest('.plan-vopt'); if(!b)return;
         var sk=vmenu._sk, key=vmenu._key, val=b.getAttribute('data-val')||'';
         window._planLight=true;
-        try{if(typeof setSiteEtatProspection==='function')setSiteEtatProspection(sk, val);}finally{window._planLight=false;}
+        window._v2NotifySource='plan';
+        try{if(typeof setSiteEtatProspection==='function')setSiteEtatProspection(sk, val);}finally{window._planLight=false;window._v2NotifySource='';}
         var normalized=typeof normalizeEtatProspection==='function'?normalizeEtatProspection(val):val;
         (VIEW.rows||[]).forEach(function(r){if(r.key===key)r.visit=normalized;});
         try{
@@ -19487,7 +19633,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-map-004"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-map-005"></script>
 
 </body>
 </html>
