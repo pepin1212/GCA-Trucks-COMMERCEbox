@@ -2252,6 +2252,8 @@
         maxClusterRadius: 48,
         spiderfyOnMaxZoom: true,
         zoomToBoundsOnClick: true,
+        // Rue / sélection : épingles individuelles (pas de pastilles cluster)
+        disableClusteringAtZoom: 15,
         // Gros parcs : découpe l’ajout des marqueurs pour ne pas bloquer le thread
         chunkedLoading: true,
         chunkInterval: 200,
@@ -2277,28 +2279,82 @@
       clearClientMapSelection();
       _contourIntent = null;
     });
+    // Basculer pin ↔ point au croisement de zoom (vue Tout uniquement)
+    MAP_STATE.map.on('zoomend', function () {
+      var mode = currentIconMode();
+      if (mode === MAP_STATE._iconMode) return;
+      MAP_STATE._iconMode = mode;
+      MAP_STATE.markerSigByKey = {}; // force refresh icônes sans tout jeter du cluster
+      try { refreshMapMarkers(); } catch (eZ) {}
+    });
+    MAP_STATE._iconMode = currentIconMode();
     bindMapUserMoveGuards();
     setTimeout(function () { try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize(); } catch (e) {} }, 120);
+  }
+  /** Cache d’icônes (une entrée par combinaison couleur/état) — pas de recréation DOM. */
+  var _clientIconCache = {};
+  var PIN_W = 26, PIN_H = 38;
+  var PIN_W_SEL = 30, PIN_H_SEL = 44;
+  function currentIconMode() {
+    // Vue « Tout » très dézoomée : points légers ; sinon épingles (canton/rayon/zoom OK)
+    try {
+      if ((MAP_STATE.mapExtent || 'canton') === 'all' && MAP_STATE.map && MAP_STATE.map.getZoom() < 9) {
+        return 'dot';
+      }
+    } catch (e) {}
+    return 'pin';
+  }
+  function pinColorForPoint(p) {
+    var visit = (p && p.visit) || {};
+    if (p && p.kind === 'extra') return '#e8a020';
+    if (visit.marker) return visit.marker;
+    if (p && p.status && p.status.key === 'inactif') return '#606880';
+    return '#3ab87a';
+  }
+  function pinSvgHtml(color) {
+    // Goutte + pastille blanche (pointe = ancrage adresse). Halo orange = paintSelHalo.
+    return '<div class="map-pin-wrap">'
+      + '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 26 38" aria-hidden="true">'
+      + '<path d="M13 0C5.8 0 0 5.8 0 13c0 9.8 13 25 13 25S26 22.8 26 13C26 5.8 20.2 0 13 0z" fill="' + color + '"/>'
+      + '<circle cx="13" cy="13" r="5.2" fill="#fff"/>'
+      + '</svg></div>';
   }
   function clientIcon(p) {
     var visit = p.visit || {};
     var selected = !!(p && p.key && MAP_STATE.selectedKey === p.key);
-    // Couleur : visite > statut actif (pas de teinte projet — le bouton P suffit)
-    var color = p.kind === 'extra'
-      ? '#e8a020'
-      : (visit.marker || (p.status && p.status.key === 'inactif' ? '#606880' : '#3ab87a'));
-    var ring = (p.kind === 'site' && p.hasExtra) ? 'outline:2px solid #e8a020;outline-offset:1px;' : '';
-    var barredCls = visit.barred ? ' map-pin-barred' : '';
-    var size = selected ? 22 : 14;
-    var html = '<div class="' + barredCls.trim() + '" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;background:' + color
-      + ';border:' + (selected ? '3px' : '2px') + ' solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);'
-      + (selected ? 'outline:3px solid #e8a020;outline-offset:2px;' : ring) + '"></div>';
-    return L.divIcon({
-      className: 'map-pin' + (selected ? ' map-pin-selected' : ''),
-      html: html,
-      iconSize: [size, size],
-      iconAnchor: [size / 2, size / 2]
-    });
+    var color = pinColorForPoint(p);
+    var extra = !!(p && p.kind === 'site' && p.hasExtra);
+    var barred = !!visit.barred;
+    var mode = currentIconMode();
+    var cacheKey = [mode, color, selected ? 1 : 0, extra ? 1 : 0, barred ? 1 : 0, p && p.kind === 'extra' ? 'x' : 's'].join('|');
+    if (_clientIconCache[cacheKey]) return _clientIconCache[cacheKey];
+
+    var cls = 'map-pin'
+      + (selected ? ' map-pin-selected' : '')
+      + (extra ? ' map-pin-extra' : '')
+      + (barred ? ' map-pin-barred' : '');
+
+    var icon;
+    if (mode === 'dot') {
+      var d = selected ? 16 : 12;
+      icon = L.divIcon({
+        className: cls,
+        html: '<div class="map-pin-dot' + (selected ? ' sel' : '') + '" style="background:' + color + ';"></div>',
+        iconSize: [d, d],
+        iconAnchor: [d / 2, d / 2]
+      });
+    } else {
+      var w = selected ? PIN_W_SEL : PIN_W;
+      var h = selected ? PIN_H_SEL : PIN_H;
+      icon = L.divIcon({
+        className: cls,
+        html: pinSvgHtml(color),
+        iconSize: [w, h],
+        iconAnchor: [Math.round(w / 2), h] // pointe sur l’adresse
+      });
+    }
+    _clientIconCache[cacheKey] = icon;
+    return icon;
   }
   function markerSig(p) {
     var v = p.visit || {};
@@ -2306,7 +2362,8 @@
       p.geo && p.geo.lat, p.geo && p.geo.lng,
       v.key || '', v.barred ? 1 : 0, v.marker || '',
       p.hasExtra ? 1 : 0, p.kind || '', p.status && p.status.key,
-      (MAP_STATE.selectedKey === p.key) ? '1' : '0'
+      (MAP_STATE.selectedKey === p.key) ? '1' : '0',
+      currentIconMode()
     ].join('|');
   }
   /** Diff incrémental : ajoute / retire / met à jour sans clearLayers total. */
@@ -2338,10 +2395,12 @@
         delete byKey[p.key];
       }
       var title = p.label + (p.visit && p.visit.label && p.visit.label !== '—' ? ' · ' + p.visit.label : '') + (p.hasExtra && p.kind === 'site' ? ' (+adresses)' : '');
+      var selected = !!(MAP_STATE.selectedKey === p.key);
       var m = L.marker([+p.geo.lat, +p.geo.lng], {
         icon: clientIcon(p),
         title: title,
-        opacity: (p.visit && p.visit.barred) ? 0.55 : 1
+        opacity: (p.visit && p.visit.barred) ? 0.55 : 1,
+        zIndexOffset: selected ? 1200 : (p.kind === 'extra' ? 200 : 0)
       });
       m.on('click', (function (pt) {
         return function (ev) {
@@ -2929,6 +2988,13 @@
         if (z < 14) focusMapPoint([lat, lng], 15, { animate: true });
         else focusMapPoint([lat, lng], Math.max(z, 14), { animate: true });
       }
+      // Sortir l’épingle sélectionnée du cluster (z-order au-dessus)
+      try {
+        var selM = MAP_STATE.markersByKey && MAP_STATE.markersByKey[p.key];
+        if (selM && MAP_STATE.cluster && typeof MAP_STATE.cluster.zoomToShowLayer === 'function') {
+          MAP_STATE.cluster.zoomToShowLayer(selM);
+        }
+      } catch (eShow) {}
     }
 
     // Toujours révéler dans le volet (contour orange)
@@ -3601,8 +3667,15 @@
     var prevSettings = typeof getAppSettings === 'function' ? null : null;
     var prevGetSettings = DB.getSettings;
     var prevExtent = MAP_STATE.mapExtent;
+    var prevBusy = MAP_STATE.geocodeBusy;
+    var prevGeoClients = GEO_WRITE.clients;
+    var prevGeoSettings = GEO_WRITE.settings;
     var results = {};
     try {
+      // Évite de relire le snapshot géocode (souvent le petit jeu démo)
+      MAP_STATE.geocodeBusy = false;
+      GEO_WRITE.clients = null;
+      GEO_WRITE.settings = null;
       DB.getClients = function () { return fake; };
       DB.getSettings = function () {
         return { geoCache: geoCache, siteEtatProspection: {}, extraAddresses: {}, workViews: {} };
@@ -3631,10 +3704,29 @@
       results.cantonIncrementalMs = Math.round(performance.now() - tInc1);
       results.n = n;
       results.cpuThrottle = opts.cpuThrottle || null;
+      results.iconModeAll = (function () {
+        try {
+          MAP_STATE.mapExtent = 'all';
+          if (MAP_STATE.map) MAP_STATE.map.setZoom(8, { animate: false });
+          return currentIconMode();
+        } catch (eM) { return currentIconMode(); }
+      })();
+      results.iconModeCanton = (function () {
+        try {
+          MAP_STATE.mapExtent = 'canton';
+          if (MAP_STATE.map) MAP_STATE.map.setZoom(13, { animate: false });
+          return currentIconMode();
+        } catch (eM2) { return 'pin'; }
+      })();
+      results.iconCacheSize = Object.keys(_clientIconCache).length;
+      results.note = 'Pins SVG cachés ; points simples seulement en vue Tout zoom<9';
     } finally {
       DB.getClients = prevGet;
       if (prevGetSettings) DB.getSettings = prevGetSettings;
       MAP_STATE.mapExtent = prevExtent;
+      MAP_STATE.geocodeBusy = prevBusy;
+      GEO_WRITE.clients = prevGeoClients;
+      GEO_WRITE.settings = prevGeoSettings;
       MAP_STATE.markersByKey = {}; MAP_STATE.markerSigByKey = {};
       if (MAP_STATE.cluster) try { MAP_STATE.cluster.clearLayers(); } catch (eC3) {}
       try { refreshMapMarkers(); } catch (eR) {}
