@@ -14,7 +14,8 @@
     actifs: 'all',
     // Tri-états comme Tournées: neutral → exclude → only → neutral
     planMask: 'neutral',
-    projetMask: 'neutral',
+    // Filtre projet cumulable: [] = tous ; sinon en_cours|futur|sans
+    projetFilter: [],
     // Filtre visite cumulable: [] = tous ; sinon clés visite|a_visiter|ne_pas
     visitFilter: [],
     follow: false,
@@ -218,6 +219,67 @@
     return false;
   }
 
+  /**
+   * Hypothèse Projet MAP : même stockage que fiche / Tournées / Affaires.
+   * - En cours / Futur = projets DB (status EN_COURS|PROJET / FUTUR|REPORTÉ) via wfProjetDetecte
+   * - Sans projet = CRM pas_projet_year (wfPasProjet)
+   * Écriture = workflows existants (pas de doublon).
+   */
+  function projetStatusOf(c, sk) {
+    sk = sk || siteKeyOf(c);
+    var list = [];
+    try {
+      if (typeof getProjectsForSite === 'function') list = getProjectsForSite(c, sk) || [];
+    } catch (e) { list = []; }
+    var hasEc = false, hasFu = false;
+    for (var i = 0; i < list.length; i++) {
+      var st = String((list[i] && list[i].status) || '');
+      if (st === 'EN_COURS' || st === 'PROJET') hasEc = true;
+      if (st === 'FUTUR' || st === 'REPORTÉ' || st === 'REPORTE') hasFu = true;
+    }
+    if (!hasEc && !hasFu) {
+      try {
+        if (typeof hasOpenProject === 'function' && hasOpenProject(c.tva, sk)) {
+          // open sans distinction fine → traiter comme en cours si pas futur filter year
+          hasEc = true;
+        }
+      } catch (e2) {}
+    }
+    if (hasEc) return { key: 'en_cours', label: 'Projet en cours', color: 'var(--green)', badge: 'PRJ', marker: '#3ab87a' };
+    if (hasFu) return { key: 'futur', label: 'Projet futur', color: 'var(--orange)', badge: 'FUT', marker: '#e07830' };
+    var pas = false;
+    try { pas = typeof hasPasProjet === 'function' && !!hasPasProjet(c, sk); } catch (e3) {}
+    if (pas) return { key: 'sans', label: 'Sans projet', color: 'var(--text3)', badge: 'NON', marker: '#606880' };
+    return { key: '', label: '—', color: 'var(--text3)', badge: '', marker: null };
+  }
+
+  function projetBadgeHtml(ps) {
+    if (!ps || !ps.badge) return '';
+    return '<span class="map-prj-dot ' + esc(ps.key) + '" title="' + esc(ps.label) + '">' + esc(ps.badge) + '</span>';
+  }
+
+  function openMapProjetShortcut(kind, tva, nom, sk) {
+    if (isReadOnly()) {
+      toastSafe('Hors ligne — lecture seule');
+      return;
+    }
+    if (!tva && !sk) return;
+    window._toursProjectShortcut = true;
+    if (kind === 'sans') {
+      setTimeout(function () {
+        if (typeof wfPasProjet === 'function') wfPasProjet(tva, nom, sk);
+      }, 40);
+      return;
+    }
+    setTimeout(function () {
+      if (typeof wfProjetDetecte === 'function') wfProjetDetecte(tva, nom, sk);
+      setTimeout(function () {
+        var btn = $(kind === 'futur' ? 'wf-fut' : 'wf-ec');
+        if (btn) btn.click();
+      }, 80);
+    }, 40);
+  }
+
   function cycleTriMask(s) {
     if (typeof cycleToursMaskState === 'function') return cycleToursMaskState(s || 'neutral');
     if (s === 'neutral') return 'exclude';
@@ -276,7 +338,11 @@
     if (MAP_STATE.actifs === 'inactifs' && st.key !== 'inactif') return false;
     var sk = siteKeyOf(c);
     if (!passesTriMask(MAP_STATE.planMask, clientInPlan(sk))) return false;
-    if (!passesTriMask(MAP_STATE.projetMask, clientHasProjet(c, sk))) return false;
+    var pf = MAP_STATE.projetFilter || [];
+    if (pf.length) {
+      var ps = projetStatusOf(c, sk);
+      if (pf.indexOf(ps.key) < 0) return false;
+    }
     var vf = MAP_STATE.visitFilter || [];
     if (vf.length) {
       var v = visitOfClient(c, sk);
@@ -304,6 +370,7 @@
       }
       var hasExtra = hasExtraAddresses(sk);
       var visit = visitOfClient(c, sk);
+      var projet = projetStatusOf(c, sk);
       points.push({
         key: ck, kind: 'site', sk: sk, client: c,
         label: c.nom || 'Client',
@@ -313,7 +380,7 @@
         adresse: main.adresse, cp: main.cp, ville: main.ville,
         addrKey: addrKeyFromParts(main.adresse, main.cp, main.ville),
         siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
-        status: statusOfClient(c), visit: visit, geo: geo, extraIdx: null, hasExtra: hasExtra
+        status: statusOfClient(c), visit: visit, projet: projet, geo: geo, extraIdx: null, hasExtra: hasExtra
       });
 
       var extras = extrasFor(sk);
@@ -335,7 +402,7 @@
           adresse: a.address || '', cp: '', ville: '',
           addrKey: String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim(),
           siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
-          status: statusOfClient(c), visit: visit, geo: eg, extraIdx: j, hasExtra: true
+          status: statusOfClient(c), visit: visit, projet: projet, geo: eg, extraIdx: j, hasExtra: true
         });
       }
     }
@@ -635,10 +702,13 @@
   }
   function clientIcon(p) {
     var visit = p.visit || {};
+    var projet = p.projet || {};
+    // Priorité couleur : visite > projet > statut actif
     var color = p.kind === 'extra'
       ? '#e8a020'
-      : (visit.marker || (p.status && p.status.key === 'inactif' ? '#606880' : '#3ab87a'));
+      : (visit.marker || projet.marker || (p.status && p.status.key === 'inactif' ? '#606880' : '#3ab87a'));
     var ring = (p.kind === 'site' && p.hasExtra) ? 'outline:2px solid #e8a020;outline-offset:1px;' : '';
+    if (p.kind === 'site' && projet.key === 'futur' && !visit.marker) ring = 'outline:2px solid #e07830;outline-offset:1px;';
     var barredCls = visit.barred ? ' map-pin-barred' : '';
     var html = '<div class="' + barredCls.trim() + '" style="width:14px;height:14px;border-radius:50%;background:' + color + ';border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);' + ring + '"></div>';
     return L.divIcon({ className: 'map-pin', html: html, iconSize: [14, 14], iconAnchor: [7, 7] });
@@ -807,7 +877,9 @@
           + '<div class="map-near-main">'
           + '<button type="button" class="map-client-name" data-open-sk="' + esc(h.sk) + '">' + esc(h.label) + '</button>'
           + extraBadgeHtml(h.sk)
+          + projetBadgeHtml(projetStatusOf(h.client, h.sk))
           + '<div style="font-size:10px;color:var(--text3);margin-top:2px;">' + esc(h.detail) + '</div>'
+          + '<div style="margin-top:4px;" data-stop="1">' + projetSelectHtml({ sk: h.sk, tva: h.client && h.client.tva, label: h.label, client: h.client, projet: projetStatusOf(h.client, h.sk) }) + '</div>'
           + '</div>'
           + '<button type="button" class="btn btn-ghost btn-sm" data-focus-hit="' + i + '" style="flex-shrink:0;font-size:10px;">Carte</button>'
           + '</div>';
@@ -819,13 +891,7 @@
     dd.innerHTML = html;
     dd.style.display = 'block';
     var hitList = hits;
-    Array.prototype.forEach.call(dd.querySelectorAll('[data-open-sk]'), function (btn) {
-      btn.onclick = function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        openClientFiche(btn.getAttribute('data-open-sk'));
-      };
-    });
+    bindVisitSelects(dd);
     Array.prototype.forEach.call(dd.querySelectorAll('[data-focus-hit]'), function (btn) {
       btn.onclick = function (e) {
         e.preventDefault();
@@ -836,7 +902,7 @@
     });
     Array.prototype.forEach.call(dd.querySelectorAll('[data-search-hit]'), function (row) {
       row.onclick = function (e) {
-        if (e.target && (e.target.closest('[data-open-sk]') || e.target.closest('[data-focus-hit]'))) return;
+        if (e.target && (e.target.closest('[data-open-sk]') || e.target.closest('[data-focus-hit]') || e.target.closest('select') || e.target.closest('[data-stop]'))) return;
         var idx = parseInt(row.getAttribute('data-search-hit'), 10);
         activateClientSearch(hitList[idx]);
       };
@@ -950,18 +1016,33 @@
       + '<option value="Ne pas prospecter"' + (v.value === 'Ne pas prospecter' ? ' selected' : '') + '>Ne pas visiter</option>'
       + '</select>';
   }
+  function projetSelectHtml(p) {
+    var ps = p.projet || projetStatusOf(p.client, p.sk);
+    var ro = isReadOnly();
+    var curLabel = ps.label && ps.label !== '—' ? ps.label : 'Projet…';
+    return '<select class="form-input map-projet-select" data-projet-sk="' + esc(p.sk) + '" data-projet-tva="' + esc(p.tva || (p.client && p.client.tva) || '') + '" data-projet-nom="' + esc(p.label || '') + '"' + (ro ? ' disabled' : '') + ' title="Renseigner projet (même écriture que la fiche)">'
+      + '<option value="">' + esc(curLabel) + '</option>'
+      + '<option value="en_cours">Avec projet en cours</option>'
+      + '<option value="futur">Avec projet futur</option>'
+      + '<option value="sans">Sans projet</option>'
+      + '</select>';
+  }
   function renderNearItem(p) {
     var waze = wazeUrlForPoint(p);
     var v = p.visit || {};
+    var ps = p.projet || {};
     return '<div class="map-near-item' + (MAP_STATE.selectedKey === p.key ? ' on' : '') + '" data-key="' + esc(p.key) + '">'
       + '<div class="map-near-main">'
       + '<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
       + '<button type="button" class="map-client-name" data-open-sk="' + esc(p.sk) + '">' + esc(p.label) + '</button>'
       + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
+      + projetBadgeHtml(ps)
       + '</div>'
       + '<div style="font-size:10px;color:var(--text3);margin-top:2px;">' + esc(p.subLabel) + (p.address ? ' · ' + esc(p.address) : '') + '</div>'
-      + '<div style="font-size:9px;margin-top:2px;"><span style="color:' + (v.color || p.status.color) + ';">' + esc(v.label && v.label !== '—' ? v.label : p.status.label) + '</span></div>'
-      + '<div style="margin-top:4px;" data-stop="1">' + visitSelectHtml(p) + '</div>'
+      + '<div style="font-size:9px;margin-top:2px;"><span style="color:' + (v.color || p.status.color) + ';">' + esc(v.label && v.label !== '—' ? v.label : p.status.label) + '</span>'
+      + (ps.label && ps.label !== '—' ? ' · <span style="color:' + ps.color + ';">' + esc(ps.label) + '</span>' : '')
+      + '</div>'
+      + '<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;" data-stop="1">' + visitSelectHtml(p) + projetSelectHtml(p) + '</div>'
       + '</div>'
       + '<div style="flex-shrink:0;text-align:right;">'
       + '<div style="font-size:12px;font-weight:800;color:var(--daf);margin-bottom:4px;">' + formatDist(p.distanceKm) + '</div>'
@@ -975,12 +1056,22 @@
       sel.onchange = function () {
         var sk = sel.getAttribute('data-visit-sk');
         if (!setVisitOfClient(sk, sel.value)) {
-          // restore UI if rejected
           refreshAll();
           return;
         }
         toastSafe('Statut visite enregistré');
         refreshAll();
+      };
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('select.map-projet-select'), function (sel) {
+      sel.onchange = function () {
+        var kind = sel.value;
+        var sk = sel.getAttribute('data-projet-sk');
+        var tva = sel.getAttribute('data-projet-tva');
+        var nom = sel.getAttribute('data-projet-nom');
+        sel.value = '';
+        if (!kind) return;
+        openMapProjetShortcut(kind, tva, nom, sk);
       };
     });
     Array.prototype.forEach.call(root.querySelectorAll('[data-open-sk]'), function (btn) {
@@ -1089,12 +1180,15 @@
     var hint = lastContactHint(p.client);
     var waze = wazeUrlForPoint(p);
     var v = p.visit || visitOfClient(p.client, p.sk);
+    var ps = p.projet || projetStatusOf(p.client, p.sk);
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
       + '<div style="min-width:0;flex:1;">'
       + '<button type="button" class="map-client-name" data-open-sk="' + esc(p.sk) + '" style="font-size:14px;">' + esc(p.label) + '</button>'
       + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
+      + projetBadgeHtml(ps)
       + '<div style="font-size:10px;font-weight:700;margin-top:2px;"><span style="color:' + (v.color || p.status.color) + ';">' + esc(v.label && v.label !== '—' ? v.label : p.status.label) + '</span>'
+      + (ps.label && ps.label !== '—' ? ' · <span style="color:' + ps.color + ';">' + esc(ps.label) + '</span>' : '')
       + (p.kind === 'extra' ? ' · ' + esc(p.subLabel) : (p.hasExtra ? ' · adresses compl.' : '')) + '</div>'
       + '</div>'
       + '<button type="button" class="btn btn-ghost btn-sm" id="map-detail-close" style="min-width:28px;">✕</button>'
@@ -1104,7 +1198,7 @@
       + (p.tel ? '<div style="font-size:11px;margin-top:4px;"><a href="tel:' + esc(p.tel) + '" style="color:var(--blue);">' + esc(p.tel) + '</a></div>' : '')
       + (p.siret ? '<div style="font-size:10px;color:var(--text3);margin-top:2px;">SIRET ' + esc(p.siret) + '</div>' : '')
       + (hint ? '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Dernier suivi : ' + esc(hint) + '</div>' : '')
-      + '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-size:10px;color:var(--text3);">Statut visite</span>' + visitSelectHtml(p) + '</div>'
+      + '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-size:10px;color:var(--text3);">Visite</span>' + visitSelectHtml(p) + '<span style="font-size:10px;color:var(--text3);">Projet</span>' + projetSelectHtml(p) + '</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">'
       + '<button type="button" class="btn btn-primary btn-sm" id="map-open-fiche">Ouvrir la fiche client</button>'
       + '<a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" rel="noopener" href="' + waze + '">🧭 Waze</a>'
@@ -1134,14 +1228,27 @@
     el.className = (id === 'map-filter-plan' ? 'btn btn-sm' : 'gf-chip')
       + (st === 'exclude' ? ' mask-exclude' : (st === 'only' ? ' mask-only' : ''));
   }
-  function syncVisitFilterBtns() {
-    var vf = MAP_STATE.visitFilter || [];
-    [['map-filter-visite', 'visite'], ['map-filter-a-visiter', 'a_visiter'], ['map-filter-ne-pas', 'ne_pas']].forEach(function (pair) {
+  function syncChipFilterBtns(pairs, selected) {
+    var sel = selected || [];
+    pairs.forEach(function (pair) {
       var el = $(pair[0]);
       if (!el) return;
-      var on = vf.indexOf(pair[1]) >= 0;
-      el.className = 'gf-chip' + (on ? ' on' : '');
+      el.className = 'gf-chip' + (sel.indexOf(pair[1]) >= 0 ? ' on' : '');
     });
+  }
+  function syncVisitFilterBtns() {
+    syncChipFilterBtns([
+      ['map-filter-visite', 'visite'],
+      ['map-filter-a-visiter', 'a_visiter'],
+      ['map-filter-ne-pas', 'ne_pas']
+    ], MAP_STATE.visitFilter);
+  }
+  function syncProjetFilterBtns() {
+    syncChipFilterBtns([
+      ['map-filter-prj-ec', 'en_cours'],
+      ['map-filter-prj-fut', 'futur'],
+      ['map-filter-prj-sans', 'sans']
+    ], MAP_STATE.projetFilter);
   }
   function fillFilterOptions() {
     var profilSel = $('map-filter-profil'), vendSel = $('map-filter-vendeur');
@@ -1162,7 +1269,7 @@
     var act = $('map-filter-actifs'); if (act) act.value = MAP_STATE.actifs || 'all';
     var rad = $('map-filter-radius'); if (rad) rad.value = String(MAP_STATE.radiusKm || 10);
     syncTriMaskBtn('map-filter-plan', MAP_STATE.planMask, 'Plan');
-    syncTriMaskBtn('map-filter-projet', MAP_STATE.projetMask, 'Projet');
+    syncProjetFilterBtns();
     syncVisitFilterBtns();
   }
   function persistMapWorkView() {
@@ -1175,7 +1282,7 @@
         vendeur: MAP_STATE.vendeur,
         actifs: MAP_STATE.actifs,
         planMask: MAP_STATE.planMask,
-        projetMask: MAP_STATE.projetMask,
+        projetFilter: (MAP_STATE.projetFilter || []).slice(),
         visitFilter: (MAP_STATE.visitFilter || []).slice(),
         panelMeOpen: MAP_STATE.panelMeOpen,
         panelSearchOpen: MAP_STATE.panelSearchOpen
@@ -1193,7 +1300,9 @@
       if (v.vendeur != null) MAP_STATE.vendeur = String(v.vendeur);
       if (v.actifs) MAP_STATE.actifs = String(v.actifs);
       if (v.planMask) MAP_STATE.planMask = String(v.planMask);
-      if (v.projetMask) MAP_STATE.projetMask = String(v.projetMask);
+      if (Array.isArray(v.projetFilter)) MAP_STATE.projetFilter = v.projetFilter.slice();
+      else if (v.projetMask === 'only') MAP_STATE.projetFilter = ['en_cours', 'futur'];
+      else if (v.projetMask === 'exclude') MAP_STATE.projetFilter = ['sans'];
       if (Array.isArray(v.visitFilter)) MAP_STATE.visitFilter = v.visitFilter.slice();
       if (v.panelMeOpen != null) MAP_STATE.panelMeOpen = !!v.panelMeOpen;
       if (v.panelSearchOpen != null) MAP_STATE.panelSearchOpen = !!v.panelSearchOpen;
@@ -1216,10 +1325,18 @@
         MAP_STATE.planMask = cycleTriMask(MAP_STATE.planMask || 'neutral');
         persistMapWorkView();
         refreshAll();
-      } else if (t.id === 'map-filter-projet' || (t.closest && t.closest('#map-filter-projet'))) {
-        MAP_STATE.projetMask = cycleTriMask(MAP_STATE.projetMask || 'neutral');
-        persistMapWorkView();
-        refreshAll();
+      } else if (t.id === 'map-filter-prj-ec' || t.id === 'map-filter-prj-fut' || t.id === 'map-filter-prj-sans'
+        || (t.closest && (t.closest('#map-filter-prj-ec') || t.closest('#map-filter-prj-fut') || t.closest('#map-filter-prj-sans')))) {
+        var pbtn = t.id && t.dataset && t.dataset.projet ? t : (t.closest && t.closest('[data-projet]'));
+        var pkey = pbtn && pbtn.getAttribute('data-projet');
+        if (pkey) {
+          var pf = (MAP_STATE.projetFilter || []).slice();
+          var pix = pf.indexOf(pkey);
+          if (pix >= 0) pf.splice(pix, 1); else pf.push(pkey);
+          MAP_STATE.projetFilter = pf;
+          persistMapWorkView();
+          refreshAll();
+        }
       } else if (t.id === 'map-filter-visite' || t.id === 'map-filter-a-visiter' || t.id === 'map-filter-ne-pas'
         || (t.closest && (t.closest('#map-filter-visite') || t.closest('#map-filter-a-visiter') || t.closest('#map-filter-ne-pas')))) {
         var btn = t.id && t.dataset && t.dataset.visit ? t : (t.closest && t.closest('[data-visit]'));
@@ -1383,7 +1500,7 @@
       vendeur: MAP_STATE.vendeur,
       actifs: MAP_STATE.actifs,
       planMask: MAP_STATE.planMask,
-      projetMask: MAP_STATE.projetMask,
+      projetFilter: (MAP_STATE.projetFilter || []).slice(),
       visitFilter: (MAP_STATE.visitFilter || []).slice(),
       panelMeOpen: MAP_STATE.panelMeOpen,
       panelSearchOpen: MAP_STATE.panelSearchOpen

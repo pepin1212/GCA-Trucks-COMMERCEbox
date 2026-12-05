@@ -288,10 +288,13 @@ input[type=file]{display:none}
 .map-client-name:active{color:var(--daf);}
 #map-filter-plan.mask-exclude{background:rgba(74,144,217,.16);color:var(--blue);border-color:var(--blue);}
 #map-filter-plan.mask-only{background:#2f78c4;color:#fff;border-color:#8ebcf0;}
-#map-filter-projet.mask-exclude{background:rgba(232,160,32,.12);color:var(--daf);border-color:var(--daf);}
-#map-filter-projet.mask-only{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
-#map-filter-visite.on,#map-filter-a-visiter.on,#map-filter-ne-pas.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
-.map-visit-select{font-size:10px;padding:3px 6px;max-width:130px;}
+#map-filter-visite.on,#map-filter-a-visiter.on,#map-filter-ne-pas.on,
+#map-filter-prj-ec.on,#map-filter-prj-fut.on,#map-filter-prj-sans.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
+.map-visit-select,.map-projet-select{font-size:10px;padding:3px 6px;max-width:148px;}
+.map-prj-dot{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:16px;padding:0 4px;border-radius:8px;font-size:8px;font-weight:800;line-height:1;margin-left:4px;vertical-align:middle;border:1px solid var(--border);}
+.map-prj-dot.en_cours{background:var(--green-bg);color:var(--green);border-color:rgba(58,184,122,.45);}
+.map-prj-dot.futur{background:var(--orange-bg);color:var(--orange);border-color:rgba(224,120,48,.45);}
+.map-prj-dot.sans{background:var(--bg4);color:var(--text3);}
 .map-pin-barred{position:relative;}
 .map-pin-barred:after{content:'';position:absolute;left:1px;right:1px;top:50%;height:2px;background:#fff;transform:rotate(-35deg);opacity:.9;}
 #map-detail{position:absolute;left:10px;right:10px;bottom:calc(46% + 10px);z-index:6;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:36%;overflow-y:auto;display:none;}
@@ -457,7 +460,10 @@ input[type=file]{display:none}
         <option value="">Tous vendeurs</option>
       </select>
       <button type="button" class="btn btn-sm" id="map-filter-plan" title="ON = seulement Plan de ventes · OFF = hors Plan · neutre = tous">Plan</button>
-      <button type="button" class="gf-chip" id="map-filter-projet" title="ON = avec projet/affaire · OFF = sans projet · neutre = tous">Projet</button>
+      <span style="font-size:9px;color:var(--text3);margin-left:2px;">Projet:</span>
+      <button type="button" class="gf-chip" id="map-filter-prj-ec" data-projet="en_cours" title="Avec projet en cours">En cours</button>
+      <button type="button" class="gf-chip" id="map-filter-prj-fut" data-projet="futur" title="Avec projet futur">Futur</button>
+      <button type="button" class="gf-chip" id="map-filter-prj-sans" data-projet="sans" title="Sans projet">Sans</button>
       <span style="font-size:9px;color:var(--text3);margin-left:2px;">Visite:</span>
       <button type="button" class="gf-chip" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
       <button type="button" class="gf-chip" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
@@ -580,7 +586,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-map-002';
+const APP_BUILD='2026-12-05-v2-map-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -4800,6 +4806,7 @@ function wfPasProjet(tva,nom,sk){
       closeSheet();
       if(currentScreen==='tours')renderTours();
       if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true});
+      if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();
     }}
   ]);
 }
@@ -4867,7 +4874,11 @@ function wfProjetDetecte(tva,nom,sk){
       autoSave();
       toast(`Projet ${type} enregistré`);
       closeModal();
-      if(sk)openSiteSheet(sk);else openClientSheet(tva);
+      if(currentScreen==='map'&&typeof window.v2RenderMap==='function'){
+        window.v2RenderMap();
+      }else{
+        if(sk)openSiteSheet(sk);else openClientSheet(tva);
+      }
       if(currentScreen==='projets')renderProjets();
       if(currentScreen==='tours')renderTours();
     };
@@ -8751,7 +8762,7 @@ renderModeEmploi = function(){
         var deals=_deals(); var d={id:_id('deal'),projectId:pid,created:_today(),siteKey:sk,tva:tva,client:nom||c.nom||'',sourceProjet:true,archived:false,lines:lines.map(function(l){return Object.assign({},l,{client:nom||c.nom||'',wonQty:0,lostQty:0,concurrent:'',comment:''});})};
         deals.push(d); _saveDeals(deals);
         _history(tva,'PROJET '+type,total+' véhicule(s) · '+commentaire,sk);
-        buildIndex(); autoSave(); toast('Projet enregistré et ajouté aux Affaires chaudes'); closeModal(); if(fromShortcut){if(currentScreen==='tours')renderTours(); if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true});}else{openClientSheet(tva); if(currentScreen==='projets')renderProjets(); if(currentScreen==='affaires')renderAffaires(); if(currentScreen==='tours')renderTours();}
+        buildIndex(); autoSave(); toast('Projet enregistré et ajouté aux Affaires chaudes'); closeModal(); if(fromShortcut){if(currentScreen==='tours')renderTours(); if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true}); if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();}else{if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap(); else openClientSheet(tva); if(currentScreen==='projets')renderProjets(); if(currentScreen==='affaires')renderAffaires(); if(currentScreen==='tours')renderTours();}
       });
     }
     safeOn('wf-ec','click',function(){build('EN_COURS');});
@@ -19479,7 +19490,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-map-002"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-map-003"></script>
 
 </body>
 </html>
