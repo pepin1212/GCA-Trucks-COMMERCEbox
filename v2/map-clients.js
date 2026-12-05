@@ -119,10 +119,10 @@
     } catch (e) {}
     try {
       if (GEO_WRITE.settingsDirty && GEO_WRITE.settings) {
+        // withCloud=true → persistSettings déclenche aussi autoSave (debounce cloud inchangé)
         persistSettings(GEO_WRITE.settings, !withCloud);
         GEO_WRITE.settingsDirty = false;
       } else if (withCloud) {
-        // Rien de dirty côté settings mais un flush cloud peut être dû (miroirs clients seuls)
         try { if (typeof autoSave === 'function') autoSave(); } catch (e2) {}
       }
     } catch (e3) {}
