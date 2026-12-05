@@ -278,7 +278,21 @@ input[type=file]{display:none}
 #screen-map .map-top{flex-shrink:0;background:var(--bg2);border-bottom:1px solid var(--border);z-index:5;}
 #screen-map .map-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;}
 #map-canvas{flex:1;min-width:0;min-height:160px;background:var(--bg3);}
-#map-lists{flex-shrink:0;max-height:46%;overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(17,20,24,.98);border-top:1px solid var(--border);z-index:4;}
+/* Variante B — volet glissant (fusion MAP + Tournée) */
+#map-lists{position:absolute;left:0;right:0;bottom:0;z-index:8;display:flex;flex-direction:column;max-height:42%;min-height:120px;overflow:hidden;background:rgba(17,20,24,.98);border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.45);transition:max-height .22s ease;}
+#map-lists.sheet-mid{max-height:58%;}
+#map-lists.sheet-full{max-height:78%;}
+#map-lists .map-sheet-handle{flex-shrink:0;width:42px;height:4px;border-radius:4px;background:var(--border2);margin:8px auto 2px;cursor:grab;}
+#map-lists .map-sheet-hdr{flex-shrink:0;padding:4px 12px 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+#map-lists .map-sheet-title{font-size:13px;font-weight:800;}
+#map-lists .map-sheet-meta{font-size:10px;color:var(--text3);}
+#map-sheet-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+#map-sheet-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:4px 12px 8px;}
+#map-sheet-kpi .kpi-card{padding:7px 4px;margin:0;cursor:default;}
+#map-sheet-kpi .kpi-val{font-size:15px;}
+#map-sheet-kpi .kpi-lbl{font-size:8px;}
+#map-extent-bar{display:flex;flex-wrap:wrap;gap:5px;padding:0 12px 6px;align-items:center;}
+#map-extent-bar .gf-chip.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
 .map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
 .map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
 .map-acc-panel{display:none;border-bottom:1px solid var(--border);}
@@ -298,7 +312,7 @@ input[type=file]{display:none}
 .map-near-item .tours-proj-quick{margin-right:0;flex-shrink:0;}
 .map-pin-barred{position:relative;}
 .map-pin-barred:after{content:'';position:absolute;left:1px;right:1px;top:50%;height:2px;background:#fff;transform:rotate(-35deg);opacity:.9;}
-#map-detail{position:absolute;left:10px;right:10px;bottom:calc(46% + 10px);z-index:6;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:36%;overflow-y:auto;display:none;}
+#map-detail{position:absolute;left:10px;right:10px;bottom:calc(42% + 14px);z-index:9;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:32%;overflow-y:auto;display:none;}
 #map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:7;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
 #map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
 #map-search-wrap{position:relative;z-index:20;}
@@ -321,10 +335,12 @@ input[type=file]{display:none}
 #map-geo-fails-link{display:none;margin-top:6px;padding:0;border:none;background:none;color:var(--orange);font-size:11px;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
 #map-geo-fails-link.show{display:inline-block;}
 .map-pin{background:transparent!important;border:none!important;}
+#screen-tours{display:none!important;}
 @media (min-width:900px){
   #screen-map .map-body{flex-direction:row;}
-  #map-lists{width:min(380px,38vw);max-height:none;border-top:none;border-left:1px solid var(--border);}
-  #map-detail{left:10px;right:calc(min(380px,38vw) + 16px);bottom:10px;max-height:42%;}
+  #map-lists{position:relative;width:min(400px,40vw);max-height:none!important;min-height:0;height:auto;border-top:none;border-left:1px solid var(--border);border-radius:0;box-shadow:none;flex-shrink:0;}
+  #map-lists .map-sheet-handle{display:none;}
+  #map-detail{left:10px;right:calc(min(400px,40vw) + 16px);bottom:10px;max-height:42%;}
 }
 </style>
 <!-- HTML BODY -->
@@ -355,46 +371,11 @@ input[type=file]{display:none}
   <div id="marche-content" style="padding-top:6px;"></div>
 </div>
 
-<div class="screen" id="screen-tours">
-  <div class="screen-header">
-    <div class="screen-title">🗺 Tournées</div>
-  </div>
-  <div class="search-bar"><span>🔍</span><input type="text" id="tours-search" placeholder="Client, ville, canton, vendeur…"></div>
-  <div class="filter-row" id="tours-fpills" style="position:sticky;top:0;z-index:10;background:var(--bg2);">
-    <div class="fpill active" data-f="all">Tous</div>
-    <div class="fpill" data-f="daf_with">Avec DAF</div>
-    <div class="fpill" data-f="no_daf">Sans DAF</div>
-    <div class="fpill" data-f="urgent" data-tri="1">Urgents</div>
-    <div class="fpill" data-f="protocole" data-tri="1">Protocole</div>
-  </div>
-  <div id="tours-mask-bar" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--border);position:sticky;top:40px;z-index:200;overflow:visible;">
-    <button class="gf-chip mask-exclude" id="btn-mask-exclus">EXCLUS OFF</button>
-    <button class="gf-chip mask-exclude" id="btn-mask-accessible-off">ACCESSIBLES OFF</button>
-    <button class="gf-chip mask-exclude" id="btn-mask-inactifs">INACTIFS OFF</button>
-    <button class="gf-chip" id="btn-mask-projets" title="OFF retire les projets de l’année en cours, les projets futurs quelle que soit leur date, et les pas de projet de l’année en cours.">Projets</button>
-    <button class="gf-chip mask-exclude" id="btn-mask-sites-sec">Sites sec. OFF</button>
-    <button class="gf-chip" id="btn-mask-sans-fiche">Sans fiche</button>
-    <button class="gf-btn" id="btn-tours-type-tous" style="font-size:10px;padding:4px 10px;">Tous types</button>
-    <button class="gf-btn" id="btn-tours-type-trac" style="font-size:10px;padding:4px 10px;">Tracteurs</button>
-    <button class="gf-btn" id="btn-tours-type-port" style="font-size:10px;padding:4px 10px;">Porteurs</button>
-    <select class="form-input" id="tours-sort-sel" style="font-size:10px;padding:4px 7px;min-width:110px;">
-      <option value="score">Score &#9660;</option>
-      <option value="parc_desc">Parc total &#9660;</option>
-      <option value="parc_asc">Parc total &#9650;</option>
-      <option value="nom_asc">Nom A&#8594;Z</option>
-      <option value="renew_desc">Renouvellement &#9660;</option>
-    </select>
-    <div style="display:flex;gap:5px;margin-left:auto;flex-wrap:wrap;">
-      <button class="btn btn-sm" id="btn-mask-plan-pv" title="ON = inclus au Plan de ventes · OFF = hors Plan · neutre = tous">Plan</button>
-      <button class="btn btn-sm" id="btn-create-client-tours" style="background:var(--daf);color:#fff;font-weight:800;border:1px solid rgba(0,0,0,.12);">Créer client</button>
-      <button class="btn btn-sm" id="btn-create-group-tours" style="background:#ffe600;color:#111;font-weight:800;border:1px solid rgba(255,230,0,.6);">+ Créer groupe</button>
-      <button class="btn btn-secondary btn-sm" id="btn-expand">Ouvrir</button>
-      <button class="btn btn-secondary btn-sm" id="btn-collapse">Fermer</button>
-      <button class="btn btn-ghost btn-sm" id="btn-tours-reset">Tous</button>
-    </div>
-  </div>
-  <div id="tours-counters" style="margin-bottom:3px;"></div>
-  <div id="tours-list"></div>
+<!-- Ancien écran Tournées : fusionné dans MAP (volet). IDs conservés via le volet MAP. -->
+<div class="screen" id="screen-tours" aria-hidden="true">
+  <div class="screen-header"><div class="screen-title">Tournées → MAP</div></div>
+  <div id="tours-counters" style="display:none;"></div>
+  <div id="tours-list" style="display:none;"></div>
 </div>
 
 <div class="screen" id="screen-affaires">
@@ -436,7 +417,7 @@ input[type=file]{display:none}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div>
           <div class="screen-title">🗺️ MAP</div>
-          <div class="screen-sub" id="map-geo-status">Ma position et clients à proximité</div>
+          <div class="screen-sub" id="map-geo-status">Terrain · carte + tournée</div>
         </div>
         <div style="display:flex;gap:5px;flex-wrap:wrap;">
           <button type="button" class="gf-btn" id="map-btn-recenter">Me recentrer</button>
@@ -464,27 +445,17 @@ input[type=file]{display:none}
       </div>
       <div id="map-search-dd"></div>
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:5px;padding:6px 12px;align-items:center;">
-      <select id="map-filter-radius" class="form-input" style="width:auto;min-width:88px;padding:4px 7px;font-size:10px;">
+    <div id="map-extent-bar">
+      <span style="font-size:9px;color:var(--text3);">Carte :</span>
+      <button type="button" class="gf-chip on" id="map-extent-canton" data-extent="canton" title="Marqueurs du canton où je suis">Mon canton</button>
+      <button type="button" class="gf-chip" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon">Rayon</button>
+      <button type="button" class="gf-chip" id="map-extent-all" data-extent="all" title="Tous les clients géocodés (plus lourd)">Tout</button>
+      <select id="map-filter-radius" class="form-input" style="width:auto;min-width:78px;padding:4px 7px;font-size:10px;">
         <option value="5">5 km</option>
         <option value="10" selected>10 km</option>
         <option value="25">25 km</option>
         <option value="50">50 km</option>
       </select>
-      <select id="map-filter-actifs" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
-        <option value="all">Actifs + inactifs</option>
-        <option value="actifs">Actifs seulement</option>
-        <option value="inactifs">Inactifs seulement</option>
-      </select>
-      <select id="map-filter-profil" class="form-input" style="width:auto;min-width:110px;padding:4px 7px;font-size:10px;">
-        <option value="">Tous types</option>
-      </select>
-      <select id="map-filter-vendeur" class="form-input" style="width:auto;min-width:110px;padding:4px 7px;font-size:10px;">
-        <option value="">Tous vendeurs</option>
-      </select>
-      <button type="button" class="btn btn-sm" id="map-filter-plan" title="ON = seulement Plan de ventes · OFF = hors Plan · neutre = tous">Plan</button>
-      <button type="button" class="btn btn-sm" id="map-filter-projet" title="ON = avec projet (en cours ou futur) · OFF = sans projet · neutre = tous">Projet</button>
-      <span style="font-size:9px;color:var(--text3);margin-left:2px;">Visite:</span>
       <button type="button" class="gf-chip" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
       <button type="button" class="gf-chip" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
       <button type="button" class="gf-chip" id="map-filter-ne-pas" data-visit="ne_pas" title="Afficher Ne pas visiter">Ne pas visiter</button>
@@ -494,18 +465,84 @@ input[type=file]{display:none}
     <div id="map-canvas" role="application" aria-label="Carte des clients"></div>
     <div id="map-offline-note"></div>
     <div id="map-detail"></div>
-    <div id="map-lists">
-      <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
-        <span>À proximité de moi</span>
-        <span class="map-acc-meta" id="map-acc-me-meta">—</span>
-      </button>
-      <div class="map-acc-panel open" id="map-panel-me"></div>
-      <button type="button" class="map-acc-btn" id="map-acc-search" style="display:none;" aria-expanded="false">
-        <span>À proximité de la recherche</span>
-        <span class="map-acc-meta" id="map-acc-search-meta">—</span>
-      </button>
-      <div class="map-acc-panel" id="map-panel-search"></div>
-      <div id="map-fail-list" style="display:none;padding:8px 12px;border-top:1px solid var(--border);"></div>
+    <div id="map-lists" class="sheet-mid">
+      <div class="map-sheet-handle" id="map-sheet-handle" title="Tirer pour agrandir"></div>
+      <div class="map-sheet-hdr">
+        <div>
+          <div class="map-sheet-title" id="map-sheet-title">Liste · canton / ville</div>
+          <div class="map-sheet-meta" id="map-sheet-meta">Filtres Tournée · score · Waze</div>
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;">
+          <button type="button" class="gf-chip on" id="map-sheet-tab-list" data-sheet-tab="list">Liste</button>
+          <button type="button" class="gf-chip" id="map-sheet-tab-near" data-sheet-tab="near">Proximité</button>
+        </div>
+      </div>
+      <div id="map-sheet-scroll">
+        <div id="map-sheet-kpi"></div>
+        <div class="search-bar" style="margin:0;border-radius:0;border-left:none;border-right:none;">
+          <span>🔍</span>
+          <input type="text" id="tours-search" placeholder="Client, ville, canton, vendeur, SIRET…">
+        </div>
+        <div class="filter-row" id="tours-fpills" style="background:var(--bg2);">
+          <div class="fpill active" data-f="all">Tous</div>
+          <div class="fpill" data-f="daf_with">Avec DAF</div>
+          <div class="fpill" data-f="no_daf">Sans DAF</div>
+          <div class="fpill" data-f="urgent" data-tri="1">Urgents</div>
+          <div class="fpill" data-f="protocole" data-tri="1">Protocole</div>
+        </div>
+        <div id="tours-mask-bar" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--border);overflow:visible;">
+          <button class="gf-chip mask-exclude" id="btn-mask-exclus">EXCLUS OFF</button>
+          <button class="gf-chip mask-exclude" id="btn-mask-accessible-off">ACCESSIBLES OFF</button>
+          <button class="gf-chip mask-exclude" id="btn-mask-inactifs">INACTIFS OFF</button>
+          <button class="gf-chip" id="btn-mask-projets" title="OFF retire les projets de l’année en cours, les projets futurs, et les pas de projet.">Projets</button>
+          <button class="gf-chip mask-exclude" id="btn-mask-sites-sec">Sites sec. OFF</button>
+          <button class="gf-chip" id="btn-mask-sans-fiche">Sans fiche</button>
+          <button class="gf-chip" id="btn-mask-flotte-nat">Hors Flotte NAT.</button>
+          <button class="gf-btn" id="btn-tours-type-tous" style="font-size:10px;padding:4px 10px;">Tous types</button>
+          <button class="gf-btn" id="btn-tours-type-trac" style="font-size:10px;padding:4px 10px;">Tracteurs</button>
+          <button class="gf-btn" id="btn-tours-type-port" style="font-size:10px;padding:4px 10px;">Porteurs</button>
+          <button class="btn btn-sm" id="btn-mask-plan-pv" title="ON = Plan de ventes · OFF = hors Plan · neutre = tous">Plan</button>
+          <button type="button" class="btn btn-sm" id="map-filter-plan" title="Filtre carte Plan">Plan carte</button>
+          <button type="button" class="btn btn-sm" id="map-filter-projet" title="Filtre carte Projet">Projet</button>
+          <select id="map-filter-actifs" class="form-input" style="width:auto;min-width:96px;padding:4px 7px;font-size:10px;">
+            <option value="all">Actifs + inactifs</option>
+            <option value="actifs">Actifs</option>
+            <option value="inactifs">Inactifs</option>
+          </select>
+          <select id="map-filter-profil" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
+            <option value="">Tous types</option>
+          </select>
+          <select id="map-filter-vendeur" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
+            <option value="">Tous vendeurs</option>
+          </select>
+          <select class="form-input" id="tours-sort-sel" style="font-size:10px;padding:4px 7px;min-width:100px;">
+            <option value="score">Score &#9660;</option>
+            <option value="parc_desc">Parc &#9660;</option>
+            <option value="parc_asc">Parc &#9650;</option>
+            <option value="nom_asc">Nom A&#8594;Z</option>
+            <option value="renew_desc">Renouv. &#9660;</option>
+          </select>
+          <button class="btn btn-sm" id="btn-create-client-tours" style="background:var(--daf);color:#fff;font-weight:800;">Créer client</button>
+          <button class="btn btn-sm" id="btn-create-group-tours" style="background:#ffe600;color:#111;font-weight:800;">+ Groupe</button>
+          <button class="btn btn-secondary btn-sm" id="btn-expand">Ouvrir</button>
+          <button class="btn btn-secondary btn-sm" id="btn-collapse">Fermer</button>
+          <button class="btn btn-ghost btn-sm" id="btn-tours-reset">Tous</button>
+        </div>
+        <div id="map-sheet-list"></div>
+        <div id="map-near-wrap" style="display:none;">
+          <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
+            <span>À proximité de moi</span>
+            <span class="map-acc-meta" id="map-acc-me-meta">—</span>
+          </button>
+          <div class="map-acc-panel open" id="map-panel-me"></div>
+          <button type="button" class="map-acc-btn" id="map-acc-search" style="display:none;" aria-expanded="false">
+            <span>À proximité de la recherche</span>
+            <span class="map-acc-meta" id="map-acc-search-meta">—</span>
+          </button>
+          <div class="map-acc-panel" id="map-panel-search"></div>
+        </div>
+        <div id="map-fail-list" style="display:none;padding:8px 12px;border-top:1px solid var(--border);"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -543,7 +580,6 @@ input[type=file]{display:none}
 <nav id="nav">
   <div class="nav-item active" data-screen="marche"><span class="nav-icon">&#128202;</span><span class="nav-label">March&#233;</span></div>
   <div class="nav-item" data-screen="plan"><span class="nav-icon">🎯</span><span class="nav-label">Plan</span></div>
-  <div class="nav-item" data-screen="tours"><span class="nav-icon">&#128506;</span><span class="nav-label">Tourn&#233;es</span></div>
   <div class="nav-item" data-screen="map"><span class="nav-icon">🗺️</span><span class="nav-label">MAP</span></div>
   <div class="nav-item" data-screen="affaires"><span class="nav-icon">🔥</span><span class="nav-label">Affaires</span></div>
   <div class="nav-item" data-screen="livraisons"><span class="nav-icon">🚚</span><span class="nav-label">Livraisons</span></div>
@@ -606,7 +642,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-map-recenter-001';
+const APP_BUILD='2026-12-05-v2-fusion-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3535,6 +3571,8 @@ var currentScreen='marche';
 function showScreen(name){
   // IMMAT page retirée : données immat. restent utilisées (Plan, Marché, import…)
   if(name==='immat'){name='plan';}
+  // Tournées fusionnée dans MAP (volet liste canton/ville)
+  if(name==='tours'){name='map';}
   var leaving=currentScreen;
   try{dismissBlockingOverlays();}catch(e){}
   if(leaving==='plan'&&name!=='plan'){
@@ -5273,7 +5311,10 @@ function renderScreen(name){
     case 'marche':
     case 'home':
     case 'pdm': renderMarche(); break;
-    case 'tours': renderTours(); break;
+    case 'tours': // fusionné dans MAP
+      if(typeof window.v2RenderMap==='function')window.v2RenderMap();
+      else renderTours();
+      break;
     case 'map': if(typeof window.v2RenderMap==='function')window.v2RenderMap(); break;
     case 'projets': if(typeof window.renderAffaires==='function')window.renderAffaires(); break;
     case 'qualite': renderQualite(); break;
@@ -6330,23 +6371,26 @@ function _bindOrphanListEvents(){
   QA('#tours-list .q-open-site').forEach(function(b){b.onclick=function(){openSiteSheet(this.dataset.sk);};});
 }
 function _bindToursListEvents(){
-  QA('#tours-list .sec-hdr[data-ck],#tours-list .subsec-hdr[data-ck]').forEach(function(el){el.onclick=function(){const k=el.dataset.ck;toursExp[k]=!el.classList.contains('sec-open');renderTours();};});
-  QA('#tours-list .client-row[data-sk]').forEach(function(el){el.onclick=function(){openSiteSheet(el.dataset.sk);};});
-  QA('#tours-list .tours-proj-quick').forEach(function(btn){
+  var root=_toursListRoot()||$('tours-list');
+  if(!root)return;
+  var q=function(sel){return Array.prototype.slice.call(root.querySelectorAll(sel));};
+  q('.sec-hdr[data-ck],.subsec-hdr[data-ck]').forEach(function(el){el.onclick=function(){const k=el.dataset.ck;toursExp[k]=!el.classList.contains('sec-open');renderTours();};});
+  q('.client-row[data-sk]').forEach(function(el){el.onclick=function(){openSiteSheet(el.dataset.sk);};});
+  q('.tours-proj-quick').forEach(function(btn){
     btn.onclick=function(e){
       e.preventDefault();
       e.stopPropagation();
       openToursProjectShortcut(btn.dataset.tva, btn.dataset.nom, btn.dataset.sk);
     };
   });
-  QA('#tours-list .tours-pv-mark').forEach(function(btn){
+  q('.tours-pv-mark').forEach(function(btn){
     btn.onclick=function(e){
       e.preventDefault();
       e.stopPropagation();
       openPlanIncludeConfirmFromSite(btn.getAttribute('data-sk')||btn.dataset.sk||'');
     };
   });
-  var ob=$('tours-orphan-banner');
+  var ob=root.querySelector('#tours-orphan-banner')||root.querySelector('.tours-orphan-banner');
   if(ob){ob.onclick=function(){ensureToursMaskTriState();GF.toursMaskSansFiche='only';if(toursF==='orphan_immat')toursF='all';renderTours();};}
 }
 function _renderToursListHtml(shown,search,toursSort){
@@ -6378,7 +6422,14 @@ function _renderToursListHtml(shown,search,toursSort){
   }
   return html;
 }
-function _toursScrollEl(){var el=$('screen-tours');return el&&currentScreen==='tours'?el:null;}
+function _toursListRoot(){
+  if(currentScreen==='map')return $('map-sheet-list')||$('tours-list');
+  return $('tours-list');
+}
+function _toursScrollEl(){
+  if(currentScreen==='map'){var s=$('map-sheet-scroll');return s||null;}
+  var el=$('screen-tours');return el&&currentScreen==='tours'?el:null;
+}
 function _saveToursScroll(){var el=_toursScrollEl();return el?{el:el,top:el.scrollTop}:null;}
 function _restoreToursScroll(saved){
   if(!saved||!saved.el)return;
@@ -6412,48 +6463,85 @@ function renderTours(){
   try{if(typeof window.v2RestoreToursWorkView==='function')window.v2RestoreToursWorkView();}catch(e){}
   try{
   initToursDefaultFilters();
+  var onMap=currentScreen==='map';
   var scrollSave=_saveToursScroll();
   window._toursRenderGen=(window._toursRenderGen||0)+1;
   var gen=window._toursRenderGen;
   const data=buildToursData();
   const search=toursSearch.toLowerCase().trim();
-  var baseRowsSites=data.filter(function(c){return passesToursExclusions(c)&&_toursSecondaryVisible(c,'');});
-  var baseRowsImmat=data.filter(function(c){return passesToursExclusions(c)&&_toursRowForImmatKpi(c);});
+  var extentFilter=null;
+  if(onMap&&typeof window.v2MapPassesSheetExtent==='function')extentFilter=window.v2MapPassesSheetExtent;
+  var baseRowsSites=data.filter(function(c){return passesToursExclusions(c)&&_toursSecondaryVisible(c,'')&&(!extentFilter||extentFilter(c));});
+  var baseRowsImmat=data.filter(function(c){return passesToursExclusions(c)&&_toursRowForImmatKpi(c)&&(!extentFilter||extentFilter(c));});
   var kpiBase=_toursKpiFromRows(baseRowsImmat);
   var f=toursF||'all';
   let shown=data.filter(function(c){
     if(!passesToursExclusions(c))return false;
     if(!_toursSecondaryVisible(c,search))return false;
+    if(extentFilter&&!extentFilter(c))return false;
     if(search){const q=search;if(![c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(q))return false;}
     return passesToursFpill(c,f);
   });
   updateToursMaskButtons();
   var kTotalSites=baseRowsSites.length;
-  var kClientsInactifs=baseRowsImmat.filter(function(c){return c.isInactif;}).length;
-  var kGroupes=getToursGroupsForKpi(baseRowsImmat).length;
-  var kFidelisation=baseRowsImmat.filter(function(c){return c.parc>0&&c.dafCount>0;}).length;
   var kUrgent=baseRowsImmat.filter(_toursUrgentForKpi).length;
-  var kParc=kpiBase.kParc,kDafVeh=getToursKpiVehiclesList('daf',baseRowsImmat).length,kHorsVeh=kParc-kDafVeh,kDafRenew=kpiBase.kDafRenew,kHorsRenew=kpiBase.kHorsRenew;
-  var parcTip='Toutes immat. rattachées SIRET sur les sites visibles (aligné sur Marché si masques OFF). '+TOURS_KPI_TIP;
-  var kpiHtml='<div class="marche-kpi-cols">'
-    +'<div><div class="marche-kpi-side-lbl">Sites</div>'
-    +'<div class="kpi-grid kpi-col-stack">'
-    +_toursKpiCardHtml('total',kTotalSites,'Total sites','c-green',f,'Tous les sites visibles (masques et profils actifs). '+TOURS_KPI_TIP)
-    +_toursKpiCardHtml('groupes',kGroupes,'Groupes','c-blue',f,'Clic : filtrer les sites en groupe · Double-clic : modal groupes + vue croisée')
-    +_toursKpiCardHtml('fidelisation',kFidelisation,'Fidélisation (DAF)','c-daf',f)
-    +_toursKpiCardHtml('urgents',kUrgent,'Urgents','c-red',f)
-    +_toursKpiCardHtml('inactifs',kClientsInactifs,'Clients inactifs','',f)
-    +'</div></div>'
-    +'<div><div class="marche-kpi-side-lbl">Immatriculations</div>'
-    +'<div class="kpi-grid kpi-col-stack">'
-    +_toursKpiCardHtml('parc',kParc,'Parc total','',f,parcTip)
-    +_toursKpiCardHtml('hors_daf',kHorsVeh,'Immat. Hors DAF','c-blue',f)
-    +_toursKpiCardHtml('hors_renew',kHorsRenew,'Hors DAF renouv.','c-blue',f)
-    +_toursKpiCardHtml('daf',kDafVeh,'Immat. DAF','c-daf',f)
-    +_toursKpiCardHtml('daf_renew',kDafRenew,'DAF à renouveler','c-orange',f)
-    +'</div></div></div>';
-  $('tours-counters').innerHTML=kpiHtml;
-  _bindToursKpiClicks(baseRowsSites,baseRowsImmat);
+  var kAVisiter=baseRowsSites.filter(function(c){
+    try{
+      var sk=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
+      if(typeof visitStatusMeta==='function'&&typeof getSiteEtatProspection==='function')
+        return visitStatusMeta(getSiteEtatProspection(sk,c)).key==='a_visiter';
+    }catch(e){}
+    return false;
+  }).length;
+  var kProjet=baseRowsSites.filter(function(c){return !!(c.hasProjet||c.hasProjetAnnee);}).length;
+  if(onMap){
+    var kpiMap=$('map-sheet-kpi');
+    if(kpiMap){
+      kpiMap.innerHTML=
+        _toursKpiCardHtml('total',kTotalSites,'Sites','c-green',f)
+        +_toursKpiCardHtml('urgents',kUrgent,'Urgents','c-red',f)
+        +'<div class="kpi-card c-blue"><div class="kpi-val">'+kAVisiter+'</div><div class="kpi-lbl">À visiter</div></div>'
+        +'<div class="kpi-card c-green"><div class="kpi-val">'+kProjet+'</div><div class="kpi-lbl">Projet</div></div>';
+      _bindToursKpiClicks(baseRowsSites,baseRowsImmat);
+      // Rebind compact KPI host
+      QA('#map-sheet-kpi [data-tours-kpi]').forEach(function(el){
+        var k=el.dataset.toursKpi;
+        el.onclick=function(){_applyToursKpiFilter(k);};
+      });
+    }
+    var meta=$('map-sheet-meta');
+    if(meta){
+      var extLabel=(window.v2MapState&&window.v2MapState.mapExtent==='all')?'France'
+        :(window.v2MapState&&window.v2MapState.mapExtent==='radius')?((window.v2MapState.radiusKm||10)+' km')
+        :((window.v2MapState&&window.v2MapState.myCanton)||'canton');
+      meta.textContent=kTotalSites+' sites · '+extLabel+' · tirez le volet';
+    }
+  }else{
+    var kClientsInactifs=baseRowsImmat.filter(function(c){return c.isInactif;}).length;
+    var kGroupes=getToursGroupsForKpi(baseRowsImmat).length;
+    var kFidelisation=baseRowsImmat.filter(function(c){return c.parc>0&&c.dafCount>0;}).length;
+    var kParc=kpiBase.kParc,kDafVeh=getToursKpiVehiclesList('daf',baseRowsImmat).length,kHorsVeh=kParc-kDafVeh,kDafRenew=kpiBase.kDafRenew,kHorsRenew=kpiBase.kHorsRenew;
+    var parcTip='Toutes immat. rattachées SIRET sur les sites visibles. '+TOURS_KPI_TIP;
+    var kpiHtml='<div class="marche-kpi-cols">'
+      +'<div><div class="marche-kpi-side-lbl">Sites</div>'
+      +'<div class="kpi-grid kpi-col-stack">'
+      +_toursKpiCardHtml('total',kTotalSites,'Total sites','c-green',f,TOURS_KPI_TIP)
+      +_toursKpiCardHtml('groupes',kGroupes,'Groupes','c-blue',f)
+      +_toursKpiCardHtml('fidelisation',kFidelisation,'Fidélisation (DAF)','c-daf',f)
+      +_toursKpiCardHtml('urgents',kUrgent,'Urgents','c-red',f)
+      +_toursKpiCardHtml('inactifs',kClientsInactifs,'Clients inactifs','',f)
+      +'</div></div>'
+      +'<div><div class="marche-kpi-side-lbl">Immatriculations</div>'
+      +'<div class="kpi-grid kpi-col-stack">'
+      +_toursKpiCardHtml('parc',kParc,'Parc total','',f,parcTip)
+      +_toursKpiCardHtml('hors_daf',kHorsVeh,'Immat. Hors DAF','c-blue',f)
+      +_toursKpiCardHtml('hors_renew',kHorsRenew,'Hors DAF renouv.','c-blue',f)
+      +_toursKpiCardHtml('daf',kDafVeh,'Immat. DAF','c-daf',f)
+      +_toursKpiCardHtml('daf_renew',kDafRenew,'DAF à renouveler','c-orange',f)
+      +'</div></div></div>';
+    if($('tours-counters'))$('tours-counters').innerHTML=kpiHtml;
+    _bindToursKpiClicks(baseRowsSites,baseRowsImmat);
+  }
   QA('#tours-fpills .fpill').forEach(function(p){
     var df=p.dataset.f;
     p.classList.remove('active','tri-off','tri-on');
@@ -6467,37 +6555,37 @@ function renderTours(){
     p.classList.toggle('active',p.dataset.f===f||(f==='all'&&p.dataset.f==='all'));
   });
   ensureToursMaskTriState();
+  var listEl=_toursListRoot();
+  var screenOk=onMap||currentScreen==='tours';
   if(f==='orphan_immat'||(GF.toursMaskSansFiche||'neutral')==='only'){
     if(f==='orphan_immat'){GF.toursMaskSansFiche='only';toursF='all';}
-    var listElOr=$('tours-list');
-    if(listElOr){listElOr.innerHTML=_renderOrphanVehiclesList(search);_bindOrphanListEvents();}
+    if(listEl){listEl.innerHTML=_renderOrphanVehiclesList(search);_bindOrphanListEvents();}
     _restoreToursScroll(scrollSave);
     return;
   }
   if(f==='non_possessed'){
-    var listElNon=$('tours-list');
-    if(listElNon){listElNon.innerHTML=_renderNonPossessedList(kpiBase.nonVehicles,search);_bindOrphanListEvents();}
+    if(listEl){listEl.innerHTML=_renderNonPossessedList(kpiBase.nonVehicles,search);_bindOrphanListEvents();}
     _restoreToursScroll(scrollSave);
     return;
   }
   const toursSortSel=$('tours-sort-sel'); const toursSort=toursSortSel?toursSortSel.value:'score';
   if(!shown.length){
     var sub=data.length>0?'Tous les sites sont masqués par les filtres actifs (EXCLUS, INACTIFS, Projets, Sites sec., ACCESSIBLES…). Désactivez les masques concernés.':'Importez des données ou modifiez les filtres';
-    $('tours-list').innerHTML=`<div class="empty-state"><div class="empty-icon">🗺</div><div class="empty-title">Aucun site</div><div class="empty-sub">${sub}</div></div>`;
+    if(listEl)listEl.innerHTML=`<div class="empty-state"><div class="empty-icon">🗺</div><div class="empty-title">Aucun site</div><div class="empty-sub">${sub}</div></div>`;
     _restoreToursScroll(scrollSave);
     return;
   }
-  var listEl=$('tours-list');
   var skipPlaceholder=listEl&&!!listEl.querySelector('.sec-hdr,.subsec-hdr,.client-row,.tours-orphan-banner,.empty-state');
   if(listEl&&!skipPlaceholder)listEl.innerHTML='<div class="card" style="padding:12px;text-align:center;font-size:11px;color:var(--text3);">Construction de la liste…</div>';
   setTimeout(function(){
-    if(gen!==window._toursRenderGen||currentScreen!=='tours')return;
+    if(gen!==window._toursRenderGen||!screenOk||(currentScreen!=='map'&&currentScreen!=='tours'))return;
     try{
       var html=_renderToursListHtml(shown,search,toursSort);
-      if(gen!==window._toursRenderGen||currentScreen!=='tours')return;
+      if(gen!==window._toursRenderGen)return;
       if(listEl)listEl.innerHTML=html;
       _bindToursListEvents();
       _restoreToursScroll(scrollSave);
+      if(onMap&&typeof window.v2MapAfterSheetRender==='function')window.v2MapAfterSheetRender();
     }catch(err2){
       console.error('renderTours list',err2);
       if(listEl)listEl.innerHTML='<div class="card" style="padding:12px;font-size:11px;color:var(--orange);">Erreur liste Tournées — '+escH(err2.message||String(err2))+'</div>';
@@ -6505,7 +6593,7 @@ function renderTours(){
   },0);
   }catch(err){
     console.error('renderTours',err);
-    var tl=$('tours-list');
+    var tl=_toursListRoot();
     if(tl)tl.innerHTML='<div class="card" style="padding:12px;font-size:11px;color:var(--orange);">Erreur affichage Tournées — '+escH(err.message||String(err))+'</div>';
   }finally{
     try{if(typeof window.v2PersistToursWorkView==='function')window.v2PersistToursWorkView();}catch(e){}
@@ -6576,7 +6664,9 @@ function renderClientRow(c, quick){
   var sk=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
   var pvMark=quick?_toursPvMarkHtml(sk):'';
   var quickBtn=quick?_toursProjectQuickHtml(c):'';
-  return`<div class="client-row" data-sk="${escH(c._siteKey)}">${pvMark}${quickBtn}<div class="c-info"><div class="c-name">${escH(c.nom)}</div><div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div></div></div>`;
+  var adresseStr=[c.adresse,c.cp,c.ville,c.dept,c.pays].filter(Boolean).join(', ');
+  var waze=quick?('<a class="btn btn-blue btn-sm" style="text-decoration:none;padding:3px 7px;font-size:10px;margin-left:4px;" target="_blank" rel="noopener" href="https://waze.com/ul?q='+encodeURIComponent(adresseStr||c.ville||c.nom||'')+'&navigate=yes" onclick="event.stopPropagation();">🧭</a>'):'';
+  return`<div class="client-row" data-sk="${escH(c._siteKey)}">${pvMark}${quickBtn}<div class="c-info"><div class="c-name">${escH(c.nom)}</div><div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div>${waze}</div></div>`;
 }
 function renderSiteGroupInfoBox(info){
   if(!info||!info.hasGroup||!info.group)return '';
@@ -19978,7 +20068,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-map-recenter-001"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-001"></script>
 
 </body>
 </html>
