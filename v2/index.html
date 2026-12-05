@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-commissions-sort-001';
+const APP_BUILD='2026-12-05-v2-commissions-sort-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -13615,6 +13615,13 @@ document.addEventListener('DOMContentLoaded',function(){
       if(!db)return -1;
       return 0;
     }
+    // Alain: dates vides toujours en tête (croissant et décroissant) pour ne pas être oubliées.
+    function emptyDateFirst(da,db){
+      if(!da&&!db)return 0;
+      if(!da)return -1;
+      if(!db)return 1;
+      return 0;
+    }
     function cmpClient(a,b){
       return String(a.client||'').localeCompare(String(b.client||''),'fr',{sensitivity:'base'});
     }
@@ -13642,7 +13649,7 @@ document.addEventListener('DOMContentLoaded',function(){
       }else if(by==='orderDate'||by==='deliveryDate'){
         var da=iso(by==='orderDate'?a.orderDate:a.deliveryDate)||'';
         var db=iso(by==='orderDate'?b.orderDate:b.deliveryDate)||'';
-        var empty=emptyDateLast(da,db);
+        var empty=emptyDateFirst(da,db);
         if(empty)return empty;
         cmp=da.localeCompare(db)*dir;
       }
