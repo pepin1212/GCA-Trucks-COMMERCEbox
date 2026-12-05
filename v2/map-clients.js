@@ -173,6 +173,10 @@
         raw = normalizeEtatProspection((st.siteEtatProspection && st.siteEtatProspection[sk]) || (c && c.etatProspection) || '');
       } else raw = (c && c.etatProspection) || '';
     } catch (e) { raw = (c && c.etatProspection) || ''; }
+    if (typeof visitStatusMeta === 'function') {
+      var m = visitStatusMeta(raw);
+      return { key: m.key || '', label: m.label || '—', color: m.color || 'var(--text3)', value: m.value || '', marker: m.marker || null, barred: !!m.barred };
+    }
     if (typeof normalizeEtatProspection === 'function') {
       try { raw = normalizeEtatProspection(raw) || ''; } catch (e2) {}
     }
@@ -997,6 +1001,14 @@
   function visitSelectHtml(p) {
     var v = p.visit || visitOfClient(p.client, p.sk);
     var ro = isReadOnly();
+    if (typeof renderVisitStatusSelect === 'function') {
+      return renderVisitStatusSelect('', v.value, {
+        className: 'form-input map-visit-select',
+        attrs: ' data-visit-sk="' + esc(p.sk) + '"' + (ro ? ' disabled' : ''),
+        emptyLabel: '—',
+        style: ''
+      });
+    }
     return '<select class="form-input map-visit-select" data-visit-sk="' + esc(p.sk) + '"' + (ro ? ' disabled' : '') + '>'
       + '<option value=""' + (!v.value ? ' selected' : '') + '>—</option>'
       + '<option value="Prospecté"' + (v.value === 'Prospecté' ? ' selected' : '') + '>Visité</option>'
