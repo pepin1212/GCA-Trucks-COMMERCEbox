@@ -650,7 +650,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-004';
+const APP_BUILD='2026-12-05-v2-fusion-005';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6499,10 +6499,18 @@ function _renderMapCantonsListHtml(shown,search,toursSort){
     var isFocus=focusCant&&canton===focusCant;
     var dKm=distOf(canton);
     var distLbl=(isMe?'ici':(isFinite(dKm)?(dKm<10?dKm.toFixed(1):Math.round(dKm))+' km':'—'));
+    var deptLbl='';
+    try{
+      if(typeof window.v2MapCantonDeptsLabel==='function')deptLbl=window.v2MapCantonDeptsLabel(canton)||'';
+      else if(typeof window.v2MapCantonDepts==='function'){
+        var di=window.v2MapCantonDepts(canton); deptLbl=(di&&di.codes&&di.codes.length)?('Dépts '+di.codes.join(' · ')):'';
+      }
+    }catch(eD){deptLbl='';}
     html+='<div class="sec-hdr '+(isOpen?'sec-open':'')+(isMe?' map-canton-me':'')+'" data-ck="'+escH(ck)+'">'
       +'<div style="min-width:0;flex:1;">'
       +'<div class="sec-hdr-title">'+(isMe?'📍 ':'')+escH(canton)+(isMe?' · mon canton':'')+'</div>'
-      +'<div class="map-canton-meta">'+ctr.sites+' clients · '+ctr.aVis+' à visiter · '+ctr.proj+' projets</div>'
+      +'<div class="map-canton-meta">'+ctr.sites+' clients · '+ctr.aVis+' à visiter · '+ctr.proj+' projets'
+      +(deptLbl?' · '+escH(deptLbl):'')+'</div>'
       +'</div>'
       +'<div class="map-canton-actions">'
       +'<span class="map-canton-dist">'+escH(distLbl)+'</span>'
@@ -20209,7 +20217,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-004"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-005"></script>
 
 </body>
 </html>
