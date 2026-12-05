@@ -326,11 +326,16 @@ input[type=file]{display:none}
 .map-near-item.on{background:var(--daf-bg);}
 .map-near-item .map-near-main{flex:1;min-width:0;}
 .map-extra-dot{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--daf-bg);border:1px solid rgba(232,160,32,.45);color:var(--daf);font-size:9px;font-weight:800;line-height:1;margin-left:4px;vertical-align:middle;}
-.client-row.map-row-selected{background:rgba(232,160,32,.10);outline:1px solid rgba(232,160,32,.35);}
+.client-row.map-row-selected{background:rgba(232,160,32,.14);outline:2px solid #e8a020;outline-offset:-1px;box-shadow:inset 0 0 0 1px rgba(232,160,32,.55),0 0 0 3px rgba(232,160,32,.22);border-radius:4px;position:relative;z-index:1;}
+.client-row .c-name.map-open-fiche,.client-row button.c-name{background:none;border:none;padding:0;margin:0;color:var(--daf2,#f0b840);font:inherit;font-weight:700;font-size:13px;cursor:pointer;text-align:left;text-decoration:underline;text-decoration-color:rgba(232,160,32,.45);text-underline-offset:2px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.client-row .c-name.map-open-fiche:active{color:var(--daf);}
+#map-sel-filter-banner{display:none;margin:6px 12px;padding:8px 10px;border-radius:10px;background:rgba(232,160,32,.12);border:1px solid rgba(232,160,32,.45);font-size:11px;color:var(--text);line-height:1.4;}
+#map-sel-filter-banner.show{display:block;}
+#map-same-point-pick{display:none;position:absolute;left:10px;right:10px;z-index:45;background:rgba(17,20,24,.96);border:1px solid var(--border2);border-radius:12px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);max-height:40%;overflow:auto;}
+#map-same-point-pick.show{display:block;}
+#map-same-point-pick button{display:block;width:100%;text-align:left;background:var(--bg2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 10px;margin-top:5px;font-size:12px;cursor:pointer;}
 .map-client-name{background:none;border:none;padding:0;margin:0;color:var(--text);font:inherit;font-weight:700;font-size:12px;cursor:pointer;text-align:left;text-decoration:underline;text-decoration-color:rgba(232,160,32,.45);text-underline-offset:2px;}
 .map-client-name:active{color:var(--daf);}
-.leaflet-popup.map-client-bubble .leaflet-popup-content-wrapper{border-radius:10px;padding:2px 4px;box-shadow:0 8px 22px rgba(0,0,0,.35);}
-.leaflet-popup.map-client-bubble .leaflet-popup-content{margin:8px 10px;}
 #map-filter-plan.mask-exclude{background:rgba(74,144,217,.16);color:var(--blue);border-color:var(--blue);}
 #map-filter-plan.mask-only{background:#2f78c4;color:#fff;border-color:#8ebcf0;}
 #map-filter-visite.on,#map-filter-a-visiter.on,#map-filter-ne-pas.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
@@ -494,6 +499,7 @@ input[type=file]{display:none}
     <div id="map-canvas" role="application" aria-label="Carte des clients"></div>
     <div id="map-offline-note"></div>
     <div id="map-detail"></div>
+    <div id="map-same-point-pick" role="listbox" aria-label="Plusieurs clients ici"></div>
     <div id="map-lists" class="sheet-low">
       <div class="map-sheet-handle" id="map-sheet-handle" title="Tirer pour agrandir / réduire"></div>
       <div class="map-sheet-hdr">
@@ -509,6 +515,7 @@ input[type=file]{display:none}
       </div>
       <div id="map-sheet-scroll">
         <div id="map-sheet-kpi"></div>
+        <div id="map-sel-filter-banner" role="status"></div>
         <div class="search-bar" style="margin:0;border-radius:0;border-left:none;border-right:none;">
           <span>🔍</span>
           <input type="text" id="tours-search" placeholder="Client, ville, canton, vendeur, SIRET…">
@@ -674,7 +681,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-010';
+const APP_BUILD='2026-12-05-v2-fusion-011';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6535,18 +6542,22 @@ function _bindToursListEvents(){
       if(cant&&typeof window.v2MapFocusCanton==='function')window.v2MapFocusCanton(cant);
     };
   });
+  q('.client-row .map-open-fiche[data-open-sk]').forEach(function(btn){
+    btn.onclick=function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      var sk=btn.getAttribute('data-open-sk')||'';
+      if(sk)openSiteSheet(sk);
+    };
+  });
   q('.client-row[data-sk]').forEach(function(el){
     el.onclick=function(ev){
-      // Sur MAP : sélection carte (zoom + bulle), sans ouvrir la fiche ni masquer le volet
+      // Sur MAP : sélection carte (zoom précis), sans ouvrir la fiche — sauf clic sur le nom
       if(currentScreen==='map'&&typeof window.v2MapSelectClient==='function'){
-        if(ev&&ev.target&&ev.target.closest&&(ev.target.closest('.tours-proj-quick')||ev.target.closest('.tours-pv-mark')||ev.target.closest('a')||ev.target.closest('button')))return;
+        if(ev&&ev.target&&ev.target.closest&&(ev.target.closest('.tours-proj-quick')||ev.target.closest('.tours-pv-mark')||ev.target.closest('a')||ev.target.closest('.map-open-fiche')||ev.target.closest('button')))return;
         window.v2MapSelectClient(el.dataset.sk);
         try{
-          var sel=window.v2MapState&&window.v2MapState.selectedKey;
-          q('.client-row[data-sk]').forEach(function(r){
-            var on=!!(sel&&String(sel).indexOf(r.dataset.sk)>=0);
-            r.classList.toggle('map-row-selected',on);
-          });
+          if(typeof window.v2MapHighlightListRow==='function')window.v2MapHighlightListRow(el.dataset.sk);
         }catch(eSel){}
         return;
       }
@@ -6974,7 +6985,10 @@ function renderClientRow(c, quick){
   var quickBtn=quick?_toursProjectQuickHtml(c):'';
   var adresseStr=[c.adresse,c.cp,c.ville,c.dept,c.pays].filter(Boolean).join(', ');
   var waze=quick?('<a class="btn btn-blue btn-sm" style="text-decoration:none;padding:3px 7px;font-size:10px;margin-left:4px;" target="_blank" rel="noopener" href="https://waze.com/ul?q='+encodeURIComponent(adresseStr||c.ville||c.nom||'')+'&navigate=yes" onclick="event.stopPropagation();">🧭</a>'):'';
-  return`<div class="client-row" data-sk="${escH(c._siteKey)}">${pvMark}${quickBtn}<div class="c-info"><div class="c-name">${escH(c.nom)}</div><div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div>${waze}</div></div>`;
+  var nameHtml=quick
+    ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+escH(c._siteKey)+'" title="Ouvrir la fiche">'+escH(c.nom)+'</button>')
+    :('<div class="c-name">'+escH(c.nom)+'</div>');
+  return`<div class="client-row" data-sk="${escH(c._siteKey)}" data-canton="${escH(c.canton||'Sans canton')}" data-ville="${escH(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div>${waze}</div></div>`;
 }
 function renderSiteGroupInfoBox(info){
   if(!info||!info.hasGroup||!info.group)return '';
@@ -10172,7 +10186,10 @@ document.addEventListener('DOMContentLoaded',function(){
     var pvMark=(quick&&typeof _toursPvMarkHtml==='function')?_toursPvMarkHtml(sk):'';
     var quickBtn='';
     if(quick&&typeof _toursProjectQuickHtml==='function') quickBtn=_toursProjectQuickHtml(c);
-    return`<div class="client-row" data-sk="${esc(c._siteKey)}">${pvMark}${quickBtn}<div class="c-info"><div class="c-name">${esc(c.nom)}</div><div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div></div></div>`;
+    var nameHtml=quick
+      ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+esc(c._siteKey)+'" title="Ouvrir la fiche">'+esc(c.nom)+'</button>')
+      :('<div class="c-name">'+esc(c.nom)+'</div>');
+    return`<div class="client-row" data-sk="${esc(c._siteKey)}" data-canton="${esc(c.canton||'Sans canton')}" data-ville="${esc(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div></div></div>`;
   };
 
   // renderTours : implémentation canonique dans le script principal (function renderTours).
@@ -20377,7 +20394,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-010"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-011"></script>
 
 </body>
 </html>
