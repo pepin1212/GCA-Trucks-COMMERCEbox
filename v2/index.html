@@ -52,8 +52,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .tours-proj-quick.none{background:var(--bg4);color:var(--text3);border-color:var(--border)}
 .tours-pv-mark{cursor:pointer;color:var(--text3)}
 .tours-pv-mark.on{background:var(--daf-bg);color:var(--daf);border-color:var(--daf-border)}
-.plan-visit-btn,.plan-col{background:none;border:none;color:inherit;font:inherit;font-weight:800;cursor:pointer;padding:1px 2px;}
-.plan-visit-btn{font-size:9px;border:1px solid var(--border2);border-radius:6px;background:var(--bg3);color:var(--text);max-width:108px;}
+.plan-visit-btn,.plan-col,.immat-visit-btn,.visit-status-btn{background:none;border:none;color:inherit;font:inherit;font-weight:800;cursor:pointer;padding:1px 2px;}
+.plan-visit-btn,.immat-visit-btn,.visit-status-btn{font-size:9px;border:1px solid var(--border2);border-radius:6px;background:var(--bg3);color:var(--text);max-width:120px;}
+.plan-visit-btn.visite,.immat-visit-btn.visite,.visit-status-btn.visite{background:var(--green-bg);color:var(--green);border-color:rgba(58,184,122,.45);}
+.plan-visit-btn.a_visiter,.immat-visit-btn.a_visiter,.visit-status-btn.a_visiter{background:rgba(74,144,217,.14);color:var(--blue);border-color:rgba(74,144,217,.45);}
+.plan-visit-btn.ne_pas,.immat-visit-btn.ne_pas,.visit-status-btn.ne_pas{background:var(--bg4);color:var(--text3);border-color:var(--border);}
 .plan-col.on{color:var(--daf);}
 .plan-score{font-weight:800;color:var(--daf);font-size:12px;}
 .plan-table input[type=checkbox]:disabled{accent-color:var(--text3);opacity:.85;}
@@ -270,6 +273,43 @@ input[type=file]{display:none}
 .gf-sel option{background:var(--bg3);color:var(--text);}
 .brand-logo{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:0;flex-shrink:0}
 .brand-logo svg{display:block;max-height:22px;width:auto}
+/* MAP clients (proximité terrain) */
+#screen-map.screen.active{display:flex;flex-direction:column;overflow:hidden;padding-bottom:calc(var(--nav-h) + 8px);}
+#screen-map .map-top{flex-shrink:0;background:var(--bg2);border-bottom:1px solid var(--border);z-index:5;}
+#screen-map .map-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;}
+#map-canvas{flex:1;min-width:0;min-height:160px;background:var(--bg3);}
+#map-lists{flex-shrink:0;max-height:46%;overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(17,20,24,.98);border-top:1px solid var(--border);z-index:4;}
+.map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
+.map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
+.map-acc-panel{display:none;border-bottom:1px solid var(--border);}
+.map-acc-panel.open{display:block;}
+.map-near-item{display:flex;width:100%;align-items:center;gap:8px;background:transparent;border:none;border-bottom:1px solid var(--border);padding:9px 12px;cursor:pointer;color:inherit;text-align:left;}
+.map-near-item.on{background:var(--daf-bg);}
+.map-near-item .map-near-main{flex:1;min-width:0;}
+.map-extra-dot{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--daf-bg);border:1px solid rgba(232,160,32,.45);color:var(--daf);font-size:9px;font-weight:800;line-height:1;margin-left:4px;vertical-align:middle;}
+.map-client-name{background:none;border:none;padding:0;margin:0;color:var(--text);font:inherit;font-weight:700;font-size:12px;cursor:pointer;text-align:left;text-decoration:underline;text-decoration-color:rgba(232,160,32,.45);text-underline-offset:2px;}
+.map-client-name:active{color:var(--daf);}
+#map-filter-plan.mask-exclude{background:rgba(74,144,217,.16);color:var(--blue);border-color:var(--blue);}
+#map-filter-plan.mask-only{background:#2f78c4;color:#fff;border-color:#8ebcf0;}
+#map-filter-visite.on,#map-filter-a-visiter.on,#map-filter-ne-pas.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
+#map-filter-projet.mask-exclude{background:rgba(58,184,122,.16);color:var(--green);border-color:var(--green);}
+#map-filter-projet.mask-only{background:var(--green);color:#fff;border-color:rgba(58,184,122,.65);}
+.map-visit-select{font-size:10px;padding:3px 6px;max-width:148px;}
+.map-near-item .tours-proj-quick{margin-right:0;flex-shrink:0;}
+.map-pin-barred{position:relative;}
+.map-pin-barred:after{content:'';position:absolute;left:1px;right:1px;top:50%;height:2px;background:#fff;transform:rotate(-35deg);opacity:.9;}
+#map-detail{position:absolute;left:10px;right:10px;bottom:calc(46% + 10px);z-index:6;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:36%;overflow-y:auto;display:none;}
+#map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:7;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
+#map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
+#map-search-wrap{position:relative;z-index:20;}
+#map-geo-track{height:3px;background:var(--bg3);border-radius:2px;overflow:hidden;margin-top:4px;}
+#map-geo-bar{height:100%;width:0;background:var(--daf);transition:width .2s;}
+.map-pin{background:transparent!important;border:none!important;}
+@media (min-width:900px){
+  #screen-map .map-body{flex-direction:row;}
+  #map-lists{width:min(380px,38vw);max-height:none;border-top:none;border-left:1px solid var(--border);}
+  #map-detail{left:10px;right:calc(min(380px,38vw) + 16px);bottom:10px;max-height:42%;}
+}
 </style>
 <!-- HTML BODY -->
 <body>
@@ -374,6 +414,80 @@ input[type=file]{display:none}
   <div id="more-content" style="padding-top:6px;"></div>
 </div>
 
+<div class="screen" id="screen-map">
+  <div class="map-top">
+    <div class="screen-header" style="padding-bottom:6px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div>
+          <div class="screen-title">🗺️ MAP</div>
+          <div class="screen-sub" id="map-geo-status">Ma position et clients à proximité</div>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="gf-btn" id="map-btn-recenter">Me recentrer</button>
+          <button type="button" class="gf-btn" id="map-btn-follow">Suivi OFF</button>
+          <button type="button" class="gf-btn" id="map-btn-clear-search" style="display:none;">↩ Ma position</button>
+          <button type="button" class="gf-btn" id="map-btn-geocode">Relancer le géocodage</button>
+        </div>
+      </div>
+      <div style="padding:0 12px 8px;">
+        <div style="font-size:10px;color:var(--text3);" id="map-geo-lbl">Géocodage en attente</div>
+        <div id="map-geo-track"><div id="map-geo-bar"></div></div>
+      </div>
+    </div>
+    <div id="map-search-wrap">
+      <div class="search-bar" style="margin:0;border-radius:0;border-left:none;border-right:none;border-top:none;">
+        <span>🔍</span>
+        <input type="text" id="map-search" placeholder="Nom, SIRET / n° id, ou adresse…" autocomplete="off">
+        <button type="button" class="btn btn-ghost btn-sm" id="map-search-clear" title="Effacer" style="min-width:30px;height:30px;padding:0;border-radius:50%;font-size:13px;line-height:1;">✕</button>
+      </div>
+      <div id="map-search-dd"></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:5px;padding:6px 12px;align-items:center;">
+      <select id="map-filter-radius" class="form-input" style="width:auto;min-width:88px;padding:4px 7px;font-size:10px;">
+        <option value="5">5 km</option>
+        <option value="10" selected>10 km</option>
+        <option value="25">25 km</option>
+        <option value="50">50 km</option>
+      </select>
+      <select id="map-filter-actifs" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
+        <option value="all">Actifs + inactifs</option>
+        <option value="actifs">Actifs seulement</option>
+        <option value="inactifs">Inactifs seulement</option>
+      </select>
+      <select id="map-filter-profil" class="form-input" style="width:auto;min-width:110px;padding:4px 7px;font-size:10px;">
+        <option value="">Tous types</option>
+      </select>
+      <select id="map-filter-vendeur" class="form-input" style="width:auto;min-width:110px;padding:4px 7px;font-size:10px;">
+        <option value="">Tous vendeurs</option>
+      </select>
+      <button type="button" class="btn btn-sm" id="map-filter-plan" title="ON = seulement Plan de ventes · OFF = hors Plan · neutre = tous">Plan</button>
+      <button type="button" class="btn btn-sm" id="map-filter-projet" title="ON = avec projet (en cours ou futur) · OFF = sans projet · neutre = tous">Projet</button>
+      <span style="font-size:9px;color:var(--text3);margin-left:2px;">Visite:</span>
+      <button type="button" class="gf-chip" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
+      <button type="button" class="gf-chip" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
+      <button type="button" class="gf-chip" id="map-filter-ne-pas" data-visit="ne_pas" title="Afficher Ne pas visiter">Ne pas visiter</button>
+    </div>
+  </div>
+  <div class="map-body">
+    <div id="map-canvas" role="application" aria-label="Carte des clients"></div>
+    <div id="map-offline-note"></div>
+    <div id="map-detail"></div>
+    <div id="map-lists">
+      <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
+        <span>À proximité de moi</span>
+        <span class="map-acc-meta" id="map-acc-me-meta">—</span>
+      </button>
+      <div class="map-acc-panel open" id="map-panel-me"></div>
+      <button type="button" class="map-acc-btn" id="map-acc-search" style="display:none;" aria-expanded="false">
+        <span>À proximité de la recherche</span>
+        <span class="map-acc-meta" id="map-acc-search-meta">—</span>
+      </button>
+      <div class="map-acc-panel" id="map-panel-search"></div>
+      <div id="map-fail-list" style="display:none;padding:8px 12px;border-top:1px solid var(--border);"></div>
+    </div>
+  </div>
+</div>
+
 <div class="screen" id="screen-plan">
   <div class="screen-header">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -408,6 +522,7 @@ input[type=file]{display:none}
   <div class="nav-item active" data-screen="marche"><span class="nav-icon">&#128202;</span><span class="nav-label">March&#233;</span></div>
   <div class="nav-item" data-screen="plan"><span class="nav-icon">🎯</span><span class="nav-label">Plan</span></div>
   <div class="nav-item" data-screen="tours"><span class="nav-icon">&#128506;</span><span class="nav-label">Tourn&#233;es</span></div>
+  <div class="nav-item" data-screen="map"><span class="nav-icon">🗺️</span><span class="nav-label">MAP</span></div>
   <div class="nav-item" data-screen="affaires"><span class="nav-icon">🔥</span><span class="nav-label">Affaires</span></div>
   <div class="nav-item" data-screen="livraisons"><span class="nav-icon">🚚</span><span class="nav-label">Livraisons</span></div>
   <div class="nav-item" data-screen="activite"><span class="nav-icon">📋</span><span class="nav-label">Activité</span></div>
@@ -469,7 +584,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-activite-export-002';
+const APP_BUILD='2026-12-05-v2-map-007';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1306,6 +1421,11 @@ const GF = {
     };
     try{if(typeof window.v2GetPlanWorkView==='function')out.plan=window.v2GetPlanWorkView();}catch(e){}
     try{if(typeof window.v2GetImmatWorkView==='function')out.immat=window.v2GetImmatWorkView();}catch(e){}
+    try{
+      var stMap=getAppSettings();
+      if(stMap&&stMap.workViews&&stMap.workViews.map)out.map=stMap.workViews.map;
+      else if(window.v2MapState)out.map={radiusKm:window.v2MapState.radiusKm,search:window.v2MapState.search,profil:window.v2MapState.profil,vendeur:window.v2MapState.vendeur,actifs:window.v2MapState.actifs,listOpen:window.v2MapState.listOpen};
+    }catch(e){}
     return out;
   };
   window.v2ApplyWorkViews=function(views){
@@ -1320,7 +1440,7 @@ const GF = {
         var st=getAppSettings();
         if(!st.workViews)st.workViews={};
         var dirty=false;
-        ['marche','tours','plan','affaires','commissions','projets'].forEach(function(k){
+        ['marche','tours','plan','affaires','commissions','projets','map'].forEach(function(k){
           if(views[k] && !st.workViews[k]){st.workViews[k]=views[k]; dirty=true;}
         });
         if(views.immat && !st.immatWorkView){st.immatWorkView=views.immat; dirty=true;}
@@ -4684,6 +4804,8 @@ function wfPasProjet(tva,nom,sk){
       closeSheet();
       if(currentScreen==='tours')renderTours();
       if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true});
+      if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();
+      try{if(typeof window.v2NotifyDataChanged==='function')window.v2NotifyDataChanged({source:'workflow',kinds:['crm','project'],sk:sk||'',tva:tva||'',refreshSheet:false,buildIndex:false});}catch(eN){}
     }}
   ]);
 }
@@ -4701,7 +4823,10 @@ function wfSimpleVisite(tva,nom,sk){
       try{if(window.cbLogActivity)window.cbLogActivity({type:'SIMPLE_VISITE',clientNom:nom,tva:tva,siteKey:sk||'',status:'VISITE',description:cmt||'Visite client',commentaire:cmt,date:now});}catch(e){}
       autoSave();
       toast('Visite enregistrée');
-      if(sk)openSiteSheet(sk);else openClientSheet(tva);
+      if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();
+      else if(sk)openSiteSheet(sk);else openClientSheet(tva);
+      if(currentScreen==='tours')renderTours();
+      try{if(typeof window.v2NotifyDataChanged==='function')window.v2NotifyDataChanged({source:'workflow',kinds:['crm'],sk:sk||'',tva:tva||'',refreshSheet:false,buildIndex:false});}catch(eN){}
     }}
   ]);
 }
@@ -4751,9 +4876,14 @@ function wfProjetDetecte(tva,nom,sk){
       autoSave();
       toast(`Projet ${type} enregistré`);
       closeModal();
-      if(sk)openSiteSheet(sk);else openClientSheet(tva);
+      if(currentScreen==='map'&&typeof window.v2RenderMap==='function'){
+        window.v2RenderMap();
+      }else{
+        if(sk)openSiteSheet(sk);else openClientSheet(tva);
+      }
       if(currentScreen==='projets')renderProjets();
       if(currentScreen==='tours')renderTours();
+      try{if(typeof window.v2NotifyDataChanged==='function')window.v2NotifyDataChanged({source:'workflow',kinds:['project'],sk:sk||'',tva:tva||'',refreshSheet:false,buildIndex:false});}catch(eN){}
     };
   };
 
@@ -5063,6 +5193,7 @@ function renderScreen(name){
     case 'home':
     case 'pdm': renderMarche(); break;
     case 'tours': renderTours(); break;
+    case 'map': if(typeof window.v2RenderMap==='function')window.v2RenderMap(); break;
     case 'projets': if(typeof window.renderAffaires==='function')window.renderAffaires(); break;
     case 'qualite': renderQualite(); break;
     case 'more': renderMore(); break;
@@ -5451,7 +5582,7 @@ function openSiteSheet(sk){
       <div style="font-size:11px;color:var(--text3);">${escH(c.ville||'—')} · ${escH(c.canton||'—')}</div>
       <div style="font-size:10px;color:var(--text3);margin-top:2px;">TVA: ${escH(c.tva||'—')} · SIRET: ${escH(c.siret||'—')}${renderSiegeVerificationMicro(svVerif.siret,'SIRET conforme au siège registre vérifié','SIRET différent du siège registre vérifié')}</div>
       <div style="font-size:10px;color:var(--text3);">Profil: ${escH(c.profil||'—')} · Pays: ${escH(c.pays||'—')} · Dept: ${escH(c.dept||'—')} · Vendeur: ${escH(c.vendeur||'—')}</div>
-      <div style="font-size:10px;color:var(--text3);">Groupement: ${escH(c.groupement||'—')} · État prospection: <strong>${escH(getSiteEtatProspection(sk,c)||'—')}</strong>${c.tel?' · Tél: '+escH(c.tel):''}</div>
+      <div style="font-size:10px;color:var(--text3);">Groupement: ${escH(c.groupement||'—')} · Statut visite: <strong style="color:${visitStatusMeta(getSiteEtatProspection(sk,c)).color}">${escH(visitStatusLabel(getSiteEtatProspection(sk,c)))}</strong>${c.tel?' · Tél: '+escH(c.tel):''}</div>
       ${adresseStr?`<div style="font-size:10px;color:var(--text3);margin-top:1px;">📍 ${escH(adresseStr)}${renderSiegeVerificationMicro(svVerif.addr,'Adresse conforme au siège registre vérifié','Adresse différente du siège registre vérifié')}</div>`:''}
       <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-fiche" style="margin-top:6px;">Modifier la fiche</button>
       <div class="c-badges" style="margin-top:5px;">${badges.join('')}</div>
@@ -5494,7 +5625,11 @@ function openSiteSheet(sk){
   bindCompanyVerificationSheet(sk,c);
   safeOn('tog-exclu-client','change',function(){setClientExcludedState(c,this.checked,sk);toast(this.checked?'Client exclu':'Client réintégré');});
   safeOn('tog-urgent-client','change',function(){saveExclusionRec(c,{urgent:this.checked,manualUrgent:true});buildIndex();if(currentScreen==='tours')renderTours();toast(this.checked?'Client urgent':'Urgence retirée');});
-  safeOn('site-etat-prosp','change',function(){setSiteEtatProspection(sk,this.value);toast('État prospection enregistré');});
+  safeOn('site-etat-prosp','change',function(){
+    window._v2NotifySource='sheet';
+    try{setSiteEtatProspection(sk,this.value);}finally{window._v2NotifySource='';}
+    toast('Statut visite enregistré');
+  });
   let parcVisible=false;
   safeOn('btn-toggle-parc','click',function(){parcVisible=!parcVisible;var pl=$('parc-list');if(pl)pl.style.display=parcVisible?'block':'none';this.textContent=parcVisible?'Réduire ▲':'Développer ▼';bindSheetEvents();});
   safeOn('btn-add-contact','click',function(){addContactToSite(sk);});
@@ -6411,7 +6546,7 @@ const IMPORT_DIAG_RULES = {
     {key:'dept', label:'Département', critical:false, aliases:['DEPARTEMENT','DÉPARTEMENT','DEPT','CODE DEPARTEMENT','CODE DÉPARTEMENT']},
     {key:'adresse', label:'Adresse', critical:false, aliases:['RUE','ADRESSE','ADRESSE CLIENT','ADRESSE SITE','ADRESSE ETABLISSEMENT']},
     {key:'groupement', label:'Groupement', critical:false, aliases:['GROUPEMENT','GROUPEMENT CLIENT','GROUPMENT','GROUPE CLIENT','GROUPE']},
-    {key:'etatProspection', label:'État prospection', critical:false, aliases:['ETAT PROSPECTION','ÉTAT PROSPECTION','ETAT_PROSPECTION','STATUT PROSPECTION','STATUT_PROSPECTION','PROSPECTION']}
+    {key:'etatProspection', label:'Statut visite', critical:false, aliases:['ETAT PROSPECTION','ÉTAT PROSPECTION','ETAT_PROSPECTION','STATUT PROSPECTION','STATUT_PROSPECTION','PROSPECTION']}
   ],
   immat: [
     {key:'tva', label:'TVA client', critical:true, aliases:['CLIENT/N° TVA','N° TVA','TVA','NTVA']},
@@ -6477,11 +6612,179 @@ function renderImportDiagnostics(){
   }catch(e){console.error('renderImportDiagnostics',e);return '<div class="card quality-section"><div class="card-title">🧭 Diagnostic import</div><p style="font-size:11px;color:var(--text2);">Diagnostic temporairement indisponible.</p></div>';}
 }
 
-const ETAT_PROSPECTION_OPTIONS=['À prospecter','Prospecté','Ne pas prospecter'];
+/**
+ * Statut visite (réf. fiche client).
+ * Valeurs STOCKÉES inchangées : Prospecté / À prospecter / Ne pas prospecter
+ * Libellés UI partout : Visité / À visiter / Ne pas visiter
+ */
+const VISIT_STATUS_OPTIONS=[
+  {value:'Prospecté',label:'Visité',key:'visite',color:'var(--green)',marker:'#3ab87a',barred:false},
+  {value:'À prospecter',label:'À visiter',key:'a_visiter',color:'var(--blue)',marker:'#4a90d9',barred:false},
+  {value:'Ne pas prospecter',label:'Ne pas visiter',key:'ne_pas',color:'var(--text3)',marker:'#606880',barred:true}
+];
+const ETAT_PROSPECTION_OPTIONS=VISIT_STATUS_OPTIONS.map(function(o){return o.value;});
 function normalizeEtatProspection(v){v=String(v||'').trim(); if(!v)return ''; var n=norm(v); if(/NE\s*PAS\s*VISIT|NE\s*PAS\s*PROSPECT|NON\s*PROSPECT|STOP|BLACKLIST|A\s*NE\s*PAS/.test(n))return 'Ne pas prospecter'; if(n==='A VISITER'||n==='A PROSPECTER'||/PROSPECTER/.test(n))return 'À prospecter'; if(/PROSPECTE|DEJA\s*PROSPECT|VISITE|TERMINE|TRAITE|FAIT|QUALIFIE/.test(n))return 'Prospecté'; if(/NOUVEAU|A\s*RELANCER|RELANCE|RELANCER|EN\s*COURS|TRAVAIL/.test(n))return 'À prospecter'; return v;}
-function renderEtatProspectionSelect(id,value){value=normalizeEtatProspection(value); var html='<select class="form-input" id="'+id+'" style="font-size:11px;padding:5px 7px;"><option value="">État prospection</option>'; ETAT_PROSPECTION_OPTIONS.forEach(function(o){html+='<option value="'+escH(o)+'"'+(value===o?' selected':'')+'>'+escH(o)+'</option>';}); if(value&&ETAT_PROSPECTION_OPTIONS.indexOf(value)<0)html+='<option value="'+escH(value)+'" selected>'+escH(value)+' (importé)</option>'; return html+'</select>'; }
+function visitStatusMeta(v){
+  v=normalizeEtatProspection(v);
+  for(var i=0;i<VISIT_STATUS_OPTIONS.length;i++){if(VISIT_STATUS_OPTIONS[i].value===v)return VISIT_STATUS_OPTIONS[i];}
+  if(!v)return {value:'',label:'—',key:'',color:'var(--text3)',marker:null,barred:false};
+  return {value:v,label:v,key:'',color:'var(--text3)',marker:null,barred:false};
+}
+function visitStatusLabel(v){return visitStatusMeta(v).label;}
+function visitStatusPairs(){return VISIT_STATUS_OPTIONS.map(function(o){return [o.value,o.label];});}
+function renderVisitStatusSelect(id,value,opts){
+  opts=opts||{};
+  value=normalizeEtatProspection(value);
+  var cls=opts.className||'form-input';
+  var style=opts.style!=null?opts.style:'font-size:11px;padding:5px 7px;';
+  var empty=opts.emptyLabel!=null?opts.emptyLabel:'—';
+  var attrs=opts.attrs||'';
+  var html='<select class="'+cls+'"'+(id?' id="'+id+'"':'')+attrs+(style?' style="'+style+'"':'')+'><option value="">'+escH(empty)+'</option>';
+  VISIT_STATUS_OPTIONS.forEach(function(o){
+    html+='<option value="'+escH(o.value)+'"'+(value===o.value?' selected':'')+'>'+escH(o.label)+'</option>';
+  });
+  if(value&&ETAT_PROSPECTION_OPTIONS.indexOf(value)<0)html+='<option value="'+escH(value)+'" selected>'+escH(value)+' (importé)</option>';
+  return html+'</select>';
+}
+function renderEtatProspectionSelect(id,value){
+  return renderVisitStatusSelect(id,value,{emptyLabel:'Statut visite'});
+}
+function renderVisitStatusButtonHtml(sk,value,opts){
+  opts=opts||{};
+  var m=visitStatusMeta(value);
+  var cls=(opts.className||'visit-status-btn')+(m.key?' '+m.key:'');
+  return '<button type="button" class="'+cls+'" data-sk="'+escH(sk||'')+'"'+(opts.extraAttrs||'')+'>'+escH(m.label)+'</button>';
+}
+function renderVisitStatusMenuHtml(cur,optClass){
+  optClass=optClass||'visit-vopt';
+  cur=normalizeEtatProspection(cur);
+  var html='<button type="button" class="'+optClass+'" data-val="" style="display:block;width:100%;text-align:left;padding:9px 12px;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;">—</button>';
+  VISIT_STATUS_OPTIONS.forEach(function(o){
+    html+='<button type="button" class="'+optClass+'" data-val="'+escH(o.value)+'" style="display:block;width:100%;text-align:left;padding:9px 12px;background:'+(cur===o.value?'var(--daf-bg)':'none')+';border:none;border-bottom:1px solid var(--border);color:'+o.color+';font-size:12px;font-weight:700;">'+escH(o.label)+'</button>';
+  });
+  return html;
+}
+window.VISIT_STATUS_OPTIONS=VISIT_STATUS_OPTIONS;
+window.visitStatusMeta=visitStatusMeta;
+window.visitStatusLabel=visitStatusLabel;
+window.visitStatusPairs=visitStatusPairs;
+window.renderVisitStatusSelect=renderVisitStatusSelect;
+window.renderVisitStatusButtonHtml=renderVisitStatusButtonHtml;
+window.renderVisitStatusMenuHtml=renderVisitStatusMenuHtml;
 function getSiteEtatProspection(sk,c){var st=getAppSettings();return normalizeEtatProspection((st.siteEtatProspection&&st.siteEtatProspection[sk]) || (c&&c.etatProspection) || '');}
-function setSiteEtatProspection(sk,val){var st=getAppSettings();if(!st.siteEtatProspection)st.siteEtatProspection={};st.siteEtatProspection[sk]=normalizeEtatProspection(val);saveAppSettings(st);}
+function setSiteEtatProspection(sk,val){
+  var st=getAppSettings();
+  if(!st.siteEtatProspection)st.siteEtatProspection={};
+  st.siteEtatProspection[sk]=normalizeEtatProspection(val);
+  saveAppSettings(st);
+  try{
+    if(typeof window.v2NotifyDataChanged==='function'){
+      window.v2NotifyDataChanged({
+        source: window._v2NotifySource || 'prospection',
+        kinds: ['visit'],
+        sk: sk
+      });
+    }
+  }catch(e){}
+}
+
+/** Invalide le cache géocode d’un site (adresse principale et/ou complémentaires). */
+window.v2InvalidateGeoForSite=function(sk, opts){
+  opts=opts||{};
+  if(!sk)return false;
+  var st=getAppSettings();
+  var changed=false;
+  if(!st.geoCache||typeof st.geoCache!=='object')st.geoCache={};
+  Object.keys(st.geoCache).forEach(function(k){
+    var hit=false;
+    if(!opts.extrasOnly && k==='site:'+sk)hit=true;
+    if(String(k).indexOf('extra:'+sk+':')===0)hit=true;
+    if(hit){delete st.geoCache[k];changed=true;}
+  });
+  if(!opts.extrasOnly){
+    try{
+      var clients=DB.getClients()||[];
+      var ci=false;
+      for(var i=0;i<clients.length;i++){
+        var csk=clients[i]._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(clients[i]):'');
+        if(csk===sk && (clients[i].geoLat!=null || clients[i].geoAddrKey)){
+          delete clients[i].geoLat; delete clients[i].geoLng; delete clients[i].geoAt;
+          delete clients[i].geoScore; delete clients[i].geoQuality; delete clients[i].geoAddrKey;
+          ci=true;
+        }
+      }
+      if(ci){DB.saveClients(clients);changed=true;}
+    }catch(e){}
+  }
+  if(changed){
+    DB.saveSettings(st);
+    if(!opts.skipAutoSave){
+      try{if(localStorage.getItem('daf_v2_cloud_apply')!=='1' && typeof autoSave==='function')autoSave();}catch(e2){}
+    }
+  }
+  return changed;
+};
+
+/**
+ * Bus de synchronisation inter-pages (MAP ↔ fiche ↔ Tournée ↔ Plan…).
+ * detail: { source, kinds[], sk, tva, regeocode, refreshSheet, buildIndex }
+ */
+window.v2NotifyDataChanged=function(detail){
+  detail=detail||{};
+  if(window._v2NotifyBusy)return;
+  window._v2NotifyBusy=true;
+  try{
+    var kinds=detail.kinds||[];
+    var sk=detail.sk||'';
+    var source=detail.source||'';
+    var needIndex=detail.buildIndex===true || kinds.some(function(k){
+      return ['client','project','crm','vehicle','group','cloud','delete'].indexOf(k)>=0;
+    });
+    if(needIndex){
+      try{if(typeof invalidateCache==='function')invalidateCache();}catch(e){}
+      if(detail.buildIndex!==false){
+        try{if(typeof buildIndex==='function')buildIndex();}catch(e2){}
+      }
+    }
+    if(sk && (kinds.indexOf('address')>=0 || kinds.indexOf('delete')>=0)){
+      try{window.v2InvalidateGeoForSite(sk,{skipAutoSave:true});}catch(e3){}
+    }else if(sk && kinds.indexOf('extra')>=0){
+      try{window.v2InvalidateGeoForSite(sk,{extrasOnly:true,skipAutoSave:true});}catch(e4){}
+    }
+    var sheet=$('sheet');
+    if(detail.refreshSheet!==false && sk && sheet && sheet.classList.contains('open') && source!=='sheet'){
+      try{if(typeof openSiteSheet==='function')openSiteSheet(sk);}catch(e5){}
+    }
+    var scr=(typeof currentScreen!=='undefined')?currentScreen:'';
+    var isVisit=kinds.indexOf('visit')>=0;
+    if(scr==='map' && source!=='map'){
+      try{
+        if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh(detail);
+        else if(typeof window.v2RenderMap==='function')window.v2RenderMap();
+      }catch(e6){}
+    }
+    if(isVisit){
+      try{
+        if(scr==='immat' && source!=='immat' && typeof renderImmat==='function')renderImmat({keepScroll:true,tableOnly:true,refreshFlags:true});
+        else if(scr==='plan' && source!=='plan' && typeof window.renderPlanVentes==='function')window.renderPlanVentes({keepScroll:true});
+        else if(scr==='tours' && source!=='tours' && typeof renderTours==='function')renderTours();
+      }catch(eVisit){}
+    }else if(source==='map' || source==='workflow' || source==='cloud'){
+      // MAP (ou workflow) a écrit → rafraîchir les écrans métier visibles
+      try{
+        if(scr==='tours' && typeof renderTours==='function')renderTours();
+        else if(scr==='immat' && typeof renderImmat==='function')renderImmat({keepScroll:true});
+        else if(scr==='plan' && typeof window.renderPlanVentes==='function')window.renderPlanVentes();
+        else if(scr==='projets' && typeof renderProjets==='function')renderProjets();
+        else if(scr==='affaires' && typeof renderAffaires==='function')renderAffaires();
+        else if(scr==='marche' && typeof renderMarche==='function'){invalidateCache();renderMarche();}
+        else if(scr==='commissions' && typeof renderCommissions==='function')renderCommissions();
+      }catch(e7){}
+    }
+  }finally{
+    window._v2NotifyBusy=false;
+  }
+};
 
 // ===== VÉRIFICATION REGISTRE OFFICIEL (résistant aux imports — stocké dans settings) =====
 function companyVerificationKey(c){
@@ -6992,7 +7295,7 @@ function renderQualite(){
   html+=_qualityBlock('Sites sans adresse',clients.filter(c=>!c.adresse),_clientLine,'warn');
   html+=_qualityBlock('Sites sans profil commercial',clients.filter(c=>!c.profil),_clientLine,'warn');
   html+=_qualityBlock('Sites sans groupement',clients.filter(c=>!c.groupement),_clientLine,'warn');
-  html+=_qualityBlock('Sites sans état prospection',clients.filter(c=>!getSiteEtatProspection(makeSiteKey(c),c)),_clientLine,'warn');
+  html+=_qualityBlock('Sites sans statut visite',clients.filter(c=>!getSiteEtatProspection(makeSiteKey(c),c)),_clientLine,'warn');
   html+='</div>';
   html+='<div class="card quality-section"><div class="card-title">🚛 Qualité véhicules</div>';
   html+=_qualityBlock('Véhicules sans TVA',vehicles.filter(v=>!v.tva),_vehicleLine,'err');
@@ -7013,9 +7316,9 @@ function renderQualite(){
   html+=_qualityBlock('Flotte coordonnée',clients.filter(isFlotteCoordonnee),function(c){return _clientLine(c)+' / Profil: '+escH(c.profil||'');},'ok');
   html+='<div class="diag-row"><span class="diag-lbl">Profils distincts</span><span class="diag-val">'+profils.length+'</span></div><div style="font-size:10px;color:var(--text3);line-height:1.5;">'+(profils.map(escH).join(' · ')||'Aucun profil détecté')+'</div>';
   html+='</div>';
-  html+='<div class="card quality-section"><div class="card-title">🧩 Groupements / états prospection</div>';
+  html+='<div class="card quality-section"><div class="card-title">🧩 Groupements / statuts visite</div>';
   html+='<div class="diag-row"><span class="diag-lbl">Groupements distincts</span><span class="diag-val">'+groupements.length+'</span></div><div style="font-size:10px;color:var(--text3);line-height:1.5;margin-bottom:8px;">'+(groupements.map(escH).join(' · ')||'Aucun groupement détecté')+'</div>';
-  html+='<div class="diag-row"><span class="diag-lbl">États prospection distincts</span><span class="diag-val">'+etats.length+'</span></div><div style="font-size:10px;color:var(--text3);line-height:1.5;">'+(etats.map(escH).join(' · ')||'Aucun état prospection détecté')+'</div>';
+  html+='<div class="diag-row"><span class="diag-lbl">Statuts visite distincts</span><span class="diag-val">'+etats.length+'</span></div><div style="font-size:10px;color:var(--text3);line-height:1.5;">'+(etats.map(function(e){return escH(typeof visitStatusLabel==='function'?visitStatusLabel(e):e);}).join(' · ')||'Aucun statut visite détecté')+'</div>';
   html+='</div>';
   $('more-content').innerHTML=html;
   safeOn('btn-create-group','click',createManualGroup);
@@ -7189,6 +7492,19 @@ function _persistClientFiche(c, matchKey){
     var keys=[sk, matchKey, old.manualKey, old.ficheMatchKey, old._siteKey, makeSiteKey(old)];
     renamed=_renameLinkedClientRecords(old.nom, c.nom, keys, c.tva||old.tva||'');
   }
+  var addrChanged=!old || String(old.adresse||'')!==String(c.adresse||'') || String(old.cp||'')!==String(c.cp||'') || String(old.ville||'')!==String(c.ville||'');
+  try{
+    if(typeof window.v2NotifyDataChanged==='function'){
+      window.v2NotifyDataChanged({
+        source: window._v2NotifySource || 'fiche',
+        kinds: addrChanged ? ['client','address'] : ['client'],
+        sk: sk,
+        tva: c.tva || (old && old.tva) || '',
+        regeocode: !!addrChanged,
+        buildIndex: false
+      });
+    }
+  }catch(e){}
   return renamed;
 }
 function _ficheFormHtml(c, creating){
@@ -8071,11 +8387,11 @@ function _renderQualiteBody(){
   html+=_qualityBlockAction('Sites sans adresse',sansAdresse,_qualitySiteItem,'warn');
   html+='</div>';
   html+=_splitBlock('🏷 Groupement', 'Sites avec groupement', avecGroupement, 'Sites sans groupement', sansGroupement, _qualitySiteItem);
-  html+=_splitBlock('📞 État prospection', 'Sites avec état prospection', avecEtat, 'Sites sans état prospection', sansEtat, _qualitySiteItem);
+  html+=_splitBlock('📞 Statut visite', 'Sites avec statut visite', avecEtat, 'Sites sans statut visite', sansEtat, _qualitySiteItem);
   html+='<div class="card quality-section"><div class="card-title">📚 Valeurs détectées</div>';
   html+='<div class="diag-row"><span class="diag-lbl">Profils commerciaux</span><span class="diag-val d-ok">'+escH(profils.slice(0,20).join(' · ')||'—')+(profils.length>20?' …':'')+'</span></div>';
   html+='<div class="diag-row"><span class="diag-lbl">Groupements</span><span class="diag-val d-ok">'+escH(groupements.slice(0,20).join(' · ')||'—')+(groupements.length>20?' …':'')+'</span></div>';
-  html+='<div class="diag-row"><span class="diag-lbl">États prospection</span><span class="diag-val d-ok">'+escH(etats.slice(0,20).join(' · ')||'—')+(etats.length>20?' …':'')+'</span></div></div>';
+  html+='<div class="diag-row"><span class="diag-lbl">Statuts visite</span><span class="diag-val d-ok">'+escH(etats.map(function(e){return (typeof visitStatusLabel==='function'?visitStatusLabel(e):e);}).slice(0,20).join(' · ')||'—')+(etats.length>20?' …':'')+'</span></div></div>';
   html+='<div class="card quality-section"><div class="card-title">🚛 Qualité véhicules</div>';
   html+=_qualityBlockAction('Véhicules sans TVA',vehNoTva,_qualityVehicleItem,'err');
   html+=_qualityBlockAction('Véhicules sans fiche client rattachée',vehNoClient,_qualityVehicleItem,'err');
@@ -8123,7 +8439,7 @@ renderModeEmploi = function(){
   html+='<h3>2. Page MARCHÉ</h3><div class="box"><p><strong>Rôle :</strong> analyser le marché global à partir des immatriculations.</p><ul><li><strong>Parc total :</strong> nombre de véhicules retenus dans le périmètre marché.</li><li><strong>DAF :</strong> véhicules dont la marque est reconnue DAF.</li><li><strong>DAF à renouveler :</strong> DAF possédés et dans la fenêtre de renouvellement.</li><li><strong>Hors DAF à renouveler :</strong> véhicules concurrents possédés et renouvelables.</li><li><strong>Hors Flotte NAT. :</strong> activé = les profils Flotte Nationale sont retirés de l’analyse.</li><li><strong>Graphique Marque × Année :</strong> permet de voir les immatriculations par marque et par année. En cliquant une cellule, tu obtiens la liste des véhicules et tu peux ouvrir la fiche client/site rattachée.</li></ul></div>';
   html+='<h3>3. Page TOURNÉES</h3><div class="box"><p><strong>Rôle :</strong> préparer l’action terrain. La page affiche les fiches Site, classées par Canton puis Ville.</p><ul><li><strong>Tout fermé par défaut :</strong> seuls les cantons apparaissent.</li><li><strong>Clic canton :</strong> affiche les villes.</li><li><strong>Clic ville :</strong> affiche les sites.</li><li><strong>Tout ouvrir :</strong> déplie cantons, villes et sites.</li><li><strong>Tout fermer :</strong> replie toute la liste.</li><li><strong>Tous :</strong> revient à la cible générale sans modifier les masques tri-état.</li><li><strong>Avec DAF :</strong> affiche les sites possédant au moins un DAF actif.</li><li><strong>Sans DAF :</strong> affiche les sites sans DAF actif.</li><li><strong>Urgents :</strong> affiche les sites avec badge URGENT.</li><li><strong>Flotte :</strong> affiche uniquement les profils contenant Flotte.</li><li><strong>Masques tri-état :</strong> Exclus · Accessible OFF · Inactifs · Projets · Sites sec. — Neutre / OFF orange / ON vert. Exclus neutre par défaut ; Inactifs, Projets et Sites sec. OFF par défaut.</li></ul></div>';
   html+='<h3>4. Règles de renouvellement</h3><ul><li><strong>Tracteur :</strong> renouvelable de 4 à 6 ans inclus.</li><li><strong>Porteur :</strong> renouvelable de 5 à 7 ans inclus.</li><li><strong>DAF et concurrence :</strong> même règle.</li><li><strong>Véhicule trop vieux :</strong> sort de la cible renouvellement.</li><li><strong>Véhicule NON possédé :</strong> reste historique mais ne compte plus dans renouvellement, score ou activité.</li></ul>';
-  html+='<h3>5. Fiche Site</h3><div class="box"><p><strong>Rôle :</strong> fiche terrain rapide.</p><ul><li>Affiche nom, ville, adresse, TVA, SIRET, profil commercial, pays, département, vendeur, groupement, état prospection.</li><li><strong>Boutons rapides :</strong> Copier adresse, Copier SIRET, Waze, Voir groupe.</li><li><strong>Contacts :</strong> nom, prénom, téléphone, mail, poste. Informatif uniquement.</li><li><strong>État prospection :</strong> liste déroulante : À prospecter, Prospecté, Ne pas prospecter. Cette valeur est sauvegardée et résistante à l’import.</li><li><strong>Parc véhicules :</strong> replié par défaut pour garder la fiche rapide.</li><li><strong>Projet détecté / Pas de projet :</strong> alimente la page PROJETS et le masquage dans TOURNÉES.</li></ul></div>';
+  html+='<h3>5. Fiche Site</h3><div class="box"><p><strong>Rôle :</strong> fiche terrain rapide.</p><ul><li>Affiche nom, ville, adresse, TVA, SIRET, profil commercial, pays, département, vendeur, groupement, statut visite.</li><li><strong>Boutons rapides :</strong> Copier adresse, Copier SIRET, Waze, Voir groupe.</li><li><strong>Contacts :</strong> nom, prénom, téléphone, mail, poste. Informatif uniquement.</li><li><strong>Statut visite :</strong> liste déroulante : Visité, À visiter, Ne pas visiter (même statut que MAP / IMMAT / Plan). Valeur sauvegardée et résistante à l’import.</li><li><strong>Parc véhicules :</strong> replié par défaut pour garder la fiche rapide.</li><li><strong>Projet détecté / Pas de projet :</strong> alimente la page PROJETS et le masquage dans TOURNÉES.</li></ul></div>';
   html+='<h3>6. Fiche Groupe</h3><ul><li><strong>Créer groupe :</strong> depuis QUALITÉ, bouton + Créer groupe.</li><li><strong>Ajouter site :</strong> recherche par nom, ville, TVA ou SIRET, puis Ajouter au groupe.</li><li><strong>Site principal :</strong> un seul site principal possible. Il porte les KPI consolidés du groupe.</li><li><strong>Site secondaire :</strong> consultable, mais ne double pas les KPI.</li><li><strong>Décisionnaire :</strong> informatif uniquement. N’influence aucun KPI, score ou filtre.</li><li><strong>Supprimer groupe :</strong> retire les badges GROUPE / Site principal / Site secondaire des fiches concernées.</li></ul>';
   html+='<h3>7. Page QUALITÉ</h3><div class="box"><p><strong>Rôle :</strong> contrôler les erreurs et vérifier les données.</p><ul><li>Diagnostic colonnes importées CRM et immatriculations.</li><li>Sites sans vendeur, pays, département, TVA, SIRET, profil ou adresse.</li><li>Sites avec/sans groupement.</li><li>Sites avec/sans état prospection.</li><li>Véhicules sans date, marque, type, plaque, TVA ou fiche client.</li><li>Doublons suspects TVA + plaque.</li><li>Flottes, exclus, inactifs.</li><li>Groupes automatiques et manuels.</li><li>Chaque ligne client permet d’ouvrir la fiche Site.</li></ul></div>';
   html+='<h3>8. Import Excel clic par clic</h3><ol><li>Aller dans PLUS.</li><li>Cliquer sur la zone d’import CRM.</li><li>Sélectionner le fichier CRM dans iCloud Drive.</li><li>La fenêtre de filtre apparaît.</li><li>Tu peux cocher vendeur, pays ou département. Si tu ne coches rien, tout est importé.</li><li>Regarder l’aperçu du nombre de lignes.</li><li>Cliquer Importer tout ou Importer avec critères.</li><li>Faire ensuite la même opération pour le fichier Immatriculations.</li><li>Aller dans QUALITÉ → Diagnostic colonnes pour vérifier les colonnes détectées.</li></ol>';
@@ -8238,13 +8554,13 @@ renderModeEmploi = function(){
     sec('4. KPI TOURNÉES — formules et effet groupes', '<p><strong>Clients/Sites affichés :</strong> nombre de lignes Site visibles.</p><p><strong>Parc :</strong> somme des véhicules des sites seuls + véhicules consolidés dans les sites principaux de groupe.</p><p><strong>DAF à renouveler :</strong> somme des véhicules DAF renouvelables sur le périmètre actif.</p><p><strong>Concurrence à renouveler :</strong> somme des véhicules hors DAF renouvelables.</p><p><strong>Important :</strong> les sites secondaires ne comptent jamais directement dans les KPI. Leur parc remonte dans le site principal du groupe pour éviter tout doublon.</p>');
     sec('5. Règles renouvellement', '<p><strong>Tracteur :</strong> renouvelable de 4 à 5 ans inclus.</p><p><strong>Porteur :</strong> renouvelable de 5 à 6 ans inclus.</p><p><strong>Même poids :</strong> un DAF et un concurrent renouvelable ont la même importance.</p><p><strong>Véhicule trop vieux :</strong> au-delà de la fenêtre, il sort du renouvellement.</p><p><strong>Type à vérifier :</strong> châssis non reconnu comme tracteur/porteur — compté dans le parc Marché, fenêtre tracteur pour le renouvellement, liste détaillée dans ⚙️ Qualité.</p>');
     sec('6. Badges — définition et critère', '<p><strong>DAF :</strong> au moins un DAF actif.</p><p><strong>DAF RENOUV. :</strong> au moins un DAF renouvelable.</p><p><strong>CONC. RENOUV. :</strong> au moins un véhicule concurrent renouvelable.</p><p><strong>URGENT :</strong> priorité manuelle/information terrain.</p><p><strong>FLOTTE RÉGIO. / COORD. / NAT. :</strong> selon profil commercial.</p><p><strong>EXCLU :</strong> EXCLU_MANU = OUI (toggle ou CRM).</p><p><strong>ACC. OFF :</strong> ACCESSIBLE = NON (toggle ou CRM).</p><p><strong>INACTIF :</strong> aucun achat (immatriculation) sur les '+INACTIVE_PURCHASE_YEARS+' dernières années.</p><p><strong>GROUPE :</strong> site rattaché à un groupe.</p><p><strong>SITE PRINCIPAL / SECONDAIRE :</strong> statut dans le groupe. Influe uniquement sur l’affichage et la consolidation KPI.</p>');
-    sec('7. Fiche Site', '<p><strong>Contenu :</strong> nom, ville, adresse, TVA, SIRET, profil commercial, pays, département, vendeur, groupement, état prospection, contacts, projets, historique et véhicules.</p><p><strong>Boutons rapides :</strong> Copier adresse, Copier SIRET, Waze, Voir groupe.</p><p><strong>État Prospection :</strong> liste déroulante : À prospecter, Prospecté, Ne pas prospecter. Résistant à l’import.</p><p><strong>Contacts :</strong> nom, prénom, téléphone, mail, poste. Informatif uniquement.</p><p><strong>Parc véhicules :</strong> replié par défaut ; les véhicules NON possédés restent visibles mais ne comptent pas dans le potentiel terrain.</p><p><strong>Projet détecté / Pas de projet :</strong> alimente PROJETS et le bouton Masquer clients avec projet.</p>');
+    sec('7. Fiche Site', '<p><strong>Contenu :</strong> nom, ville, adresse, TVA, SIRET, profil commercial, pays, département, vendeur, groupement, statut visite, contacts, projets, historique et véhicules.</p><p><strong>Boutons rapides :</strong> Copier adresse, Copier SIRET, Waze, Voir groupe.</p><p><strong>Statut visite :</strong> liste déroulante : Visité, À visiter, Ne pas visiter. Résistant à l’import.</p><p><strong>Contacts :</strong> nom, prénom, téléphone, mail, poste. Informatif uniquement.</p><p><strong>Parc véhicules :</strong> replié par défaut ; les véhicules NON possédés restent visibles mais ne comptent pas dans le potentiel terrain.</p><p><strong>Projet détecté / Pas de projet :</strong> alimente PROJETS et le bouton Masquer clients avec projet.</p>');
     sec('8. Fiche Groupe', '<p><strong>Rôle :</strong> fiche mère consolidée de plusieurs sites.</p><p><strong>Créer groupe :</strong> PLUS → Groupes → + Créer un groupe.</p><p><strong>Ajouter sites :</strong> bouton + Ajouter, recherche par nom/ville/TVA/SIRET, sélection possible de plusieurs sites.</p><p><strong>Site principal :</strong> un seul possible. Il porte le potentiel consolidé dans TOURNÉES.</p><p><strong>Site secondaire :</strong> reste consultable, peut être masqué, mais ne double pas les KPI.</p><p><strong>Décisionnaire :</strong> informatif uniquement, n’agit sur aucun KPI ni filtre.</p><p><strong>Supprimer groupe :</strong> retire les badges Groupe/Principal/Secondaire et les sites redeviennent indépendants.</p>');
     sec('9. Page PROJETS', '<p><strong>Rôle :</strong> suivre les affaires simples.</p><p><strong>Statuts :</strong> PROJET, FUTUR, GAGNÉ, PERDU, REPORTÉ, SANS PROJET.</p><p><strong>REPORTÉ :</strong> considéré comme potentiel futur.</p><p><strong>Champs projet :</strong> statut, nombre de véhicules, type, mois/année, commentaire.</p><p><strong>Export reporting projets :</strong> PLUS → Reporting projets → fichier Excel.</p>');
     sec('10. Page QUALITÉ', '<p><strong>Rôle :</strong> contrôler les données et repérer les erreurs.</p><p>Contrôles : colonnes importées, clients sans vendeur/pays/département/TVA/SIRET/profil/groupement/état prospection, véhicules sans date/marque/type/plaque, doublons, immatriculations sans fiche client, flottes, exclus, inactifs, groupes, sites secondaires.</p><p>Les listes doivent permettre d’ouvrir la fiche Site concernée quand applicable.</p>');
     sec('11. Import filtré', '<p><strong>But :</strong> réduire la taille de la base en important seulement un vendeur, un pays ou un département.</p><p><strong>Aucun filtre obligatoire :</strong> si rien n’est sélectionné, tout le fichier est importé.</p><p><strong>Aperçu avant import :</strong> affiche le nombre de lignes qui seront chargées.</p><p><strong>Diagnostic colonnes :</strong> QUALITÉ indique quelles colonnes ont été reconnues.</p>');
     sec('12. Sauvegarde / iCloud', '<p><strong>Exporter sauvegarde JSON :</strong> crée un fichier de sauvegarde contenant groupes, projets, contacts, commentaires, exclusions, possessions et états prospection.</p><p><strong>Charger sauvegarde JSON :</strong> restaure ces données.</p><p><strong>Sauvegarde nom fixe :</strong> crée toujours DAF_Professional_sauvegarde.json. Limite iPhone : Safari/Chrome ne peuvent pas remplacer silencieusement un fichier iCloud sans validation utilisateur. Il faut donc confirmer l’enregistrement si iOS le demande.</p>');
-    sec('13. Ce qui influence quoi', '<p><strong>Possédé OUI/NON :</strong> influence actifs, renouvellements, score, KPI terrain.</p><p><strong>Exclu / Accessible OFF :</strong> masques tri-état Tournées (Exclus neutre par défaut).</p><p><strong>Projet/Sans projet :</strong> masque Projets Tournées.</p><p><strong>Flotte Nationale :</strong> influence Hors Flotte NAT.</p><p><strong>Site principal :</strong> influence consolidation groupe et affichage sites secondaires.</p><p><strong>Décisionnaire :</strong> aucune influence, information seulement.</p><p><strong>Groupement et état prospection :</strong> informatifs, visibles dans QUALITÉ.</p></div>');
+    sec('13. Ce qui influence quoi', '<p><strong>Possédé OUI/NON :</strong> influence actifs, renouvellements, score, KPI terrain.</p><p><strong>Exclu / Accessible OFF :</strong> masques tri-état Tournées (Exclus neutre par défaut).</p><p><strong>Projet/Sans projet :</strong> masque Projets Tournées.</p><p><strong>Flotte Nationale :</strong> influence Hors Flotte NAT.</p><p><strong>Site principal :</strong> influence consolidation groupe et affichage sites secondaires.</p><p><strong>Décisionnaire :</strong> aucune influence, information seulement.</p><p><strong>Groupement et statut visite :</strong> informatifs, visibles dans QUALITÉ.</p></div>');
     html+='</div>';
     openModal('📖 Mode d’emploi complet',html,[{label:'Fermer',cls:'btn-primary'}]);
   };
@@ -8635,7 +8951,7 @@ renderModeEmploi = function(){
         deals.push(d); _saveDeals(deals);
         _history(tva,'PROJET '+type,total+' véhicule(s) · '+commentaire,sk);
         try{if(window.cbLogActivity)window.cbLogActivity({type:'PROJET_CREATE',status:type,clientNom:nom||c.nom||'',tva:tva,siteKey:sk||'',projectId:pid,commentaire:commentaire,projetDate:date,description:'Projet '+type+' créé · '+total+' camion(s)'+(date?' · '+date:'')+(commentaire?' · '+commentaire:'')});}catch(eLog){}
-        buildIndex(); autoSave(); toast('Projet enregistré et ajouté aux Affaires chaudes'); closeModal(); if(fromShortcut){if(currentScreen==='tours')renderTours(); if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true});}else{openClientSheet(tva); if(currentScreen==='projets')renderProjets(); if(currentScreen==='affaires')renderAffaires(); if(currentScreen==='tours')renderTours();}
+        buildIndex(); autoSave(); toast('Projet enregistré et ajouté aux Affaires chaudes'); closeModal(); if(fromShortcut){if(currentScreen==='tours')renderTours(); if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true}); if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();}else{if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap(); else openClientSheet(tva); if(currentScreen==='projets')renderProjets(); if(currentScreen==='affaires')renderAffaires(); if(currentScreen==='tours')renderTours();}
       });
     }
     safeOn('wf-ec','click',function(){build('EN_COURS');});
@@ -9899,7 +10215,7 @@ document.addEventListener('DOMContentLoaded',function(){
     html+=sec('2. Enregistrer','<p>Le bouton <strong>Enregistrer</strong> en bas de l’écran télécharge le fichier <strong>DAF_Professional_sauvegarde.json</strong> puis propose l’envoi au coffre. Sur iPhone, iOS peut demander où ranger le fichier. L’application n’écrit pas dans le fichier Excel d’origine.</p><p>Plus → <strong>Exporter sauvegarde JSON</strong> crée un fichier daté, sans envoi au coffre. Plus → <strong>Charger sauvegarde JSON</strong> remplace la base de cet appareil après confirmation.</p><p>Il n’y a plus de téléchargement automatique.</p>');
     html+=sec('3. Coffre','<p>Le coffre transporte une copie entre iPhone, iPad et Mac. Chaque envoi remplace la copie déjà là : une seule reste. La fenêtre d’envoi montre deux lignes en gris : <strong>Nouvelle copie enregistrée</strong>, puis <strong>Ancienne copie effacée</strong>. Chacune passe en blanc gras avec une coche verte quand elle est finie. <strong>Fermer</strong> apparaît ensuite. Rien ne remplace un appareil sans confirmation, avec la date, le nom de l’appareil, le nombre de clients et le nombre de véhicules. Un envoi sans client est refusé. Une base beaucoup plus petite demande une seconde confirmation. Si deux appareils ont changé chacun de leur côté, vous choisissez avant que le coffre soit remplacé.</p><p>Le coffre a besoin d’une connexion et d’un compte. S’il est injoignable, le JSON reste le moyen de récupérer la base.</p>');
     html+=sec('4. Marché','<p>Recherche client, ville, TVA ou immatriculation. Périmètre : site seul ou tout le groupe. Filtres EXCLUS, ACCESSIBLES, INACTIFS, en trois états : neutre, OFF (retire), ON (ne garde que). <strong>Sites sec.</strong> est neutre à l’ouverture : les sites secondaires restent visibles. Profils commerciaux, type tracteur ou porteur, cantons et villes. Un clic sur un chiffre du tableau ouvre la liste, avec export Excel. Cet export contient la colonne <strong>Possession</strong>, OUI ou NON.</p>');
-    html+=sec('5. IMMAT','<p>Une ligne par site, avec les volumes par année et le score. La recherche, les filtres de page, les tris et les filtres de colonnes sont enregistrés avec le JSON et le coffre. Le défilement n’est pas enregistré.</p><p>Le filtre <strong>PROJET</strong> en OFF retire les projets de l’année en cours, les projets <strong>FUTUR</strong> quelle que soit leur date, et les pas de projet de l’année en cours. En ON, il ne garde que ces fiches.</p><p>La colonne visite distingue A visiter, Visité et Ne pas visiter. Le bouton <strong>P</strong> propose Projet, Pas de projet et Simple visite.</p><p>L’export Excel d’une case contient la colonne Possession.</p>');
+    html+=sec('5. IMMAT','<p>Une ligne par site, avec les volumes par année et le score. La recherche, les filtres de page, les tris et les filtres de colonnes sont enregistrés avec le JSON et le coffre. Le défilement n’est pas enregistré.</p><p>Le filtre <strong>PROJET</strong> en OFF retire les projets de l’année en cours, les projets <strong>FUTUR</strong> quelle que soit leur date, et les pas de projet de l’année en cours. En ON, il ne garde que ces fiches.</p><p>La colonne visite distingue À visiter, Visité et Ne pas visiter. Le bouton <strong>P</strong> propose Projet, Pas de projet et Simple visite.</p><p>L’export Excel d’une case contient la colonne Possession.</p>');
     html+=sec('6. Tournées','<p>Mêmes masques en trois états : EXCLUS, ACCESSIBLES, INACTIFS, Projets, Sites sec., Sans fiche. Le filtre Projets suit la même règle que sur IMMAT. Types : tous, tracteurs, porteurs. Profils commerciaux à la place des anciens boutons Flotte. Le bouton <strong>P</strong> ouvre Projet, Pas de projet ou Simple visite. <strong>Créer client</strong> ouvre le même formulaire Nom + SIRET que Plus. + Créer groupe, Ouvrir et Fermer agissent sur la liste.</p>');
     html+=sec('7. Fiche client','<p><strong>Modifier la fiche</strong> change le nom, l’adresse, la ville, le canton, le département, le pays, le vendeur et le téléphone de ce site. La TVA et le SIRET d’une fiche déjà créée restent fixes. Un client créé dans l’application et ces modifications sont dans le JSON et le coffre. Un import CRM les réapplique.</p><p><strong>Projet détecté</strong> ouvre une affaire. <strong>Pas de projet</strong> concerne l’année en cours. <strong>Simple visite</strong> enregistre la date du jour et un commentaire. Elle ne crée ni projet, ni affaire, ni commission, et ne retire pas le client des tournées.</p><p>L’historique affiche ces trois événements, du plus récent au plus ancien, avec Supprimer après confirmation. Supprimer un projet retire aussi l’affaire et les commissions liées. Supprimer Pas de projet retire le masquage de l’année. Supprimer une simple visite ne retire que la ligne.</p><p>Possession OUI ou NON se règle sur chaque véhicule du parc. NON le sort des opportunités de renouvellement. Le véhicule reste exportable, avec Possession = NON.</p>');
     html+=sec('8. Affaires et Commissions','<p>Affaires regroupe les projets et les affaires chaudes. Le bouton Créer un projet client ouvre la recherche client ; si le client est inconnu, <strong>Nouveau client</strong> en bas ouvre le flux Nom + SIRET, puis revient au projet.</p><p>Commissions regroupe les livraisons. Le tableau de suivi, replié au départ, compte les camions en commande et en livraison, mois par mois. Un clic sur le client ouvre la fiche. Un clic sur le nombre de commandes ouvre l’affaire. Un clic sur le nombre de livraisons filtre les commissions de ce client pour ce mois.</p>');
@@ -11639,7 +11955,17 @@ document.addEventListener('DOMContentLoaded',function(){
   var _origOpenSiteSheet=window.openSiteSheet;
   window.openSiteSheet=function(sk){var r=_origOpenSiteSheet?_origOpenSiteSheet(sk):undefined;setTimeout(function(){patchSiteSheet(sk);bindExtraAddressEditButtons(sk);},60);return r;};
   window.getExtraAddresses=function(sk){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};return st.extraAddresses[sk]||[];};
-  function saveExtraAddresses(sk,arr){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};st.extraAddresses[sk]=arr;saveSettingsSafe(st);}
+  function saveExtraAddresses(sk,arr){
+    var st=getSettingsSafe();
+    st.extraAddresses=st.extraAddresses||{};
+    st.extraAddresses[sk]=arr;
+    saveSettingsSafe(st);
+    try{
+      if(typeof window.v2NotifyDataChanged==='function'){
+        window.v2NotifyDataChanged({source:'sheet',kinds:['extra'],sk:sk,regeocode:true,refreshSheet:false});
+      }
+    }catch(e){}
+  }
   window.renderExtraAddressesBlock=function(sk){var arr=getExtraAddresses(sk);var rows=arr.map(function(a,i){var waze='https://waze.com/ul?q='+encodeURIComponent(a.address||'')+'&navigate=yes';return '<div class="base-item" style="align-items:flex-start;"><div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:800;color:var(--daf);">'+safeTxt(a.label||'Adresse')+'</div><div style="font-size:11px;color:var(--text2);">'+safeTxt(a.address||'')+'</div></div><button class="btn btn-ghost btn-sm extra-address-copy" data-i="'+i+'">Copier</button><a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" href="'+waze+'">Waze</a><button class="btn btn-secondary btn-sm extra-address-edit" data-i="'+i+'">Modifier</button><button class="btn btn-red btn-sm extra-address-del" data-i="'+i+'">Suppr.</button></div>';}).join('')||'<div style="font-size:11px;color:var(--text3);padding:8px 0;">Aucune adresse supplémentaire.</div>';return '<div class="card" style="margin:0 0 9px;padding:10px 12px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="card-title" style="margin:0;">📍 Adresses supplémentaires</div><button class="btn btn-secondary btn-sm" id="btn-add-site-address">+ Adresse</button></div>'+rows+'</div>';};
   window.openExtraAddressModal=function(sk,idx){var arr=getExtraAddresses(sk);var a=(idx!==undefined&&idx!==null)?(arr[idx]||{}):{};var labels=['Bureau','Dépôt','Siège','Atelier','Parking','Entrée PL','Autre'];var opts=labels.map(function(l){return '<option '+((a.label||'')===l?'selected':'')+'>'+l+'</option>';}).join('');openModal((idx!==undefined?'Modifier':'Ajouter')+' une adresse','<div class="form-group"><label class="form-label">Légende</label><select class="form-input" id="cb-addr-label">'+opts+'</select></div><div class="form-group"><label class="form-label">Adresse</label><textarea class="form-input form-textarea" id="cb-addr-value" placeholder="Adresse complète">'+safeTxt(a.address||'')+'</textarea></div><button class="btn btn-secondary" id="cb-geo-btn" style="width:100%;margin-bottom:8px;">📍 Utiliser ma position iPhone</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">La géolocalisation crée une adresse GPS latitude/longitude utilisable avec Waze.</div>',[{label:'Enregistrer',cls:'btn-primary',close:false,action:function(){var lab=byId('cb-addr-label').value;var val=byId('cb-addr-value').value.trim();if(!val){toast('Adresse obligatoire');return;}if(idx!==undefined&&idx!==null)arr[idx]={label:lab,address:val};else arr.push({label:lab,address:val});saveExtraAddresses(sk,arr);closeModal();try{openSiteSheet(sk);}catch(e){}}},{label:'Annuler',cls:'btn-ghost'}]);var gb=byId('cb-geo-btn');if(gb)gb.onclick=function(){if(!navigator.geolocation){toast('Géolocalisation non disponible');return;}navigator.geolocation.getCurrentPosition(function(pos){byId('cb-addr-value').value=pos.coords.latitude.toFixed(6)+', '+pos.coords.longitude.toFixed(6);toast('Position ajoutée');},function(){toast('Géolocalisation refusée');});};};
   window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splice(i,1);saveExtraAddresses(sk,arr);try{openSiteSheet(sk);}catch(e){}};
@@ -11663,7 +11989,17 @@ document.addEventListener('DOMContentLoaded',function(){
   function siteKeyOf(c){try{return makeSiteKey(c);}catch(e){return ((c&&c.tva)||'');}}
   function clientAccessible2(c){try{return !!isClientAccessible(c);}catch(e){return norm((c&&c.accessible)||'')==='OUI';}}
   function getExtraAddresses2(sk){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};return st.extraAddresses[sk]||[];}
-  function saveExtraAddresses2(sk,arr){var st=getSettingsSafe();st.extraAddresses=st.extraAddresses||{};st.extraAddresses[sk]=arr;saveSettingsSafe(st);}
+  function saveExtraAddresses2(sk,arr){
+    var st=getSettingsSafe();
+    st.extraAddresses=st.extraAddresses||{};
+    st.extraAddresses[sk]=arr;
+    saveSettingsSafe(st);
+    try{
+      if(typeof window.v2NotifyDataChanged==='function'){
+        window.v2NotifyDataChanged({source:'sheet',kinds:['extra'],sk:sk,regeocode:true,refreshSheet:false});
+      }
+    }catch(e){}
+  }
   function wazeUrl(addr){return 'https://waze.com/ul?q='+encodeURIComponent(addr||'')+'&navigate=yes';}
 
   function addToursSearchClear(){
@@ -11761,7 +12097,8 @@ document.addEventListener('DOMContentLoaded',function(){
       var card=document.createElement('div');
       card.id='cb-etat-prospection-card';
       card.style.cssText='background:var(--bg3);border-radius:var(--radius);padding:8px 12px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:10px;';
-      card.innerHTML='<div style="font-size:11px;color:var(--text2);font-weight:700;">État prospection</div><div style="font-size:11px;color:var(--daf);font-weight:800;text-align:right;">'+safeTxt(etat||'—')+'</div>';
+      var etatLbl=(typeof visitStatusLabel==='function')?visitStatusLabel(etat):(etat||'—');
+      card.innerHTML='<div style="font-size:11px;color:var(--text2);font-weight:700;">Statut visite</div><div style="font-size:11px;color:var(--daf);font-weight:800;text-align:right;">'+safeTxt(etatLbl||'—')+'</div>';
       var quick=container.querySelector('div[style*="position:sticky"]');
       if(quick && quick.parentNode===container)container.insertBefore(card,quick.nextSibling); else container.insertBefore(card,container.children[1]||null);
     }
@@ -15378,7 +15715,7 @@ document.addEventListener('DOMContentLoaded',function(){
     PAS_PROJET_CREATE:'Sans projet',PROJET_CREATE:'Création projet',PROJET_RESULT:'Résultat projet',PROJET_UPDATE:'Modification projet',PROJET_DELETE:'Suppression projet',SIMPLE_VISITE:'Simple visite',
     DEAL_CREATE:'Création affaire',DEAL_UPDATE:'Modification affaire',LINE_UPDATE:'Ligne affaire',
     CLIENT_EXCLU:'Exclusion client',CLIENT_URGENT:'Client urgent',CLIENT_ACCESSIBLE:'Accessible',
-    PROSPECTION:'État prospection',POSSESSION:'Possession véhicule',GROUPE:'Groupement',CONTACT:'Contact',
+    PROSPECTION:'Statut visite',POSSESSION:'Possession véhicule',GROUPE:'Groupement',CONTACT:'Contact',
     IMPORT:'Import données',LIVRAISON:'Livraison / commission',SAUVEGARDE:'Sauvegarde',RESTORE:'Restauration',CRM:'Fiche CRM',EVENT:'Action'
   };
   var _dedupeKey='',_dedupeTs=0;
@@ -15434,7 +15771,8 @@ document.addEventListener('DOMContentLoaded',function(){
   });
   wrapFn('setSiteEtatProspection',function(sk,val){
     var c=IDX.cBySite&&IDX.cBySite[sk];
-    cbLogActivity({type:'PROSPECTION',clientNom:c&&c.nom,tva:c&&c.tva,siteKey:sk,status:val||'',description:'État prospection : '+String(val||'—')});
+    var lbl=(typeof visitStatusLabel==='function')?visitStatusLabel(val):String(val||'—');
+    cbLogActivity({type:'PROSPECTION',clientNom:c&&c.nom,tva:c&&c.tva,siteKey:sk,status:val||'',description:'Statut visite : '+lbl});
   });
   function projStatus(p){return String(p&&p.status||'').toUpperCase();}
   function projStatusLabel(s){
@@ -15566,7 +15904,7 @@ document.addEventListener('DOMContentLoaded',function(){
   var COLF={};
   var VIEW={start:-1,rows:[]};
   var RH=40;
-  var VISIT=[['Prospecté','VISITÉ'],['À prospecter','A VISITER'],['Ne pas prospecter','NE PAS VISITER']];
+  var VISIT=(typeof visitStatusPairs==='function')?visitStatusPairs():[['Prospecté','Visité'],['À prospecter','À visiter'],['Ne pas prospecter','Ne pas visiter']];
   function ensure(){
     if(!Array.isArray(GF.immatCantons))GF.immatCantons=[];
     if(!Array.isArray(GF.immatVilles))GF.immatVilles=[];
@@ -15775,7 +16113,14 @@ document.addEventListener('DOMContentLoaded',function(){
     return rows;
   }
   function models(){
-    if(MODEL.rows&&MODEL.sig===dataSig())return MODEL.rows;
+    if(MODEL.rows&&MODEL.sig===dataSig()){
+      // Toujours relire le statut visite (source fiche) même si le modèle est en cache.
+      MODEL.rows.forEach(function(r){
+        if(!r||!r.sk)return;
+        r.visit=typeof getSiteEtatProspection==='function'?getSiteEtatProspection(r.sk,r.c):normalizeEtatProspection(r.visit||'');
+      });
+      return MODEL.rows;
+    }
     return buildModels();
   }
   function refreshFlags(){
@@ -15787,7 +16132,7 @@ document.addEventListener('DOMContentLoaded',function(){
       r.acc=accOf(r.c,r.sk,snap.acc);
       r.exc=excOf(r.c,r.sk,snap.ex);
       r.urg=urgOf(r.c,r.sk,snap.ex);
-      r.visit=normalizeEtatProspection((snap.etat&&snap.etat[r.sk])||r.c.etatProspection||'');
+      r.visit=typeof getSiteEtatProspection==='function'?getSiteEtatProspection(r.sk,r.c):normalizeEtatProspection((snap.etat&&snap.etat[r.sk])||r.c.etatProspection||'');
       r.proj=hasOpenProject(r.c.tva, r.sk);
       r.pas=crmRecOf(crm,r.c,r.sk).pas_projet_year===YEAR;
       r.marked=!!((typeof hasProjetFilter==='function'?hasProjetFilter(r.c.tva, r.sk):(typeof hasProjectForYear==='function'?hasProjectForYear(r.c.tva, r.sk, YEAR):r.proj))||r.pas);
@@ -15912,6 +16257,7 @@ document.addEventListener('DOMContentLoaded',function(){
     return rows;
   }
   function visitLabel(v){
+    if(typeof visitStatusLabel==='function')return visitStatusLabel(v);
     var i; for(i=0;i<VISIT.length;i++) if(VISIT[i][0]===v) return VISIT[i][1];
     return v||'—';
   }
@@ -15947,7 +16293,8 @@ document.addEventListener('DOMContentLoaded',function(){
     html+='<td><input type="checkbox" class="immat-acc" data-sk="'+attr(sk)+'"'+(r.acc?' checked':'')+'></td>';
     html+='<td><input type="checkbox" class="immat-exc" data-sk="'+attr(sk)+'"'+(r.exc?' checked':'')+'></td>';
     html+='<td><input type="checkbox" class="immat-inact" disabled'+(r.ina?' checked':'')+' title="Calculé sur les dates d\'immatriculation"></td>';
-    html+='<td><button type="button" class="immat-visit-btn" data-sk="'+attr(sk)+'">'+escH(visitLabel(r.visit))+'</button></td>';
+    var vMeta=(typeof visitStatusMeta==='function')?visitStatusMeta(r.visit):{key:'',label:visitLabel(r.visit)};
+    html+='<td><button type="button" class="immat-visit-btn'+(vMeta.key?' '+vMeta.key:'')+'" data-sk="'+attr(sk)+'">'+escH(vMeta.label||visitLabel(r.visit))+'</button></td>';
     html+='<td class="immat-score" title="Score du site">'+r.score+'</td>';
     return html+'</tr>';
   }
@@ -15955,7 +16302,7 @@ document.addEventListener('DOMContentLoaded',function(){
     var ys=years();
     var html='<tr><th class="c-aff" rowspan="2">'+colBtn('aff','OK')+'</th><th class="c-prj" rowspan="2">'+colBtn('prj','Projet')+'</th><th class="c-pv" rowspan="2">'+colBtn('pv','Plan')+'</th><th class="c-nom" rowspan="2">'+colBtn('client','CLIENT')+'</th>';
     ys.forEach(function(y){html+='<th colspan="2" title="DAF + HORS de cette année">'+colBtn('y'+y, String(y))+'</th>';});
-    html+='<th colspan="2" title="DAF + HORS sur les 10 ans">'+colBtn('total','TOTAL')+'</th><th rowspan="2">'+colBtn('pct','% DAF')+'</th><th rowspan="2">'+colBtn('acc','ACCESSIBLE')+'</th><th rowspan="2">'+colBtn('exc','EXCLUS')+'</th><th rowspan="2" title="Calculé : aucune immatriculation sur les '+INACTIVE_PURCHASE_YEARS+' dernières années, ou parc vide.">'+colBtn('ina','INACTIFS')+'</th><th rowspan="2" title="VISITÉ / A VISITER / NE PAS VISITER">'+colBtn('visit','VISITE')+'</th><th rowspan="2" title="Même score que la fiche : renouvelables, actifs, DAF, urgent.">'+colBtn('score','SCORE')+'</th></tr><tr>';
+    html+='<th colspan="2" title="DAF + HORS sur les 10 ans">'+colBtn('total','TOTAL')+'</th><th rowspan="2">'+colBtn('pct','% DAF')+'</th><th rowspan="2">'+colBtn('acc','ACCESSIBLE')+'</th><th rowspan="2">'+colBtn('exc','EXCLUS')+'</th><th rowspan="2" title="Calculé : aucune immatriculation sur les '+INACTIVE_PURCHASE_YEARS+' dernières années, ou parc vide.">'+colBtn('ina','INACTIFS')+'</th><th rowspan="2" title="Visité / À visiter / Ne pas visiter">'+colBtn('visit','VISITE')+'</th><th rowspan="2" title="Même score que la fiche : renouvelables, actifs, DAF, urgent.">'+colBtn('score','SCORE')+'</th></tr><tr>';
     ys.forEach(function(y){html+='<th>'+colBtn('y'+y+'d','DAF')+'</th><th>'+colBtn('y'+y+'h','HORS')+'</th>';});
     html+='<th>'+colBtn('totald','DAF')+'</th><th>'+colBtn('totalh','HORS')+'</th></tr>';
     return html;
@@ -16264,10 +16611,9 @@ document.addEventListener('DOMContentLoaded',function(){
   function openVisitMenu(btn){
     var sk=btn.getAttribute('data-sk'), menu=$('immat-visit-menu'), row=modelBySk(sk), cur=row?row.visit:'';
     if(!menu)return;
-    var html='<button type="button" class="immat-vopt" data-val="" style="display:block;width:100%;text-align:left;padding:9px 12px;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;">—</button>';
-    VISIT.forEach(function(o){
-      html+='<button type="button" class="immat-vopt" data-val="'+attr(o[0])+'" style="display:block;width:100%;text-align:left;padding:9px 12px;background:'+(cur===o[0]?'var(--daf-bg)':'none')+';border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;font-weight:700;">'+o[1]+'</button>';
-    });
+    var html=(typeof renderVisitStatusMenuHtml==='function')
+      ? renderVisitStatusMenuHtml(cur,'immat-vopt')
+      : (function(){var h='<button type="button" class="immat-vopt" data-val="" style="display:block;width:100%;text-align:left;padding:9px 12px;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;">—</button>'; VISIT.forEach(function(o){h+='<button type="button" class="immat-vopt" data-val="'+attr(o[0])+'" style="display:block;width:100%;text-align:left;padding:9px 12px;background:'+(cur===o[0]?'var(--daf-bg)':'none')+';border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;font-weight:700;">'+o[1]+'</button>';}); return h;})();
     menu.innerHTML=html; menu.style.display='block'; menu._sk=sk;
     var rc=btn.getBoundingClientRect();
     menu.style.top=Math.max(8, Math.min(rc.bottom+4, window.innerHeight-170))+'px';
@@ -16423,7 +16769,8 @@ document.addEventListener('DOMContentLoaded',function(){
       var b=e.target.closest&&e.target.closest('.immat-vopt'); if(!b)return;
       var sk=vmenu._sk, val=b.getAttribute('data-val')||'';
       window._immatLight=true;
-      try{setSiteEtatProspection(sk, val);}finally{window._immatLight=false;}
+      window._v2NotifySource='immat';
+      try{setSiteEtatProspection(sk, val);}finally{window._immatLight=false;window._v2NotifySource='';}
       var row=modelBySk(sk); if(row)row.visit=normalizeEtatProspection(val);
       vmenu.style.display='none';
       renderImmat({tableOnly:true, keepScroll:true});
@@ -17263,6 +17610,7 @@ document.addEventListener('DOMContentLoaded',function(){
       else if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat();
       else if(currentScreen==='plan'&&typeof window.renderPlanVentes==='function')window.renderPlanVentes();
       else if(currentScreen==='more'&&typeof renderMore==='function')renderMore();
+      else if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();
     }catch(e){}
   }
 
@@ -18076,7 +18424,7 @@ document.addEventListener('DOMContentLoaded',function(){
     if(!Array.isArray(GF.planVilles))GF.planVilles=[];
   }
 
-  var VISIT=[['Prospecté','VISITÉ'],['À prospecter','A VISITER'],['Ne pas prospecter','NE PAS VISITER']];
+  var VISIT=(typeof visitStatusPairs==='function')?visitStatusPairs():[['Prospecté','Visité'],['À prospecter','À visiter'],['Ne pas prospecter','Ne pas visiter']];
   var YEAR_AGE_KEYS=['n9','n8','n7','n6','n5','n4','n3','n2','n1','n0'];
   function prjCode(r){
     var f=r&&r.flags||{};
@@ -18086,6 +18434,7 @@ document.addEventListener('DOMContentLoaded',function(){
     return '';
   }
   function visitLabel(v){
+    if(typeof visitStatusLabel==='function')return visitStatusLabel(v);
     var i; for(i=0;i<VISIT.length;i++) if(VISIT[i][0]===v) return VISIT[i][1];
     return v||'—';
   }
@@ -18302,10 +18651,21 @@ document.addEventListener('DOMContentLoaded',function(){
     try{nc=(DB.getClients()||[]).length; nv=(DB.getVehicles()||[]).length; ng=(getAllGroups()||[]).length;}catch(e){}
     return String(activeYear())+'|'+(GF.planTypeFilter||'tous')+'|'+PLAN_CACHE_VER+'|'+nc+'|'+nv+'|'+ng;
   }
+  function refreshVisitOnPlanRows(rows){
+    if(!rows||!rows.length||typeof getSiteEtatProspection!=='function')return rows;
+    for(var i=0;i<rows.length;i++){
+      var r=rows[i];
+      if(!r||!r.sk)continue;
+      r.visit=getSiteEtatProspection(r.sk, (r.ent&&r.ent.principal)||null);
+    }
+    return rows;
+  }
   function buildModels(){
     ensureGF();
     var sig=modelSig();
-    if(PLAN_MODEL_CACHE.rows && PLAN_MODEL_CACHE.ver===PLAN_CACHE_VER && PLAN_MODEL_CACHE.sig===sig)return PLAN_MODEL_CACHE.rows;
+    if(PLAN_MODEL_CACHE.rows && PLAN_MODEL_CACHE.ver===PLAN_CACHE_VER && PLAN_MODEL_CACHE.sig===sig){
+      return refreshVisitOnPlanRows(PLAN_MODEL_CACHE.rows);
+    }
     var pv=read(), n=parseInt(pv.activeYear,10)||seedYear(), yd=yearDataOf(pv, n);
     var entities=buildEntities(), rows=[], i, ent, key, st, veh, flags, tf, stats, pfMap;
     tf=GF.planTypeFilter||'tous';
@@ -18514,7 +18874,7 @@ document.addEventListener('DOMContentLoaded',function(){
     html+='<th rowspan="2">'+colBtn('acc','ACCESSIBLE')+'</th>';
     html+='<th rowspan="2">'+colBtn('exc','EXCLUS')+'</th>';
     html+='<th rowspan="2" title="Site : aucune immat. sur '+INACTIVE_PURCHASE_YEARS+' ans ou parc vide. Groupe : inactif seulement si tous les sites le sont.">'+colBtn('ina','INACTIFS')+'</th>';
-    html+='<th rowspan="2" title="VISITÉ / A VISITER / NE PAS VISITER">'+colBtn('visit','VISITES')+'</th>';
+    html+='<th rowspan="2" title="Visité / À visiter / Ne pas visiter">'+colBtn('visit','VISITES')+'</th>';
     html+='<th rowspan="2" class="plan-col-soft" title="Même score que la fiche : renouvelables, actifs, DAF, urgent.">'+colBtn('score','SCORE')+'</th>';
     for(yi=9;yi>=0;yi--){
       // Bordure plus marquée après chaque année sauf la dernière (N) → séparation visuelle année↔année
@@ -18589,7 +18949,8 @@ document.addEventListener('DOMContentLoaded',function(){
     html+='<td><input type="checkbox" class="plan-acc" data-key="'+attr(r.key)+'" data-sk="'+attr(r.sk)+'"'+(r.acc?' checked':'')+'></td>';
     html+='<td><input type="checkbox" class="plan-exc" data-key="'+attr(r.key)+'" data-sk="'+attr(r.sk)+'"'+(r.exc?' checked':'')+'></td>';
     html+='<td><input type="checkbox" class="plan-inact" disabled'+(r.ina?' checked':'')+' title="'+(r.ent&&r.ent.kind==='group'?'Groupe : inactif seulement si tous les sites sont inactifs (aucune immat. sur '+INACTIVE_PURCHASE_YEARS+' ans, ou parc vide).':'Calculé sur les dates d\'immatriculation du site.')+'"></td>';
-    html+='<td><button type="button" class="plan-visit-btn" data-key="'+attr(r.key)+'" data-sk="'+attr(r.sk)+'">'+escH(visitLabel(r.visit))+'</button></td>';
+    var vMeta=(typeof visitStatusMeta==='function')?visitStatusMeta(r.visit):{key:'',label:visitLabel(r.visit)};
+    html+='<td><button type="button" class="plan-visit-btn'+(vMeta.key?' '+vMeta.key:'')+'" data-key="'+attr(r.key)+'" data-sk="'+attr(r.sk)+'">'+escH(vMeta.label||visitLabel(r.visit))+'</button></td>';
     html+='<td class="plan-score plan-col-soft" title="Score du site"><strong>'+r.score+'</strong></td>';
     YEAR_AGE_KEYS.forEach(function(k){
       var age=parseInt(String(k).slice(1),10);
@@ -19078,10 +19439,9 @@ document.addEventListener('DOMContentLoaded',function(){
       var row=null;
       (VIEW.rows||[]).some(function(r){if(r.key===key){row=r; return true;} return false;});
       var cur=row?row.visit:'';
-      var html='<button type="button" class="plan-vopt" data-val="" style="display:block;width:100%;text-align:left;padding:9px 12px;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;">—</button>';
-      VISIT.forEach(function(o){
-        html+='<button type="button" class="plan-vopt" data-val="'+attr(o[0])+'" style="display:block;width:100%;text-align:left;padding:9px 12px;background:'+(cur===o[0]?'var(--daf-bg)':'none')+';border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;font-weight:700;">'+o[1]+'</button>';
-      });
+      var html=(typeof renderVisitStatusMenuHtml==='function')
+        ? renderVisitStatusMenuHtml(cur,'plan-vopt')
+        : (function(){var h='<button type="button" class="plan-vopt" data-val="" style="display:block;width:100%;text-align:left;padding:9px 12px;background:none;border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;">—</button>'; VISIT.forEach(function(o){h+='<button type="button" class="plan-vopt" data-val="'+attr(o[0])+'" style="display:block;width:100%;text-align:left;padding:9px 12px;background:'+(cur===o[0]?'var(--daf-bg)':'none')+';border:none;border-bottom:1px solid var(--border);color:var(--text);font-size:12px;font-weight:700;">'+o[1]+'</button>';}); return h;})();
       menu.innerHTML=html; menu.style.display='block'; menu._sk=sk; menu._key=key;
       var rc=btn.getBoundingClientRect();
       menu.style.top=Math.max(8, Math.min(rc.bottom+4, window.innerHeight-170))+'px';
@@ -19095,7 +19455,8 @@ document.addEventListener('DOMContentLoaded',function(){
         var b=e.target.closest&&e.target.closest('.plan-vopt'); if(!b)return;
         var sk=vmenu._sk, key=vmenu._key, val=b.getAttribute('data-val')||'';
         window._planLight=true;
-        try{if(typeof setSiteEtatProspection==='function')setSiteEtatProspection(sk, val);}finally{window._planLight=false;}
+        window._v2NotifySource='plan';
+        try{if(typeof setSiteEtatProspection==='function')setSiteEtatProspection(sk, val);}finally{window._planLight=false;window._v2NotifySource='';}
         var normalized=typeof normalizeEtatProspection==='function'?normalizeEtatProspection(val):val;
         (VIEW.rows||[]).forEach(function(r){if(r.key===key)r.visit=normalized;});
         try{
@@ -19459,6 +19820,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
+<script src="./map-clients.js?v=2026-12-05-v2-map-006"></script>
 
 </body>
 </html>

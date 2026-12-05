@@ -1,6 +1,6 @@
 // COMMERCEbox V2 — Service Worker (cache shell distinct de V1)
 // Incrémenter CACHE à chaque release V2.
-const CACHE = 'daf-commercebox-v2-activite-export-2026-12-05-002';
+const CACHE = 'daf-commercebox-v2-map-2026-12-05-007';
 
 function bustUrl(url) {
   if (!url || url.indexOf('http') !== 0) return url;
@@ -11,18 +11,41 @@ function bustUrl(url) {
 function isAppShell(url) {
   if (!url || url.indexOf('http') !== 0) return false;
   var path = url.split('?')[0].split('#')[0];
-  return /\/v2\/index\.html$/.test(path) || /\/v2\/service-worker\.js$/.test(path) || /\/v2\/?$/.test(path);
+  return /\/v2\/index\.html$/.test(path)
+    || /\/v2\/service-worker\.js$/.test(path)
+    || /\/v2\/map-clients\.js$/.test(path)
+    || /\/v2\/?$/.test(path);
+}
+
+function v2Base() {
+  return self.location.origin + self.location.pathname.replace(/service-worker\.js.*$/, '');
 }
 
 self.addEventListener('install', function(e) {
   self.skipWaiting();
   e.waitUntil(
     caches.open(CACHE).then(function(cache) {
-      return fetch(bustUrl(self.location.origin + self.location.pathname.replace(/service-worker\.js.*$/, 'index.html')), { cache: 'no-store' })
-        .then(function(resp) {
-          if (resp && resp.status === 200) return cache.put('./index.html', resp);
-        })
-        .catch(function() {});
+      var base = v2Base();
+      var assets = [
+        'index.html',
+        'map-clients.js',
+        'vendor/leaflet/leaflet.js',
+        'vendor/leaflet/leaflet.css',
+        'vendor/leaflet/leaflet.markercluster.js',
+        'vendor/leaflet/MarkerCluster.css',
+        'vendor/leaflet/MarkerCluster.Default.css',
+        'vendor/leaflet/images/marker-icon.png',
+        'vendor/leaflet/images/marker-icon-2x.png',
+        'vendor/leaflet/images/marker-shadow.png',
+        'vendor/leaflet/images/layers.png',
+        'vendor/leaflet/images/layers-2x.png'
+      ];
+      return Promise.all(assets.map(function(rel) {
+        var url = bustUrl(base + rel);
+        return fetch(url, { cache: 'no-store' }).then(function(resp) {
+          if (resp && resp.status === 200) return cache.put('./' + rel, resp);
+        }).catch(function() {});
+      }));
     })
   );
 });
@@ -56,6 +79,25 @@ self.addEventListener('fetch', function(e) {
       }).catch(function() {
         return caches.match(req.url.split('?')[0]).then(function(cached) {
           return cached || caches.match('./index.html') || new Response('Hors-ligne — COMMERCEbox V2', { status: 503 });
+        });
+      })
+    );
+    return;
+  }
+
+  // Vendor Leaflet : cache-first (utile hors ligne)
+  if (/\/v2\/vendor\/leaflet\//.test(req.url)) {
+    e.respondWith(
+      caches.match(req).then(function(cached) {
+        if (cached) return cached;
+        return fetch(req).then(function(resp) {
+          if (resp && resp.status === 200) {
+            var clone = resp.clone();
+            caches.open(CACHE).then(function(cache) { cache.put(req, clone); });
+          }
+          return resp;
+        }).catch(function() {
+          return caches.match(req.url.split('?')[0]) || new Response('', { status: 503 });
         });
       })
     );
