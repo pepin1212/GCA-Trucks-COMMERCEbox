@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-04-v2-financement-paccar-count-001';
+const APP_BUILD='2026-12-05-v2-commissions-sort-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -986,6 +986,8 @@ function restoreActivityFromBackup(data){
     if(ui.commYearsFilter!=null)window.commYearsFilter=Array.isArray(ui.commYearsFilter)?ui.commYearsFilter.map(String):[];
     if(ui.commYearModeOrders!=null)window.commYearModeOrders=!!ui.commYearModeOrders;
     if(ui.commYearModeDeliveries!=null)window.commYearModeDeliveries=!!ui.commYearModeDeliveries;
+    if(ui.commSuiviSortBy!=null)window.commSuiviSortBy=ui.commSuiviSortBy||'';
+    if(ui.commSuiviSortDir!=null)window.commSuiviSortDir=(ui.commSuiviSortDir==='desc'?'desc':'asc');
   }catch(e){}
   try{if(typeof window.v2ApplyWorkViews==='function')window.v2ApplyWorkViews(ui.workViews||null);}catch(e){}
 }
@@ -1040,7 +1042,9 @@ function getBackupData(){
       affairesSortDir:(typeof window.affairesSortDir!=='undefined'?window.affairesSortDir:'asc'),
       commYearsFilter:(Array.isArray(window.commYearsFilter)?window.commYearsFilter.map(String):[]),
       commYearModeOrders:(window.commYearModeOrders!==false),
-      commYearModeDeliveries:(window.commYearModeDeliveries!==false)
+      commYearModeDeliveries:(window.commYearModeDeliveries!==false),
+      commSuiviSortBy:(typeof window.commSuiviSortBy!=='undefined'?window.commSuiviSortBy:null),
+      commSuiviSortDir:(typeof window.commSuiviSortDir!=='undefined'?window.commSuiviSortDir:'asc')
     },
     exportDate:new Date().toISOString()
   };
@@ -1290,7 +1294,9 @@ const GF = {
       commissions:{
         years:(Array.isArray(window.commYearsFilter)?window.commYearsFilter.map(String):[]),
         yearModeOrders:(window.commYearModeOrders!==false),
-        yearModeDeliveries:(window.commYearModeDeliveries!==false)
+        yearModeDeliveries:(window.commYearModeDeliveries!==false),
+        sortBy:(window.commSuiviSortBy||null),
+        sortDir:(window.commSuiviSortDir||'asc')
       },
       projets:{
         sort:(typeof projetSort!=='undefined'?projetSort:null),
@@ -1346,6 +1352,8 @@ const GF = {
         if(window.commYearModeOrders===false&&window.commYearModeDeliveries===false){
           window.commYearModeOrders=true; window.commYearModeDeliveries=true;
         }
+        if(comm.sortBy!=null)window.commSuiviSortBy=comm.sortBy||'';
+        if(comm.sortDir!=null)window.commSuiviSortDir=(comm.sortDir==='desc'?'desc':'asc');
       }
       var pr=st2.workViews&&st2.workViews.projets;
       if(pr){
@@ -1377,7 +1385,9 @@ const GF = {
       var payload={
         years:(Array.isArray(window.commYearsFilter)?window.commYearsFilter.map(String):[]),
         yearModeOrders:ord,
-        yearModeDeliveries:liv
+        yearModeDeliveries:liv,
+        sortBy:(window.commSuiviSortBy||null),
+        sortDir:(window.commSuiviSortDir||'asc')
       };
       var sig=JSON.stringify(payload);
       if(st.workViews._commSig===sig)return;
@@ -13558,6 +13568,89 @@ document.addEventListener('DOMContentLoaded',function(){
       +'<button type="button" class="gf-chip comm-year-mode-chip'+(mode.orders?' on':'')+'" data-mode="orders" style="font-size:10px;font-weight:800;padding:5px 11px;" title="Filtrer l’année sur la date de commande">COMMANDES</button>'
       +'<button type="button" class="gf-chip comm-year-mode-chip'+(mode.deliveries?' on':'')+'" data-mode="deliveries" style="font-size:10px;font-weight:800;padding:5px 11px;" title="Filtrer l’année sur la date de livraison">LIVRAISONS</button>';
   }
+  function getCommSuiviSortBy(){
+    var by=String(window.commSuiviSortBy||'');
+    if(by==='client'||by==='orderDate'||by==='deliveryDate')return by;
+    return '';
+  }
+  function getCommSuiviSortDir(){
+    return window.commSuiviSortDir==='desc'?'desc':'asc';
+  }
+  function setCommSuiviSort(key){
+    var allowed={client:1,orderDate:1,deliveryDate:1};
+    if(!allowed[key])return;
+    if(getCommSuiviSortBy()===key){
+      window.commSuiviSortDir=getCommSuiviSortDir()==='asc'?'desc':'asc';
+    }else{
+      window.commSuiviSortBy=key;
+      window.commSuiviSortDir=(key==='client'?'asc':'desc');
+    }
+    try{if(typeof window.v2PersistCommissionsWorkView==='function')window.v2PersistCommissionsWorkView();}catch(e){}
+  }
+  function commSuiviSortArrow(key){
+    if(getCommSuiviSortBy()!==key)return '';
+    return getCommSuiviSortDir()==='asc'?' ▲':' ▼';
+  }
+  function commSuiviSortChip(key,label){
+    var on=getCommSuiviSortBy()===key;
+    var dir=getCommSuiviSortDir();
+    var arrow=on?commSuiviSortArrow(key):'';
+    return '<button type="button" class="gf-chip comm-suivi-sort-chip'+(on?' on':'')+'" data-sort="'+key+'" style="font-size:10px;font-weight:800;padding:5px 11px;" title="'+(on?(dir==='asc'?'Croissant — cliquer pour décroissant':'Décroissant — cliquer pour croissant'):'Trier le suivi')+'">'+label+arrow+'</button>';
+  }
+  function commSuiviSortChipsHtml(){
+    return '<span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;">'
+      +'<span style="font-size:9px;font-weight:800;color:var(--text3);letter-spacing:.4px;">TRI SUIVI</span>'
+      +commSuiviSortChip('client','NOM CLIENT')
+      +commSuiviSortChip('orderDate','DATE COMMANDE')
+      +commSuiviSortChip('deliveryDate','DATE LIVRAISON')
+      +'</span>';
+  }
+  function applyCommSuiviSort(list){
+    var rows=(list||[]).slice();
+    var by=getCommSuiviSortBy();
+    var dir=getCommSuiviSortDir()==='desc'?-1:1;
+    function emptyDateLast(da,db){
+      if(!da&&!db)return 0;
+      if(!da)return 1;
+      if(!db)return -1;
+      return 0;
+    }
+    function cmpClient(a,b){
+      return String(a.client||'').localeCompare(String(b.client||''),'fr',{sensitivity:'base'});
+    }
+    function cmpId(a,b){
+      var c=String(a.id||'').localeCompare(String(b.id||''));
+      if(c)return c;
+      return Number(a.unitIndex||0)-Number(b.unitIndex||0);
+    }
+    // Défaut = comportement actuel : date commande décroissante, dates vides en fin, puis nom.
+    if(!by){
+      return rows.sort(function(a,b){
+        var da=iso(a.orderDate)||'', db=iso(b.orderDate)||'';
+        var empty=emptyDateLast(da,db);
+        if(empty)return empty;
+        if(da!==db)return db.localeCompare(da);
+        var c=cmpClient(a,b);
+        if(c)return c;
+        return cmpId(a,b);
+      });
+    }
+    return rows.sort(function(a,b){
+      var cmp=0;
+      if(by==='client'){
+        cmp=cmpClient(a,b)*dir;
+      }else if(by==='orderDate'||by==='deliveryDate'){
+        var da=iso(by==='orderDate'?a.orderDate:a.deliveryDate)||'';
+        var db=iso(by==='orderDate'?b.orderDate:b.deliveryDate)||'';
+        var empty=emptyDateLast(da,db);
+        if(empty)return empty;
+        cmp=da.localeCompare(db)*dir;
+      }
+      if(!cmp)cmp=cmpClient(a,b);
+      if(!cmp)cmp=cmpId(a,b);
+      return cmp;
+    });
+  }
   function commYearFilterLabel(selected, mode){
     if(!selected||!selected.length)return '';
     var base=selected.length===1?('FILTRE '+selected[0]):(selected.length+' ANNÉES');
@@ -13576,7 +13669,7 @@ document.addEventListener('DOMContentLoaded',function(){
     var filterLabel=commYearFilterLabel(selected, mode);
     var dropHtml='';
     try{if(typeof window.yearMultiDropdownHtml==='function')dropHtml=window.yearMultiDropdownHtml('comm-year',yearOpts,selected);}catch(e){}
-    var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 12px 0;">'+dropHtml+commYearModeChipsHtml()+'</div>';
+    var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 12px 0;">'+dropHtml+commYearModeChipsHtml()+commSuiviSortChipsHtml()+'</div>';
     html+='<div class="card" id="comm-year-summary" style="margin:8px 12px 10px;"><div class="card-title" id="comm-year-toggle" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>'+(hidden?'▶':'▼')+' Récapitulatif par année</span>'+(filterLabel?'<span style="font-size:9px;color:var(--daf);font-weight:800;letter-spacing:.3px;">'+esc(filterLabel)+'</span>':'')+'</div>';
     if(hidden)return html+'</div>';
     if(!years.length){html+='<div style="font-size:11px;color:var(--text3);">Aucune année détectée.</div>'; return html+'</div>';}
@@ -13650,11 +13743,7 @@ document.addEventListener('DOMContentLoaded',function(){
     if(hidden)return html+'</div>';
     var trucks=[];
     (rows||[]).forEach(function(raw){truckCopies(raw).forEach(function(d){trucks.push(d);});});
-    trucks.sort(function(a,b){
-      var da=iso(a.orderDate)||'', db=iso(b.orderDate)||'';
-      if(da!==db){if(!da)return 1; if(!db)return -1; return db.localeCompare(da);}
-      return String(a.client||'').localeCompare(String(b.client||''),'fr');
-    });
+    trucks=applyCommSuiviSort(trucks);
     if(!trucks.length)html+='<div style="font-size:11px;color:var(--text3);">Aucun camion.</div>';
     else html+=excelGrid(trucks);
     return html+'</div>';
@@ -13692,6 +13781,16 @@ document.addEventListener('DOMContentLoaded',function(){
       var mode=getCommYearMode();
       var next=part==='orders'?!mode.orders:!mode.deliveries;
       setCommYearMode(part, next);
+      renderCommissionsStable();
+    };});
+    qsa('.comm-suivi-sort-chip').forEach(function(btn){btn.onclick=function(e){
+      e.preventDefault();e.stopPropagation();
+      setCommSuiviSort(this.getAttribute('data-sort')||'');
+      renderCommissionsStable();
+    };});
+    qsa('.comm-suivi-sort-th').forEach(function(th){th.onclick=function(e){
+      e.preventDefault();e.stopPropagation();
+      setCommSuiviSort(this.getAttribute('data-sort')||'');
       renderCommissionsStable();
     };});
     var tog=byId('comm-suivi-toggle'); if(tog)tog.onclick=function(){localStorage.setItem('commSuiviHidden', localStorage.getItem('commSuiviHidden')==='1'?'0':'1'); renderCommissionsStable();};
@@ -13886,17 +13985,44 @@ document.addEventListener('DOMContentLoaded',function(){
     var dash='—';
     var html='<tr class="comm-suivi-total">';
     if(withEditCol)html+=td('');
-    html+=td('TOTAL')+td(String(nClients))+td(split(vn,vo))+td(dash)+td(dash)+td(dash)
+    html+=td('TOTAL')+td('Nb Clients Distincts : '+String(nClients))+td(split(vn,vo))+td(dash)+td(dash)+td(dash)
       +td(split(priceVn,priceVo,function(v){return v?euro(v):'—';}),'right')
       +td(margVn?euro(margVn):'—','right')
-      +td(moyVn,'right')+td(String(paccarFin))+td(dash)+td(String(cer))
+      +td(moyVn,'right')+td('Nb PACCAR Finance : '+String(paccarFin))+td(dash)+td('Nb CER : '+String(cer))
       +td(dash)+td(dash)+td(dash)+td(dash)+td(dash);
     return html+'</tr>';
   }
   function excelGrid(list){
-    var heads=['','Date de commande','Client','N° production','Modèle','VN ou VO','Carrossier','Prix de vente','Marge','% de marge','Banque','Date de livraison','CER','Prime commande','Prime CER','Prime marge ≥7%','Prime PACCAR','Prime exceptionnelle'];
+    var heads=[
+      {label:''},
+      {label:'Date de commande',sort:'orderDate'},
+      {label:'Client',sort:'client'},
+      {label:'N° production'},
+      {label:'Modèle'},
+      {label:'VN ou VO'},
+      {label:'Carrossier'},
+      {label:'Prix de vente'},
+      {label:'Marge'},
+      {label:'% de marge'},
+      {label:'Banque'},
+      {label:'Date de livraison',sort:'deliveryDate'},
+      {label:'CER'},
+      {label:'Prime commande'},
+      {label:'Prime CER'},
+      {label:'Prime marge ≥7%'},
+      {label:'Prime PACCAR'},
+      {label:'Prime exceptionnelle'}
+    ];
     var html='<div id="comm-excel-scroll" style="overflow-x:auto;margin:0 0 8px;"><table style="border-collapse:collapse;min-width:1780px;width:100%;font-size:11px;background:var(--bg);"><tr>';
-    heads.forEach(function(h){html+='<th style="border:1px solid var(--border);padding:5px;background:var(--bg3);color:var(--text2);text-align:left;white-space:nowrap;font-size:10px;">'+esc(h)+'</th>';});
+    heads.forEach(function(h){
+      if(h.sort){
+        var on=getCommSuiviSortBy()===h.sort;
+        var dir=getCommSuiviSortDir();
+        html+='<th class="comm-suivi-sort-th mat-sort-th'+(on?' on':'')+'" data-sort="'+esc(h.sort)+'" title="'+(on?(dir==='asc'?'Croissant — cliquer pour décroissant':'Décroissant — cliquer pour croissant'):'Trier le suivi')+'" style="border:1px solid var(--border);padding:5px;background:var(--bg3);color:'+(on?'var(--daf)':'var(--text2)')+';text-align:left;white-space:nowrap;font-size:10px;cursor:pointer;user-select:none;">'+esc(h.label)+commSuiviSortArrow(h.sort)+'</th>';
+      }else{
+        html+='<th style="border:1px solid var(--border);padding:5px;background:var(--bg3);color:var(--text2);text-align:left;white-space:nowrap;font-size:10px;">'+esc(h.label)+'</th>';
+      }
+    });
     html+='</tr>';
     var inp='font-size:10px;padding:3px 4px;width:100%;min-width:0;box-sizing:border-box;';
     list.forEach(function(d){
