@@ -2,8 +2,8 @@
 // Incrémenter CACHE + version.json à chaque release V2.
 // Stratégie: network-first (timeout court → cache) pour HTML/JS/CSS principaux
 // afin de ne jamais afficher une ancienne UI quand le réseau répond.
-const CACHE = 'daf-commercebox-v2-fusion-2026-12-05-007';
-const APP_BUILD = '2026-12-05-v2-fusion-007';
+const CACHE = 'daf-commercebox-v2-fusion-2026-12-05-008';
+const APP_BUILD = '2026-12-05-v2-fusion-008';
 const NET_TIMEOUT_MS = 2800;
 
 function bustUrl(url) {
@@ -105,7 +105,6 @@ self.addEventListener('install', function (e) {
         'index.html',
         'map-clients.js',
         'version.json',
-        'data/departements-1000m.geojson',
         'vendor/leaflet/leaflet.js',
         'vendor/leaflet/leaflet.css',
         'vendor/leaflet/leaflet.markercluster.js',
