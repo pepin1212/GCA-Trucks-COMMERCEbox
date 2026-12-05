@@ -12,6 +12,11 @@
     profil: '',
     vendeur: '',
     actifs: 'all',
+    // Tri-états comme Tournées: neutral → exclude → only → neutral
+    planMask: 'neutral',
+    projetMask: 'neutral',
+    // Filtre visite cumulable: [] = tous ; sinon clés visite|a_visiter|ne_pas
+    visitFilter: [],
     follow: false,
     myLat: null,
     myLng: null,
@@ -148,16 +153,91 @@
       if (typeof isInactiveClientUnified === 'function') inactive = !!isInactiveClientUnified(c.tva, sk);
       else if (typeof isInactiveClient === 'function') inactive = !!isInactiveClient(c.tva, sk);
     } catch (e) {}
-    var etat = '';
-    try {
-      var st = getSettings();
-      if (st.siteEtatProspection && st.siteEtatProspection[sk]) etat = st.siteEtatProspection[sk];
-      else etat = c.etatProspection || '';
-    } catch (e2) { etat = c.etatProspection || ''; }
-    var prospect = /prospect/i.test(etat) || etat === 'À prospecter';
     if (inactive) return { key: 'inactif', label: 'Inactif', color: 'var(--text3)' };
-    if (prospect) return { key: 'prospect', label: etat || 'Prospect', color: 'var(--blue)' };
     return { key: 'actif', label: 'Actif', color: 'var(--green)' };
+  }
+
+  /**
+   * Hypothèse Alain: Visité / À visiter / Ne pas visiter =
+   * l’état prospection déjà en V2 (getSiteEtatProspection / siteEtatProspection),
+   * même mapping que IMMAT/Plan VISITES. Pas de 2ᵉ champ parallèle.
+   */
+  function visitOfClient(c, sk) {
+    sk = sk || siteKeyOf(c);
+    var raw = '';
+    try {
+      if (typeof getSiteEtatProspection === 'function') raw = getSiteEtatProspection(sk, c) || '';
+      else if (typeof normalizeEtatProspection === 'function') {
+        var st = getSettings();
+        raw = normalizeEtatProspection((st.siteEtatProspection && st.siteEtatProspection[sk]) || (c && c.etatProspection) || '');
+      } else raw = (c && c.etatProspection) || '';
+    } catch (e) { raw = (c && c.etatProspection) || ''; }
+    if (typeof normalizeEtatProspection === 'function') {
+      try { raw = normalizeEtatProspection(raw) || ''; } catch (e2) {}
+    }
+    if (raw === 'Prospecté') return { key: 'visite', label: 'Visité', color: 'var(--green)', value: 'Prospecté', marker: '#3ab87a', barred: false };
+    if (raw === 'À prospecter') return { key: 'a_visiter', label: 'À visiter', color: 'var(--blue)', value: 'À prospecter', marker: '#4a90d9', barred: false };
+    if (raw === 'Ne pas prospecter') return { key: 'ne_pas', label: 'Ne pas visiter', color: 'var(--text3)', value: 'Ne pas prospecter', marker: '#606880', barred: true };
+    return { key: '', label: '—', color: 'var(--text3)', value: '', marker: null, barred: false };
+  }
+
+  function setVisitOfClient(sk, value) {
+    if (!sk) return false;
+    if (isReadOnly()) {
+      toastSafe('Hors ligne — lecture seule');
+      return false;
+    }
+    try {
+      if (typeof setSiteEtatProspection === 'function') {
+        setSiteEtatProspection(sk, value || '');
+        return true;
+      }
+      var st = getSettings();
+      if (!st.siteEtatProspection) st.siteEtatProspection = {};
+      st.siteEtatProspection[sk] = value || '';
+      persistSettings(st, false);
+      return true;
+    } catch (e) {
+      toastSafe('Impossible d’enregistrer le statut');
+      return false;
+    }
+  }
+
+  function clientInPlan(sk) {
+    try {
+      return !!(sk && typeof window.isSiteInPlanVentes === 'function' && window.isSiteInPlanVentes(sk));
+    } catch (e) { return false; }
+  }
+
+  function clientHasProjet(c, sk) {
+    sk = sk || siteKeyOf(c);
+    try {
+      if (typeof hasOpenProject === 'function' && hasOpenProject(c.tva, sk)) return true;
+      if (typeof hasProjetFilter === 'function' && hasProjetFilter(c.tva, sk)) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function cycleTriMask(s) {
+    if (typeof cycleToursMaskState === 'function') return cycleToursMaskState(s || 'neutral');
+    if (s === 'neutral') return 'exclude';
+    if (s === 'exclude') return 'only';
+    return 'neutral';
+  }
+
+  function passesTriMask(state, hit) {
+    if (!state || state === 'neutral') return true;
+    if (state === 'only') return !!hit;
+    if (state === 'exclude') return !hit;
+    return true;
+  }
+
+  function openClientFiche(sk) {
+    if (!sk) return;
+    try {
+      if (typeof openSiteSheet === 'function') openSiteSheet(sk);
+      else if (typeof openClientSheet === 'function') openClientSheet(sk);
+    } catch (e) {}
   }
   function lastContactHint(c) {
     var sk = siteKeyOf(c);
@@ -194,6 +274,14 @@
     var st = statusOfClient(c);
     if (MAP_STATE.actifs === 'actifs' && st.key === 'inactif') return false;
     if (MAP_STATE.actifs === 'inactifs' && st.key !== 'inactif') return false;
+    var sk = siteKeyOf(c);
+    if (!passesTriMask(MAP_STATE.planMask, clientInPlan(sk))) return false;
+    if (!passesTriMask(MAP_STATE.projetMask, clientHasProjet(c, sk))) return false;
+    var vf = MAP_STATE.visitFilter || [];
+    if (vf.length) {
+      var v = visitOfClient(c, sk);
+      if (vf.indexOf(v.key) < 0) return false;
+    }
     return true;
   }
 
@@ -215,6 +303,7 @@
         geo = { lat: +c.geoLat, lng: +c.geoLng, at: c.geoAt, score: c.geoScore, quality: c.geoQuality, addrKey: c.geoAddrKey, status: 'ok' };
       }
       var hasExtra = hasExtraAddresses(sk);
+      var visit = visitOfClient(c, sk);
       points.push({
         key: ck, kind: 'site', sk: sk, client: c,
         label: c.nom || 'Client',
@@ -224,7 +313,7 @@
         adresse: main.adresse, cp: main.cp, ville: main.ville,
         addrKey: addrKeyFromParts(main.adresse, main.cp, main.ville),
         siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
-        status: statusOfClient(c), geo: geo, extraIdx: null, hasExtra: hasExtra
+        status: statusOfClient(c), visit: visit, geo: geo, extraIdx: null, hasExtra: hasExtra
       });
 
       var extras = extrasFor(sk);
@@ -246,7 +335,7 @@
           adresse: a.address || '', cp: '', ville: '',
           addrKey: String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim(),
           siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
-          status: statusOfClient(c), geo: eg, extraIdx: j, hasExtra: true
+          status: statusOfClient(c), visit: visit, geo: eg, extraIdx: j, hasExtra: true
         });
       }
     }
@@ -544,10 +633,14 @@
     }
     setTimeout(function () { try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize(); } catch (e) {} }, 120);
   }
-  function clientIcon(statusKey, isExtra, hasExtra) {
-    var color = isExtra ? '#e8a020' : (statusKey === 'inactif' ? '#606880' : (statusKey === 'prospect' ? '#4a90d9' : '#3ab87a'));
-    var ring = (!isExtra && hasExtra) ? 'outline:2px solid #e8a020;outline-offset:1px;' : '';
-    var html = '<div style="width:14px;height:14px;border-radius:50%;background:' + color + ';border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);' + ring + '"></div>';
+  function clientIcon(p) {
+    var visit = p.visit || {};
+    var color = p.kind === 'extra'
+      ? '#e8a020'
+      : (visit.marker || (p.status && p.status.key === 'inactif' ? '#606880' : '#3ab87a'));
+    var ring = (p.kind === 'site' && p.hasExtra) ? 'outline:2px solid #e8a020;outline-offset:1px;' : '';
+    var barredCls = visit.barred ? ' map-pin-barred' : '';
+    var html = '<div class="' + barredCls.trim() + '" style="width:14px;height:14px;border-radius:50%;background:' + color + ';border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);' + ring + '"></div>';
     return L.divIcon({ className: 'map-pin', html: html, iconSize: [14, 14], iconAnchor: [7, 7] });
   }
   function refreshMapMarkers() {
@@ -556,9 +649,11 @@
     var points = withCoords(collectMapPoints());
     for (var i = 0; i < points.length; i++) {
       var p = points[i];
+      var title = p.label + (p.visit && p.visit.label && p.visit.label !== '—' ? ' · ' + p.visit.label : '') + (p.hasExtra && p.kind === 'site' ? ' (+adresses)' : '');
       var m = L.marker([+p.geo.lat, +p.geo.lng], {
-        icon: clientIcon(p.status.key, p.kind === 'extra', p.hasExtra),
-        title: p.label + (p.hasExtra && p.kind === 'site' ? ' (+adresses)' : '')
+        icon: clientIcon(p),
+        title: title,
+        opacity: (p.visit && p.visit.barred) ? 0.55 : 1
       });
       m.on('click', (function (pt) { return function () { selectPoint(pt.key); }; })(p));
       if (MAP_STATE.cluster) MAP_STATE.cluster.addLayer(m);
@@ -708,11 +803,14 @@
     if (hits.length) {
       for (var i = 0; i < hits.length; i++) {
         var h = hits[i];
-        html += '<button type="button" class="map-near-item" data-search-hit="' + i + '">'
+        html += '<div class="map-near-item" data-search-hit="' + i + '">'
           + '<div class="map-near-main">'
-          + '<div style="font-size:12px;font-weight:700;">' + esc(h.label) + extraBadgeHtml(h.sk) + '</div>'
-          + '<div style="font-size:10px;color:var(--text3);">' + esc(h.detail) + '</div>'
-          + '</div></button>';
+          + '<button type="button" class="map-client-name" data-open-sk="' + esc(h.sk) + '">' + esc(h.label) + '</button>'
+          + extraBadgeHtml(h.sk)
+          + '<div style="font-size:10px;color:var(--text3);margin-top:2px;">' + esc(h.detail) + '</div>'
+          + '</div>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-focus-hit="' + i + '" style="flex-shrink:0;font-size:10px;">Carte</button>'
+          + '</div>';
       }
     }
     html += '<button type="button" class="map-near-item" id="map-search-as-address">'
@@ -721,9 +819,25 @@
     dd.innerHTML = html;
     dd.style.display = 'block';
     var hitList = hits;
-    Array.prototype.forEach.call(dd.querySelectorAll('[data-search-hit]'), function (btn) {
-      btn.onclick = function () {
-        var idx = parseInt(btn.getAttribute('data-search-hit'), 10);
+    Array.prototype.forEach.call(dd.querySelectorAll('[data-open-sk]'), function (btn) {
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openClientFiche(btn.getAttribute('data-open-sk'));
+      };
+    });
+    Array.prototype.forEach.call(dd.querySelectorAll('[data-focus-hit]'), function (btn) {
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var idx = parseInt(btn.getAttribute('data-focus-hit'), 10);
+        activateClientSearch(hitList[idx]);
+      };
+    });
+    Array.prototype.forEach.call(dd.querySelectorAll('[data-search-hit]'), function (row) {
+      row.onclick = function (e) {
+        if (e.target && (e.target.closest('[data-open-sk]') || e.target.closest('[data-focus-hit]'))) return;
+        var idx = parseInt(row.getAttribute('data-search-hit'), 10);
         activateClientSearch(hitList[idx]);
       };
     });
@@ -826,20 +940,63 @@
     if (bMe) bMe.setAttribute('aria-expanded', MAP_STATE.panelMeOpen ? 'true' : 'false');
     if (bSe) bSe.setAttribute('aria-expanded', (MAP_STATE.panelSearchOpen && MAP_STATE.searchActive) ? 'true' : 'false');
   }
+  function visitSelectHtml(p) {
+    var v = p.visit || visitOfClient(p.client, p.sk);
+    var ro = isReadOnly();
+    return '<select class="form-input map-visit-select" data-visit-sk="' + esc(p.sk) + '"' + (ro ? ' disabled' : '') + '>'
+      + '<option value=""' + (!v.value ? ' selected' : '') + '>—</option>'
+      + '<option value="Prospecté"' + (v.value === 'Prospecté' ? ' selected' : '') + '>Visité</option>'
+      + '<option value="À prospecter"' + (v.value === 'À prospecter' ? ' selected' : '') + '>À visiter</option>'
+      + '<option value="Ne pas prospecter"' + (v.value === 'Ne pas prospecter' ? ' selected' : '') + '>Ne pas visiter</option>'
+      + '</select>';
+  }
   function renderNearItem(p) {
     var waze = wazeUrlForPoint(p);
+    var v = p.visit || {};
     return '<div class="map-near-item' + (MAP_STATE.selectedKey === p.key ? ' on' : '') + '" data-key="' + esc(p.key) + '">'
-      + '<button type="button" class="map-near-main" style="background:transparent;border:none;padding:0;color:inherit;cursor:pointer;text-align:left;width:100%;">'
-      + '<div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
-      + esc(p.label) + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
+      + '<div class="map-near-main">'
+      + '<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+      + '<button type="button" class="map-client-name" data-open-sk="' + esc(p.sk) + '">' + esc(p.label) + '</button>'
+      + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
       + '</div>'
       + '<div style="font-size:10px;color:var(--text3);margin-top:2px;">' + esc(p.subLabel) + (p.address ? ' · ' + esc(p.address) : '') + '</div>'
-      + '<div style="font-size:9px;color:' + p.status.color + ';margin-top:2px;">' + esc(p.status.label) + '</div>'
-      + '</button>'
+      + '<div style="font-size:9px;margin-top:2px;"><span style="color:' + (v.color || p.status.color) + ';">' + esc(v.label && v.label !== '—' ? v.label : p.status.label) + '</span></div>'
+      + '<div style="margin-top:4px;" data-stop="1">' + visitSelectHtml(p) + '</div>'
+      + '</div>'
       + '<div style="flex-shrink:0;text-align:right;">'
       + '<div style="font-size:12px;font-weight:800;color:var(--daf);margin-bottom:4px;">' + formatDist(p.distanceKm) + '</div>'
       + '<a class="btn btn-blue btn-sm" style="text-decoration:none;padding:3px 8px;font-size:10px;" target="_blank" rel="noopener" href="' + waze + '" onclick="event.stopPropagation();">🧭 Waze</a>'
+      + '<button type="button" class="btn btn-ghost btn-sm" data-focus-key="' + esc(p.key) + '" style="margin-top:4px;font-size:10px;padding:2px 6px;">Carte</button>'
       + '</div></div>';
+  }
+  function bindVisitSelects(root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('select[data-visit-sk]'), function (sel) {
+      sel.onchange = function () {
+        var sk = sel.getAttribute('data-visit-sk');
+        if (!setVisitOfClient(sk, sel.value)) {
+          // restore UI if rejected
+          refreshAll();
+          return;
+        }
+        toastSafe('Statut visite enregistré');
+        refreshAll();
+      };
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-open-sk]'), function (btn) {
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openClientFiche(btn.getAttribute('data-open-sk'));
+      };
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-focus-key]'), function (btn) {
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectPoint(btn.getAttribute('data-focus-key'));
+      };
+    });
   }
   function fillNearPanel(panelId, metaId, near, emptyMsg) {
     var panel = $(panelId), meta = $(metaId);
@@ -850,10 +1007,12 @@
       return;
     }
     panel.innerHTML = near.map(renderNearItem).join('');
+    bindVisitSelects(panel);
     Array.prototype.forEach.call(panel.querySelectorAll('.map-near-item'), function (row) {
-      var key = row.getAttribute('data-key');
-      var main = row.querySelector('.map-near-main');
-      if (main) main.onclick = function (e) { e.preventDefault(); selectPoint(key); };
+      row.onclick = function (e) {
+        if (e.target && (e.target.closest('[data-open-sk]') || e.target.closest('[data-focus-key]') || e.target.closest('[data-stop]') || e.target.closest('a') || e.target.closest('select'))) return;
+        selectPoint(row.getAttribute('data-key'));
+      };
     });
   }
   function renderNearLists() {
@@ -929,11 +1088,13 @@
     }
     var hint = lastContactHint(p.client);
     var waze = wazeUrlForPoint(p);
+    var v = p.visit || visitOfClient(p.client, p.sk);
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
       + '<div style="min-width:0;flex:1;">'
-      + '<div style="font-size:14px;font-weight:800;">' + esc(p.label) + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '') + '</div>'
-      + '<div style="font-size:10px;color:' + p.status.color + ';font-weight:700;margin-top:2px;">' + esc(p.status.label)
+      + '<button type="button" class="map-client-name" data-open-sk="' + esc(p.sk) + '" style="font-size:14px;">' + esc(p.label) + '</button>'
+      + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
+      + '<div style="font-size:10px;font-weight:700;margin-top:2px;"><span style="color:' + (v.color || p.status.color) + ';">' + esc(v.label && v.label !== '—' ? v.label : p.status.label) + '</span>'
       + (p.kind === 'extra' ? ' · ' + esc(p.subLabel) : (p.hasExtra ? ' · adresses compl.' : '')) + '</div>'
       + '</div>'
       + '<button type="button" class="btn btn-ghost btn-sm" id="map-detail-close" style="min-width:28px;">✕</button>'
@@ -943,6 +1104,7 @@
       + (p.tel ? '<div style="font-size:11px;margin-top:4px;"><a href="tel:' + esc(p.tel) + '" style="color:var(--blue);">' + esc(p.tel) + '</a></div>' : '')
       + (p.siret ? '<div style="font-size:10px;color:var(--text3);margin-top:2px;">SIRET ' + esc(p.siret) + '</div>' : '')
       + (hint ? '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Dernier suivi : ' + esc(hint) + '</div>' : '')
+      + '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-size:10px;color:var(--text3);">Statut visite</span>' + visitSelectHtml(p) + '</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">'
       + '<button type="button" class="btn btn-primary btn-sm" id="map-open-fiche">Ouvrir la fiche client</button>'
       + '<a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" rel="noopener" href="' + waze + '">🧭 Waze</a>'
@@ -954,12 +1116,33 @@
       renderNearLists();
     };
     var open = $('map-open-fiche');
-    if (open) open.onclick = function () {
-      if (p.sk && typeof openSiteSheet === 'function') openSiteSheet(p.sk);
-    };
+    if (open) open.onclick = function () { openClientFiche(p.sk); };
+    bindVisitSelects(panel);
   }
 
   /* ---------- WorkViews / filtres ---------- */
+  function triMaskLabel(st) {
+    if (st === 'only') return ' ON';
+    if (st === 'exclude') return ' OFF';
+    return '';
+  }
+  function syncTriMaskBtn(id, state, baseLabel) {
+    var el = $(id);
+    if (!el) return;
+    var st = state || 'neutral';
+    el.textContent = baseLabel + triMaskLabel(st);
+    el.className = (id === 'map-filter-plan' ? 'btn btn-sm' : 'gf-chip')
+      + (st === 'exclude' ? ' mask-exclude' : (st === 'only' ? ' mask-only' : ''));
+  }
+  function syncVisitFilterBtns() {
+    var vf = MAP_STATE.visitFilter || [];
+    [['map-filter-visite', 'visite'], ['map-filter-a-visiter', 'a_visiter'], ['map-filter-ne-pas', 'ne_pas']].forEach(function (pair) {
+      var el = $(pair[0]);
+      if (!el) return;
+      var on = vf.indexOf(pair[1]) >= 0;
+      el.className = 'gf-chip' + (on ? ' on' : '');
+    });
+  }
   function fillFilterOptions() {
     var profilSel = $('map-filter-profil'), vendSel = $('map-filter-vendeur');
     if (profilSel) {
@@ -978,6 +1161,9 @@
     }
     var act = $('map-filter-actifs'); if (act) act.value = MAP_STATE.actifs || 'all';
     var rad = $('map-filter-radius'); if (rad) rad.value = String(MAP_STATE.radiusKm || 10);
+    syncTriMaskBtn('map-filter-plan', MAP_STATE.planMask, 'Plan');
+    syncTriMaskBtn('map-filter-projet', MAP_STATE.projetMask, 'Projet');
+    syncVisitFilterBtns();
   }
   function persistMapWorkView() {
     try {
@@ -988,6 +1174,9 @@
         profil: MAP_STATE.profil,
         vendeur: MAP_STATE.vendeur,
         actifs: MAP_STATE.actifs,
+        planMask: MAP_STATE.planMask,
+        projetMask: MAP_STATE.projetMask,
+        visitFilter: (MAP_STATE.visitFilter || []).slice(),
         panelMeOpen: MAP_STATE.panelMeOpen,
         panelSearchOpen: MAP_STATE.panelSearchOpen
       };
@@ -1003,6 +1192,9 @@
       if (v.profil != null) MAP_STATE.profil = String(v.profil);
       if (v.vendeur != null) MAP_STATE.vendeur = String(v.vendeur);
       if (v.actifs) MAP_STATE.actifs = String(v.actifs);
+      if (v.planMask) MAP_STATE.planMask = String(v.planMask);
+      if (v.projetMask) MAP_STATE.projetMask = String(v.projetMask);
+      if (Array.isArray(v.visitFilter)) MAP_STATE.visitFilter = v.visitFilter.slice();
       if (v.panelMeOpen != null) MAP_STATE.panelMeOpen = !!v.panelMeOpen;
       if (v.panelSearchOpen != null) MAP_STATE.panelSearchOpen = !!v.panelSearchOpen;
     } catch (e) {}
@@ -1020,7 +1212,27 @@
       else if (t.id === 'map-btn-geocode' || (t.closest && t.closest('#map-btn-geocode'))) runGeocodeBatch(true);
       else if (t.id === 'map-btn-clear-search' || (t.closest && t.closest('#map-btn-clear-search'))) clearSearchFocus(true);
       else if (t.id === 'map-search-clear' || (t.closest && t.closest('#map-search-clear'))) clearSearchFocus(true);
-      else if (t.id === 'map-acc-me' || (t.closest && t.closest('#map-acc-me'))) {
+      else if (t.id === 'map-filter-plan' || (t.closest && t.closest('#map-filter-plan'))) {
+        MAP_STATE.planMask = cycleTriMask(MAP_STATE.planMask || 'neutral');
+        persistMapWorkView();
+        refreshAll();
+      } else if (t.id === 'map-filter-projet' || (t.closest && t.closest('#map-filter-projet'))) {
+        MAP_STATE.projetMask = cycleTriMask(MAP_STATE.projetMask || 'neutral');
+        persistMapWorkView();
+        refreshAll();
+      } else if (t.id === 'map-filter-visite' || t.id === 'map-filter-a-visiter' || t.id === 'map-filter-ne-pas'
+        || (t.closest && (t.closest('#map-filter-visite') || t.closest('#map-filter-a-visiter') || t.closest('#map-filter-ne-pas')))) {
+        var btn = t.id && t.dataset && t.dataset.visit ? t : (t.closest && t.closest('[data-visit]'));
+        var key = btn && btn.getAttribute('data-visit');
+        if (key) {
+          var vf = (MAP_STATE.visitFilter || []).slice();
+          var ix = vf.indexOf(key);
+          if (ix >= 0) vf.splice(ix, 1); else vf.push(key);
+          MAP_STATE.visitFilter = vf;
+          persistMapWorkView();
+          refreshAll();
+        }
+      } else if (t.id === 'map-acc-me' || (t.closest && t.closest('#map-acc-me'))) {
         MAP_STATE.panelMeOpen = !MAP_STATE.panelMeOpen;
         syncAccordionUi();
         persistMapWorkView();
@@ -1170,6 +1382,9 @@
       profil: MAP_STATE.profil,
       vendeur: MAP_STATE.vendeur,
       actifs: MAP_STATE.actifs,
+      planMask: MAP_STATE.planMask,
+      projetMask: MAP_STATE.projetMask,
+      visitFilter: (MAP_STATE.visitFilter || []).slice(),
       panelMeOpen: MAP_STATE.panelMeOpen,
       panelSearchOpen: MAP_STATE.panelSearchOpen
     };
