@@ -481,6 +481,7 @@
    *   (défaut : communes avec clients seulement, pas les voisines vides).
    * Récupération par lots (par codeDepartement puis filtre INSEE, ou par codes),
    * concurrence limitée, rendu progressif, simplification, hors-ligne silencieux.
+   * Trait bleu épais (weight ~4.5) par commune — pas d'enveloppe orange globale.
    * CORS geo.api OK depuis GitHub Pages (vérifié). Cache localStorage v3 (jamais cloud).
    */
   var _cantonCommunesCache = {};
@@ -610,13 +611,13 @@
 
     var sector = !!opts.sector;
     var approx = !!opts.approx && !sector;
-    // Secteur = communes discrètes (+ hull orange optionnel) ; ville = bleu officiel
-    var stroke = approx ? '#e8a020' : (sector ? '#4a90d9' : '#4a90d9');
+    // Ville seule et chaque commune d'un canton : trait bleu épais (lisible iPhone)
+    var stroke = approx ? '#e8a020' : '#4a90d9';
     var fill = stroke;
     var dash = approx ? '6 6' : null;
-    var weight = sector ? 1.6 : (approx ? 2 : 2.5);
+    var weight = approx ? 2 : 4.5;
     var fillOp = sector ? 0.07 : (approx ? 0.10 : 0.16);
-    var opacity = sector ? 0.75 : 0.95;
+    var opacity = approx ? 0.95 : 0.95;
 
     // Masque léger : monde avec trous = sélection
     try {
@@ -648,23 +649,6 @@
       } catch (eB) {}
     });
 
-    // Contour global fusionné approximatif (enveloppe convexe) — trait orange épais
-    if (sector && opts.hull !== false && rings.length >= 1) {
-      try {
-        var hull = convexHullLatLng(rings);
-        if (hull && hull.length >= 4) {
-          L.polygon(hull, {
-            color: '#e8a020',
-            weight: 3.5,
-            opacity: 0.95,
-            fill: false,
-            interactive: false,
-            className: 'map-contour-sector-hull'
-          }).addTo(MAP_STATE.contourLayer);
-        }
-      } catch (eHull) {}
-    }
-
     if (opts.fit !== false && bounds && MAP_STATE.map && bounds.isValid()) {
       MAP_STATE._programmaticView = true;
       try {
@@ -673,48 +657,6 @@
       setTimeout(function () { MAP_STATE._programmaticView = false; }, 450);
     }
     return bounds;
-  }
-
-  /** Enveloppe convexe (Andrew) sur anneaux [lat,lng] — contour global simple. */
-  function convexHullLatLng(rings) {
-    var pts = [];
-    (rings || []).forEach(function (ring) {
-      for (var i = 0; i < ring.length; i++) {
-        var p = ring[i];
-        if (!p || p.length < 2) continue;
-        pts.push([+p[0], +p[1]]);
-      }
-    });
-    if (pts.length < 3) return null;
-    pts.sort(function (a, b) { return a[1] === b[1] ? a[0] - b[0] : a[1] - b[1]; });
-    // dedupe
-    var uniq = [];
-    for (var u = 0; u < pts.length; u++) {
-      var q = pts[u];
-      if (!uniq.length || uniq[uniq.length - 1][0] !== q[0] || uniq[uniq.length - 1][1] !== q[1]) uniq.push(q);
-    }
-    pts = uniq;
-    if (pts.length < 3) return null;
-    function cross(o, a, b) {
-      return (a[1] - o[1]) * (b[0] - o[0]) - (a[0] - o[0]) * (b[1] - o[1]);
-    }
-    var lower = [];
-    for (var i = 0; i < pts.length; i++) {
-      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pts[i]) <= 0) lower.pop();
-      lower.push(pts[i]);
-    }
-    var upper = [];
-    for (var j = pts.length - 1; j >= 0; j--) {
-      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pts[j]) <= 0) upper.pop();
-      upper.push(pts[j]);
-    }
-    upper.pop();
-    lower.pop();
-    var hull = lower.concat(upper);
-    if (hull.length && (hull[0][0] !== hull[hull.length - 1][0] || hull[0][1] !== hull[hull.length - 1][1])) {
-      hull.push(hull[0]);
-    }
-    return hull.length >= 4 ? hull : null;
   }
 
   /** Code département depuis un client (champ explicite ou CP). */
@@ -1202,7 +1144,7 @@
         return;
       }
       MAP_STATE.contourSel = { kind: 'ville', key: nom, label: nom, approx: false };
-      paintContour(gj, { approx: false, sector: false, fit: opts.fit !== false, hull: false });
+      paintContour(gj, { approx: false, sector: false, fit: opts.fit !== false });
       setContourStatus(null);
       MAP_STATE._lastContourMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
     });
@@ -1241,12 +1183,11 @@
     fetchCantonCommuneContours(name, function (fc, done) {
       if (token !== MAP_STATE.contourToken) return;
       if (!fc || !fc.features || !fc.features.length) return;
-      // Rendu progressif : communes discrètes + hull orange ; fit seulement à la fin
+      // Rendu progressif : communes (trait bleu épais) ; fit seulement à la fin
       paintContour(fc, {
         sector: true,
         approx: false,
-        fit: !!done && opts.fit !== false,
-        hull: true
+        fit: !!done && opts.fit !== false
       });
       if (!done) return;
       MAP_STATE.contourBusy = false;
@@ -1274,7 +1215,7 @@
         kind: 'canton', key: name, label: name, sector: true,
         communes: fc.features.length
       };
-      paintContour(fc, { sector: true, approx: false, fit: opts.fit !== false, hull: true });
+      paintContour(fc, { sector: true, approx: false, fit: opts.fit !== false });
       setContourStatus(null);
       MAP_STATE._lastContourMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
       MAP_STATE._lastContourCommunes = fc.features.length;
@@ -3268,7 +3209,7 @@
       out.features = gj && gj.features ? gj.features.length : 0;
       if (gj && MAP_STATE.map) {
         var t1 = performance.now();
-        paintContour(gj, { sector: true, fit: false, hull: true });
+        paintContour(gj, { sector: true, fit: false });
         out.paintMs = Math.round(performance.now() - t1);
         clearContourLayers();
       }
