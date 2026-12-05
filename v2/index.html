@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-commissions-sort-002';
+const APP_BUILD='2026-12-05-v2-commissions-sort-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -13591,20 +13591,6 @@ document.addEventListener('DOMContentLoaded',function(){
     if(getCommSuiviSortBy()!==key)return '';
     return getCommSuiviSortDir()==='asc'?' ▲':' ▼';
   }
-  function commSuiviSortChip(key,label){
-    var on=getCommSuiviSortBy()===key;
-    var dir=getCommSuiviSortDir();
-    var arrow=on?commSuiviSortArrow(key):'';
-    return '<button type="button" class="gf-chip comm-suivi-sort-chip'+(on?' on':'')+'" data-sort="'+key+'" style="font-size:10px;font-weight:800;padding:5px 11px;" title="'+(on?(dir==='asc'?'Croissant — cliquer pour décroissant':'Décroissant — cliquer pour croissant'):'Trier le suivi')+'">'+label+arrow+'</button>';
-  }
-  function commSuiviSortChipsHtml(){
-    return '<span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;">'
-      +'<span style="font-size:9px;font-weight:800;color:var(--text3);letter-spacing:.4px;">TRI SUIVI</span>'
-      +commSuiviSortChip('client','NOM CLIENT')
-      +commSuiviSortChip('orderDate','DATE COMMANDE')
-      +commSuiviSortChip('deliveryDate','DATE LIVRAISON')
-      +'</span>';
-  }
   function applyCommSuiviSort(list){
     var rows=(list||[]).slice();
     var by=getCommSuiviSortBy();
@@ -13676,7 +13662,7 @@ document.addEventListener('DOMContentLoaded',function(){
     var filterLabel=commYearFilterLabel(selected, mode);
     var dropHtml='';
     try{if(typeof window.yearMultiDropdownHtml==='function')dropHtml=window.yearMultiDropdownHtml('comm-year',yearOpts,selected);}catch(e){}
-    var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 12px 0;">'+dropHtml+commYearModeChipsHtml()+commSuiviSortChipsHtml()+'</div>';
+    var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 12px 0;">'+dropHtml+commYearModeChipsHtml()+'</div>';
     html+='<div class="card" id="comm-year-summary" style="margin:8px 12px 10px;"><div class="card-title" id="comm-year-toggle" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>'+(hidden?'▶':'▼')+' Récapitulatif par année</span>'+(filterLabel?'<span style="font-size:9px;color:var(--daf);font-weight:800;letter-spacing:.3px;">'+esc(filterLabel)+'</span>':'')+'</div>';
     if(hidden)return html+'</div>';
     if(!years.length){html+='<div style="font-size:11px;color:var(--text3);">Aucune année détectée.</div>'; return html+'</div>';}
@@ -13788,11 +13774,6 @@ document.addEventListener('DOMContentLoaded',function(){
       var mode=getCommYearMode();
       var next=part==='orders'?!mode.orders:!mode.deliveries;
       setCommYearMode(part, next);
-      renderCommissionsStable();
-    };});
-    qsa('.comm-suivi-sort-chip').forEach(function(btn){btn.onclick=function(e){
-      e.preventDefault();e.stopPropagation();
-      setCommSuiviSort(this.getAttribute('data-sort')||'');
       renderCommissionsStable();
     };});
     qsa('.comm-suivi-sort-th').forEach(function(th){th.onclick=function(e){
