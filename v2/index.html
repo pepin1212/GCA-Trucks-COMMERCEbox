@@ -606,7 +606,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-map-geocoding-progress-001';
+const APP_BUILD='2026-12-05-v2-perf-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6750,7 +6750,11 @@ window.v2InvalidateGeoForSite=function(sk, opts){
 /**
  * Bus de synchronisation inter-pages (MAP ↔ fiche ↔ Tournée ↔ Plan…).
  * detail: { source, kinds[], sk, tva, regeocode, refreshSheet, buildIndex }
+ * Index / invalidation geo / fiche : immédiats.
+ * Re-rendus d’écran : regroupés (~80 ms) pour éviter les cascades.
  */
+window._v2NotifyPending=null;
+window._v2NotifyUiTimer=null;
 window.v2NotifyDataChanged=function(detail){
   detail=detail||{};
   if(window._v2NotifyBusy)return;
@@ -6777,32 +6781,53 @@ window.v2NotifyDataChanged=function(detail){
     if(detail.refreshSheet!==false && sk && sheet && sheet.classList.contains('open') && source!=='sheet'){
       try{if(typeof openSiteSheet==='function')openSiteSheet(sk);}catch(e5){}
     }
-    var scr=(typeof currentScreen!=='undefined')?currentScreen:'';
-    var isVisit=kinds.indexOf('visit')>=0;
-    if(scr==='map' && source!=='map'){
-      try{
-        if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh(detail);
-        else if(typeof window.v2RenderMap==='function')window.v2RenderMap();
-      }catch(e6){}
+    // Regroupe les re-rendus UI (MAP + page visible)
+    var pending=window._v2NotifyPending;
+    if(!pending){
+      pending=window._v2NotifyPending={kinds:[],sources:{},sk:'',regeocode:false};
     }
-    if(isVisit){
-      try{
-        if(scr==='immat' && source!=='immat' && typeof renderImmat==='function')renderImmat({keepScroll:true,tableOnly:true,refreshFlags:true});
-        else if(scr==='plan' && source!=='plan' && typeof window.renderPlanVentes==='function')window.renderPlanVentes({keepScroll:true});
-        else if(scr==='tours' && source!=='tours' && typeof renderTours==='function')renderTours();
-      }catch(eVisit){}
-    }else if(source==='map' || source==='workflow' || source==='cloud'){
-      // MAP (ou workflow) a écrit → rafraîchir les écrans métier visibles
-      try{
-        if(scr==='tours' && typeof renderTours==='function')renderTours();
-        else if(scr==='immat' && typeof renderImmat==='function')renderImmat({keepScroll:true});
-        else if(scr==='plan' && typeof window.renderPlanVentes==='function')window.renderPlanVentes();
-        else if(scr==='projets' && typeof renderProjets==='function')renderProjets();
-        else if(scr==='affaires' && typeof renderAffaires==='function')renderAffaires();
-        else if(scr==='marche' && typeof renderMarche==='function'){invalidateCache();renderMarche();}
-        else if(scr==='commissions' && typeof renderCommissions==='function')renderCommissions();
-      }catch(e7){}
-    }
+    kinds.forEach(function(k){if(pending.kinds.indexOf(k)<0)pending.kinds.push(k);});
+    if(source)pending.sources[source]=true;
+    if(sk)pending.sk=sk;
+    if(detail.regeocode)pending.regeocode=true;
+    clearTimeout(window._v2NotifyUiTimer);
+    window._v2NotifyUiTimer=setTimeout(function(){
+      var p=window._v2NotifyPending;
+      window._v2NotifyPending=null;
+      if(!p)return;
+      var pKinds=p.kinds||[];
+      var pSk=p.sk||'';
+      var scr=(typeof currentScreen!=='undefined')?currentScreen:'';
+      var isVisit=pKinds.indexOf('visit')>=0;
+      var fromMap=!!p.sources.map;
+      var fromWorkflow=!!p.sources.workflow;
+      var fromCloud=!!p.sources.cloud;
+      // Soft-refresh MAP seulement si au moins une source hors « map » (comme source!=='map' avant)
+      var hasNonMapSource=Object.keys(p.sources).some(function(s){return s!=='map';});
+      if(scr==='map' && hasNonMapSource){
+        try{
+          if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh({kinds:pKinds,sk:pSk,regeocode:p.regeocode});
+          else if(typeof window.v2RenderMap==='function')window.v2RenderMap();
+        }catch(e6){}
+      }
+      if(isVisit){
+        try{
+          if(scr==='immat' && !p.sources.immat && typeof renderImmat==='function')renderImmat({keepScroll:true,tableOnly:true,refreshFlags:true});
+          else if(scr==='plan' && !p.sources.plan && typeof window.renderPlanVentes==='function')window.renderPlanVentes({keepScroll:true});
+          else if(scr==='tours' && !p.sources.tours && typeof renderTours==='function')renderTours();
+        }catch(eVisit){}
+      }else if(fromMap || fromWorkflow || fromCloud){
+        try{
+          if(scr==='tours' && typeof renderTours==='function')renderTours();
+          else if(scr==='immat' && typeof renderImmat==='function')renderImmat({keepScroll:true});
+          else if(scr==='plan' && typeof window.renderPlanVentes==='function')window.renderPlanVentes();
+          else if(scr==='projets' && typeof renderProjets==='function')renderProjets();
+          else if(scr==='affaires' && typeof renderAffaires==='function')renderAffaires();
+          else if(scr==='marche' && typeof renderMarche==='function'){invalidateCache();renderMarche();}
+          else if(scr==='commissions' && typeof renderCommissions==='function')renderCommissions();
+        }catch(e7){}
+      }
+    },80);
   }finally{
     window._v2NotifyBusy=false;
   }
