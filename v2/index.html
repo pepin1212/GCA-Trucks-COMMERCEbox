@@ -650,7 +650,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-003';
+const APP_BUILD='2026-12-05-v2-fusion-004';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6430,7 +6430,17 @@ function _toursCantonCounters(villes){
 }
 function _renderToursVilleBlock(canton,ville,cls,toursSort){
   const vk='v_'+canton+'_'+ville,isVOpen=toursExp[vk]===true;
-  var html='<div class="subsec-hdr '+(isVOpen?'sec-open':'')+'" data-ck="'+escH(vk)+'"><div><div style="font-size:11px;font-weight:600;color:var(--text2);">🏙 '+escH(ville)+'</div></div><div style="display:flex;align-items:center;gap:5px;"><span style="font-size:10px;color:var(--text3);">'+cls.length+'</span><span class="sec-chevron" style="font-size:9px;">▶</span></div></div>';
+  var cpHint='';
+  try{
+    var counts={};
+    (cls||[]).forEach(function(c){
+      var cp=String((c&&(c.cp||c.codePostal))||'').replace(/\s/g,'').slice(0,5);
+      if(cp.length===5)counts[cp]=(counts[cp]||0)+1;
+    });
+    var best='',n=0;Object.keys(counts).forEach(function(cp){if(counts[cp]>n){n=counts[cp];best=cp;}});
+    cpHint=best;
+  }catch(eCp){cpHint='';}
+  var html='<div class="subsec-hdr '+(isVOpen?'sec-open':'')+'" data-ck="'+escH(vk)+'" data-map-ville="'+escH(ville)+'" data-map-canton-parent="'+escH(canton)+'"'+(cpHint?' data-map-cp="'+escH(cpHint)+'"':'')+'><div><div style="font-size:11px;font-weight:600;color:var(--text2);">🏙 '+escH(ville)+'</div></div><div style="display:flex;align-items:center;gap:5px;"><span style="font-size:10px;color:var(--text3);">'+cls.length+'</span><span class="sec-chevron" style="font-size:9px;">▶</span></div></div>';
   if(!isVOpen)return html;
   var sortedCls=cls.slice();
   if(toursSort==='parc_desc')sortedCls.sort(function(a,b){return b.parc-a.parc;});
@@ -20199,7 +20209,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-003"></script>
+<script src="./map-clients.js?v=2026-12-05-v2-fusion-004"></script>
 
 </body>
 </html>
