@@ -45,7 +45,12 @@
     selectedKey: null,
     panelMeOpen: true,
     panelSearchOpen: true,
-    bound: false
+    bound: false,
+    // Recentrage auto à l'ouverture MAP (une seule fois, annulé si l'utilisateur bouge)
+    autoRecenterArmed: false,
+    autoRecenterDone: false,
+    userMovedMap: false,
+    _programmaticView: false
   };
 
   var NOMINATIM_LAST = 0;
@@ -938,11 +943,62 @@
       .catch(function (err) { MAP_STATE.leafletLoading = null; throw err; });
     return MAP_STATE.leafletLoading;
   }
+  /** Zoom Leaflet adapté au rayon actif (≈ diamètre visible ~2,5× le rayon). */
+  function zoomForRadiusKm(km) {
+    var r = +km || 10;
+    if (r <= 5) return 13;
+    if (r <= 10) return 12;
+    if (r <= 25) return 11;
+    if (r <= 50) return 10;
+    return 9;
+  }
+  function markUserMovedMap() {
+    if (MAP_STATE._programmaticView) return;
+    MAP_STATE.userMovedMap = true;
+  }
+  function bindMapUserMoveGuards() {
+    if (!MAP_STATE.map || MAP_STATE._moveGuardsBound) return;
+    MAP_STATE._moveGuardsBound = true;
+    MAP_STATE.map.on('dragstart', markUserMovedMap);
+    MAP_STATE.map.on('zoomstart', markUserMovedMap);
+  }
+  function setMapViewProgrammatic(latlng, zoom) {
+    if (!MAP_STATE.map) return;
+    MAP_STATE._programmaticView = true;
+    try {
+      MAP_STATE.map.setView(latlng, zoom);
+    } catch (e) {}
+    MAP_STATE.map.once('moveend', function () {
+      MAP_STATE._programmaticView = false;
+    });
+    setTimeout(function () { MAP_STATE._programmaticView = false; }, 400);
+  }
+  function tryAutoRecenterOnMe() {
+    if (!MAP_STATE.autoRecenterArmed || MAP_STATE.autoRecenterDone) return false;
+    if (MAP_STATE.userMovedMap) return false;
+    if (MAP_STATE.searchActive) return false;
+    if (!MAP_STATE.map || MAP_STATE.myLat == null || MAP_STATE.myLng == null) return false;
+    setMapViewProgrammatic(
+      [MAP_STATE.myLat, MAP_STATE.myLng],
+      zoomForRadiusKm(MAP_STATE.radiusKm)
+    );
+    MAP_STATE.autoRecenterDone = true;
+    MAP_STATE.autoRecenterArmed = false;
+    return true;
+  }
+  function armAutoRecenterOnOpen() {
+    MAP_STATE.autoRecenterArmed = true;
+    MAP_STATE.autoRecenterDone = false;
+    MAP_STATE.userMovedMap = false;
+  }
   function initMap() {
     var el = $('map-canvas');
     if (!el || !window.L) return;
     if (MAP_STATE.map) {
       try { MAP_STATE.map.invalidateSize(); } catch (e) {}
+      bindMapUserMoveGuards();
+      // Réouverture : position déjà connue + pas de recherche → recentrer une fois
+      tryAutoRecenterOnMe();
       return;
     }
     var note = $('map-offline-note');
@@ -955,9 +1011,12 @@
 
     var center = [46.6, 2.4], zoom = 6;
     if (MAP_STATE.searchActive && MAP_STATE.searchLat != null) {
-      center = [MAP_STATE.searchLat, MAP_STATE.searchLng]; zoom = 12;
+      center = [MAP_STATE.searchLat, MAP_STATE.searchLng]; zoom = 13;
     } else if (MAP_STATE.myLat != null) {
-      center = [MAP_STATE.myLat, MAP_STATE.myLng]; zoom = 11;
+      center = [MAP_STATE.myLat, MAP_STATE.myLng];
+      zoom = zoomForRadiusKm(MAP_STATE.radiusKm);
+      MAP_STATE.autoRecenterDone = true;
+      MAP_STATE.autoRecenterArmed = false;
     }
     MAP_STATE.map = L.map(el, { zoomControl: true }).setView(center, zoom);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -975,6 +1034,7 @@
       });
       MAP_STATE.map.addLayer(MAP_STATE.cluster);
     }
+    bindMapUserMoveGuards();
     setTimeout(function () { try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize(); } catch (e) {} }, 120);
   }
   function clientIcon(p) {
@@ -1053,8 +1113,13 @@
     setGeoMsg('Position OK (±' + Math.round(MAP_STATE.myAcc) + ' m)', false);
     updateMeMarker();
     renderNearLists();
+    // Ouverture MAP : recentrer une seule fois dès que la position arrive
+    tryAutoRecenterOnMe();
     if (MAP_STATE.follow && MAP_STATE.map && !MAP_STATE.searchActive) {
-      try { MAP_STATE.map.setView([MAP_STATE.myLat, MAP_STATE.myLng], Math.max(MAP_STATE.map.getZoom(), 12)); } catch (e) {}
+      setMapViewProgrammatic(
+        [MAP_STATE.myLat, MAP_STATE.myLng],
+        Math.max(MAP_STATE.map.getZoom(), zoomForRadiusKm(MAP_STATE.radiusKm))
+      );
     }
   }
   function onGeoError(err) {
@@ -1063,6 +1128,8 @@
     else if (code === 2) msg = 'Position introuvable (GPS / réseau)';
     else if (code === 3) msg = 'Délai dépassé pour la position';
     else if (!window.isSecureContext && location.protocol !== 'https:') msg = 'La géolocalisation nécessite HTTPS';
+    // Permission refusée / échec : garder la vue actuelle, message discret dans map-geo-status
+    MAP_STATE.autoRecenterArmed = false;
     setGeoMsg(msg, true);
   }
   function locateOnce(recenter) {
@@ -1072,7 +1139,12 @@
       onPosition(pos);
       if (recenter && MAP_STATE.map && MAP_STATE.myLat != null) {
         clearSearchFocus(false);
-        MAP_STATE.map.setView([MAP_STATE.myLat, MAP_STATE.myLng], 12);
+        MAP_STATE.autoRecenterDone = true;
+        MAP_STATE.autoRecenterArmed = false;
+        setMapViewProgrammatic(
+          [MAP_STATE.myLat, MAP_STATE.myLng],
+          zoomForRadiusKm(MAP_STATE.radiusKm)
+        );
       }
     }, onGeoError, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
   }
@@ -1204,7 +1276,10 @@
     updateSearchMarker();
     renderNearLists();
     if (recenterMe && MAP_STATE.map && MAP_STATE.myLat != null) {
-      try { MAP_STATE.map.setView([MAP_STATE.myLat, MAP_STATE.myLng], 12); } catch (e) {}
+      setMapViewProgrammatic(
+        [MAP_STATE.myLat, MAP_STATE.myLng],
+        zoomForRadiusKm(MAP_STATE.radiusKm)
+      );
     }
     persistMapWorkView();
   }
@@ -1217,7 +1292,10 @@
     setSearchChrome(true);
     updateSearchMarker();
     if (MAP_STATE.map) {
-      try { MAP_STATE.map.setView([lat, lng], 13); } catch (e) {}
+      // Recherche active : centrer sur le résultat (ne pas laisser l’auto-GPS écraser)
+      MAP_STATE.autoRecenterArmed = false;
+      MAP_STATE.autoRecenterDone = true;
+      setMapViewProgrammatic([lat, lng], 13);
     }
     MAP_STATE.panelSearchOpen = true;
     MAP_STATE.panelMeOpen = false;
@@ -1739,6 +1817,12 @@
     fillFilterOptions();
     setSearchChrome(MAP_STATE.searchActive);
     syncAccordionUi();
+    // À chaque ouverture MAP : préparer un recentrage GPS unique (sauf recherche active)
+    if (!MAP_STATE.searchActive) armAutoRecenterOnOpen();
+    else {
+      MAP_STATE.autoRecenterArmed = false;
+      MAP_STATE.autoRecenterDone = true;
+    }
     var geoBtn = $('map-btn-geocode');
     if (geoBtn) {
       geoBtn.disabled = isReadOnly();
