@@ -469,7 +469,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-activite-export-001';
+const APP_BUILD='2026-12-05-v2-activite-export-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -8631,9 +8631,10 @@ renderModeEmploi = function(){
         var projects=DB.getProjects()||[]; var pid=_id('p');
         var p={id:pid,tva:tva,siteKey:sk,nom:nom||c.nom||'',status:type,camions:total,type:'Mixte',date:date,commentaire:commentaire,created:new Date().toISOString(),detailAffaireChaude:true};
         projects.push(p); DB.saveProjects(projects);
-        var deals=_deals(); var d={id:_id('deal'),projectId:pid,created:_today(),siteKey:sk,tva:tva,client:nom||c.nom||'',sourceProjet:true,archived:false,lines:lines.map(function(l){return Object.assign({},l,{client:nom||c.nom||'',wonQty:0,lostQty:0,concurrent:'',comment:''});})};
+        var deals=_deals(); var d={id:_id('deal'),projectId:pid,created:_today(),siteKey:sk,tva:tva,client:nom||c.nom||'',sourceProjet:true,archived:false,comment:commentaire,lines:lines.map(function(l){return Object.assign({},l,{client:nom||c.nom||'',wonQty:0,lostQty:0,concurrent:'',comment:''});})};
         deals.push(d); _saveDeals(deals);
         _history(tva,'PROJET '+type,total+' véhicule(s) · '+commentaire,sk);
+        try{if(window.cbLogActivity)window.cbLogActivity({type:'PROJET_CREATE',status:type,clientNom:nom||c.nom||'',tva:tva,siteKey:sk||'',projectId:pid,commentaire:commentaire,projetDate:date,description:'Projet '+type+' créé · '+total+' camion(s)'+(date?' · '+date:'')+(commentaire?' · '+commentaire:'')});}catch(eLog){}
         buildIndex(); autoSave(); toast('Projet enregistré et ajouté aux Affaires chaudes'); closeModal(); if(fromShortcut){if(currentScreen==='tours')renderTours(); if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat({keepScroll:true});}else{openClientSheet(tva); if(currentScreen==='projets')renderProjets(); if(currentScreen==='affaires')renderAffaires(); if(currentScreen==='tours')renderTours();}
       });
     }
@@ -11264,6 +11265,7 @@ document.addEventListener('DOMContentLoaded',function(){
         projects.push({id:pid,tva:selTva,siteKey:selSk||'',nom:selNom,status:type,camions:camions,date:date,commentaire:commentaire,created:new Date().toISOString()});
         try{DB.saveProjects(projects)}catch(e){}
         appendHistoryEntry(selClient||{tva:selTva},{date:new Date().toISOString(),type:'PROJET '+type,text:camions+' camion(s) · '+commentaire},selSk);
+        try{if(window.cbLogActivity)window.cbLogActivity({type:'PROJET_CREATE',status:type,clientNom:selNom,tva:selTva,siteKey:selSk||'',projectId:pid,commentaire:commentaire,projetDate:date,description:'Projet '+type+' créé · '+camions+' camion(s)'+(date?' · '+date:'')+(commentaire?' · '+commentaire:'')});}catch(eLog){}
         // Also create in hotDeals
         var deals=getDeals();
         deals.push({id:'deal_'+Date.now(),projectId:pid,siteKey:selSk||'',tva:selTva,client:selNom,created:date,status:type,suiviStatus:(type==='FUTUR'||type==='REPORTE')?'FUTUR':(type==='GAGNE'||type==='PERDU'||type==='ABANDON'?type:'PROPO_A_FAIRE'),comment:commentaire,lines:[{id:'line_'+Date.now(),type:'Tracteur',model:'',qty:camions,wonQty:0,lostQty:0,concurrent:'',lossComment:'',orderDate:'',deliveryDate:'',productionNo:'',maintenance:'Non',paccar:'Non',marginPct:'',prime:0,result:(type==='FUTUR'||type==='REPORTE')?'FUTUR':(type==='GAGNE'||type==='PERDU'||type==='ABANDON'?type:'EN_COURS'),vnvo:'VN'}]});
@@ -15010,6 +15012,27 @@ document.addEventListener('DOMContentLoaded',function(){
     if(i>=0)return d.slice(i+mark.length).replace(/^\s*·\s*/,'').replace(/^\d{4}-\d{2}-\d{2}\s*·\s*/,'').trim();
     return '';
   }
+  /* Export reporting : commentaire saisi à la création (champ journal `commentaire`). Cellule vide si absent. */
+  function reportingComment(e){
+    if(!e)return '';
+    var c=String(e.commentaire||'').trim();
+    if(c)return c;
+    if(e.type==='PROJET_CREATE'&&e.projectId){
+      try{
+        var p=(typeof DB!=='undefined'&&DB.getProjects?DB.getProjects():[]).find(function(x){return x&&String(x.id)===String(e.projectId);});
+        var pc=String((p&&(p.commentaire||p.comment))||'').trim();
+        if(pc)return pc;
+      }catch(err){}
+    }
+    if(e.type==='PROJET_CREATE'){
+      var d=String(e.description||'');
+      var mark='camion(s)';
+      var i=d.indexOf(mark);
+      if(i>=0)return d.slice(i+mark.length).replace(/^\s*·\s*/,'').replace(/^\d{4}-\d{2}-\d{2}\s*·\s*/,'').trim();
+    }
+    /* SIMPLE_VISITE : ne pas reprendre le libellé par défaut « Visite client » */
+    return '';
+  }
   function eventYear(e){var d=new Date(e.date);return isNaN(d)?'Sans date':String(d.getFullYear());}
   function eventMonth(e){var d=new Date(e.date);return isNaN(d)?'00':String(d.getMonth()+1).padStart(2,'0');}
   function monthLabel(m){if(m==='00')return 'Sans date';var i=parseInt(m,10)-1;return MOIS_FR[i]||m;}
@@ -15177,16 +15200,16 @@ document.addEventListener('DOMContentLoaded',function(){
     var exportRows=(rows||[]).filter(isReportingEvent).slice().sort(function(a,b){
       return String(b.date||'').localeCompare(String(a.date||''));
     });
-    var data=[['Date','Type','Nom du client']];
+    var data=[['Date','Type','Nom du client','Commentaire']];
     exportRows.forEach(function(e){
-      data.push([dateFRFull(e.date),reportingTypeLabel(e),e.clientNom||'']);
+      data.push([dateFRFull(e.date),reportingTypeLabel(e),e.clientNom||'',reportingComment(e)]);
     });
     var wb=XLSX.utils.book_new();
     var ws=XLSX.utils.aoa_to_sheet(data);
-    ws['!cols']=[{wch:12},{wch:18},{wch:36}];
+    ws['!cols']=[{wch:12},{wch:18},{wch:36},{wch:48}];
     XLSX.utils.book_append_sheet(wb,ws,'Reporting');
     XLSX.writeFile(wb,'Reporting_Activite_'+new Date().toISOString().slice(0,10)+'.xlsx');
-    try{toast(exportRows.length?'Export : '+exportRows.length+' ligne'+(exportRows.length>1?'s':'')+' (Date / Type / Client)':'Aucune ligne Projet/Visite à exporter');}catch(e){}
+    try{toast(exportRows.length?'Export : '+exportRows.length+' ligne'+(exportRows.length>1?'s':'')+' (Date / Type / Client / Commentaire)':'Aucune ligne Projet/Visite à exporter');}catch(e){}
   }
   function renderActivitePage(){
     ensureActiviteScreen();
@@ -15216,7 +15239,7 @@ document.addEventListener('DOMContentLoaded',function(){
     }
     var reportCount=rows.filter(isReportingEvent).length;
     var html='<div style="padding:4px 0 8px;"><div style="display:flex;gap:6px;align-items:center;padding:0 12px 8px;flex-wrap:wrap;">'
-      +'<button type="button" class="btn btn-secondary btn-sm" id="cb-act-export-v60" style="font-size:10px;" title="Exporter Date / Type / Client (Excel) selon les filtres">📥 Exporter</button>'
+      +'<button type="button" class="btn btn-secondary btn-sm" id="cb-act-export-v60" style="font-size:10px;" title="Exporter Date / Type / Client / Commentaire (Excel) selon les filtres">📥 Exporter</button>'
       +'<button type="button" class="btn btn-red btn-sm" id="cb-act-clear-v64" style="font-size:10px;">🗑 Supprimer</button>'
       +'<span style="font-size:10px;color:var(--text3);">'+rows.length+' événement'+(rows.length>1?'s':'')+(reportCount?' · '+reportCount+' exportable'+(reportCount>1?'s':'')+'':'')+'</span></div>';
     if(!rows.length){
@@ -15525,7 +15548,10 @@ document.addEventListener('DOMContentLoaded',function(){
   wrapGlobalFn('importVehicles',function(r){cbLogActivity({type:'IMPORT',description:'Import immatriculations · '+(r&&r.vehicles?r.vehicles.length:0)+' véhicule(s)'});});
   wrapFn('appendHistoryEntry',function(cOrTva,entry,sk){
     var t=entry&&entry.type?String(entry.type):'';
+    /* Ces types ont déjà leur journal dédié (commentaire inclus) via cbLogActivity / wrap saveProjects. */
     if(/PAS DE PROJET/i.test(t))return;
+    if(/SIMPLE VISITE/i.test(t))return;
+    if(/^PROJET\b/i.test(t))return;
     cbLogActivity({type:'CRM',clientNom:clientNomFrom(cOrTva,sk),tva:typeof cOrTva==='object'?cOrTva.tva:cOrTva,siteKey:sk,status:t,description:entry&&entry.text?String(entry.text).slice(0,200):t});
   });
 })();
