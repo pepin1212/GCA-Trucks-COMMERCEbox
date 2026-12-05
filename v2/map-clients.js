@@ -1,0 +1,1200 @@
+/*! COMMERCEbox V2 — Page MAP clients (proximité terrain)
+ * Fond : Leaflet + OSM. Géocodage BAN (+ Nominatim). Cache settings.geoCache.
+ * Ajustements Alain : WAZE seul, recherche nom/SIRET/adresse recentre + proximité
+ * depuis le point trouvé, listes dépliantes, pastille adresses complémentaires.
+ */
+(function () {
+  'use strict';
+
+  var MAP_STATE = {
+    radiusKm: 10,
+    searchQ: '',
+    profil: '',
+    vendeur: '',
+    actifs: 'all',
+    follow: false,
+    myLat: null,
+    myLng: null,
+    myAcc: null,
+    geoMsg: '',
+    // Point de recherche actif (proximité calculée depuis ici)
+    searchActive: false,
+    searchLat: null,
+    searchLng: null,
+    searchLabel: '',
+    searchKind: '', // client | address | id
+    map: null,
+    cluster: null,
+    meMarker: null,
+    meCircle: null,
+    searchMarker: null,
+    watchId: null,
+    leafletReady: false,
+    leafletLoading: null,
+    geocodeBusy: false,
+    geocodeAbort: false,
+    geocodeProgress: { done: 0, total: 0, fails: 0 },
+    selectedKey: null,
+    panelMeOpen: true,
+    panelSearchOpen: true,
+    bound: false
+  };
+
+  var NOMINATIM_LAST = 0;
+  var GEO_SAVE_TIMER = null;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    if (typeof escH === 'function') return escH(s);
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+  function toastSafe(m) {
+    try { if (typeof toast === 'function') toast(m); } catch (e) {}
+  }
+  function isReadOnly() {
+    try {
+      if (typeof window.v2CloudIsReadOnly === 'function') return !!window.v2CloudIsReadOnly();
+    } catch (e) {}
+    return !navigator.onLine;
+  }
+  function getSettings() {
+    try {
+      if (typeof getAppSettings === 'function') return getAppSettings() || {};
+      if (typeof DB !== 'undefined' && DB.getSettings) return DB.getSettings() || {};
+    } catch (e) {}
+    return {};
+  }
+  function persistSettings(st, skipCloud) {
+    try {
+      if (typeof DB !== 'undefined' && DB.saveSettings) DB.saveSettings(st);
+      if (!skipCloud && typeof autoSave === 'function') autoSave();
+    } catch (e) {}
+  }
+  function scheduleGeoPersist() {
+    if (isReadOnly()) return;
+    clearTimeout(GEO_SAVE_TIMER);
+    GEO_SAVE_TIMER = setTimeout(function () {
+      if (isReadOnly()) return;
+      try { persistSettings(getSettings(), false); } catch (e) {}
+    }, 900);
+  }
+
+  /** Même format que la fiche client / adresses complémentaires. */
+  function wazeUrlForAddress(addr) {
+    return 'https://waze.com/ul?q=' + encodeURIComponent(addr || '') + '&navigate=yes';
+  }
+  function wazeUrlForPoint(p) {
+    var addr = (p && (p.address || p.wazeAddress)) || '';
+    if (!addr && p && p.geo && p.geo.lat != null) addr = p.geo.lat + ', ' + p.geo.lng;
+    return wazeUrlForAddress(addr);
+  }
+
+  function getGeoCache() {
+    var st = getSettings();
+    if (!st.geoCache || typeof st.geoCache !== 'object') st.geoCache = {};
+    return st.geoCache;
+  }
+  function addrKeyFromParts(adresse, cp, ville) {
+    return [adresse || '', cp || '', ville || ''].join('|').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  function clientMainAddress(c) {
+    return {
+      line: [c.adresse, c.cp, c.ville].filter(Boolean).join(', '),
+      adresse: c.adresse || '',
+      cp: c.cp || '',
+      ville: c.ville || ''
+    };
+  }
+  function parseGpsText(text) {
+    var m = String(text || '').trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+    if (!m) return null;
+    var lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return { lat: lat, lng: lng, score: 1, quality: 'gps' };
+  }
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    var R = 6371, toRad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * toRad, dLng = (lng2 - lng1) * toRad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+      Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  function siteKeyOf(c) {
+    if (!c) return '';
+    return c._siteKey || (typeof makeSiteKey === 'function' ? makeSiteKey(c) : '') || '';
+  }
+  function extrasFor(sk) {
+    try {
+      if (typeof getExtraAddresses === 'function') return getExtraAddresses(sk) || [];
+      var st = getSettings();
+      return (st.extraAddresses && st.extraAddresses[sk]) || [];
+    } catch (e) { return []; }
+  }
+  function hasExtraAddresses(sk) {
+    return extrasFor(sk).length > 0;
+  }
+  function extraBadgeHtml(sk) {
+    if (!hasExtraAddresses(sk)) return '';
+    var n = extrasFor(sk).length;
+    return '<span class="map-extra-dot" title="Adresse(s) complémentaire(s)">+' + n + '</span>';
+  }
+  function statusOfClient(c) {
+    var sk = siteKeyOf(c);
+    var inactive = false;
+    try {
+      if (typeof isInactiveClientUnified === 'function') inactive = !!isInactiveClientUnified(c.tva, sk);
+      else if (typeof isInactiveClient === 'function') inactive = !!isInactiveClient(c.tva, sk);
+    } catch (e) {}
+    var etat = '';
+    try {
+      var st = getSettings();
+      if (st.siteEtatProspection && st.siteEtatProspection[sk]) etat = st.siteEtatProspection[sk];
+      else etat = c.etatProspection || '';
+    } catch (e2) { etat = c.etatProspection || ''; }
+    var prospect = /prospect/i.test(etat) || etat === 'À prospecter';
+    if (inactive) return { key: 'inactif', label: 'Inactif', color: 'var(--text3)' };
+    if (prospect) return { key: 'prospect', label: etat || 'Prospect', color: 'var(--blue)' };
+    return { key: 'actif', label: 'Actif', color: 'var(--green)' };
+  }
+  function lastContactHint(c) {
+    var sk = siteKeyOf(c);
+    try {
+      if (typeof getHistoryEntries === 'function') {
+        var hist = getHistoryEntries(c, sk) || [];
+        if (hist.length) {
+          var last = hist[hist.length - 1];
+          return ((last.date || '') ? last.date + ' · ' : '') + (last.type || last.text || 'Contact');
+        }
+      }
+    } catch (e) {}
+    try {
+      if (typeof getProjectsForSite === 'function') {
+        var ps = getProjectsForSite(c, sk) || [];
+        if (ps.length) {
+          ps = ps.slice().sort(function (a, b) {
+            return String(b.date || b.created || '').localeCompare(String(a.date || a.created || ''));
+          });
+          return (ps[0].date || ps[0].created || '') + ' · Affaire/projet';
+        }
+      }
+    } catch (e2) {}
+    return '';
+  }
+  function formatDist(km) {
+    if (km == null || !isFinite(km)) return '—';
+    return km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km';
+  }
+
+  function passesFilters(c) {
+    if (MAP_STATE.profil && String(c.profil || '') !== String(MAP_STATE.profil)) return false;
+    if (MAP_STATE.vendeur && String(c.vendeur || '') !== String(MAP_STATE.vendeur)) return false;
+    var st = statusOfClient(c);
+    if (MAP_STATE.actifs === 'actifs' && st.key === 'inactif') return false;
+    if (MAP_STATE.actifs === 'inactifs' && st.key !== 'inactif') return false;
+    return true;
+  }
+
+  function collectMapPoints() {
+    var clients = [];
+    try { clients = (DB && DB.getClients) ? (DB.getClients() || []) : []; } catch (e) { clients = []; }
+    var points = [];
+    var cache = getGeoCache();
+
+    for (var i = 0; i < clients.length; i++) {
+      var c = clients[i];
+      if (!c || !passesFilters(c)) continue;
+      var sk = siteKeyOf(c);
+      if (!sk) continue;
+      var main = clientMainAddress(c);
+      var ck = 'site:' + sk;
+      var geo = cache[ck] || null;
+      if (!geo && c.geoLat != null && c.geoLng != null && c.geoAddrKey === addrKeyFromParts(main.adresse, main.cp, main.ville)) {
+        geo = { lat: +c.geoLat, lng: +c.geoLng, at: c.geoAt, score: c.geoScore, quality: c.geoQuality, addrKey: c.geoAddrKey, status: 'ok' };
+      }
+      var hasExtra = hasExtraAddresses(sk);
+      points.push({
+        key: ck, kind: 'site', sk: sk, client: c,
+        label: c.nom || 'Client',
+        subLabel: 'Adresse principale',
+        address: main.line,
+        wazeAddress: main.line || c.ville || '',
+        adresse: main.adresse, cp: main.cp, ville: main.ville,
+        addrKey: addrKeyFromParts(main.adresse, main.cp, main.ville),
+        siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
+        status: statusOfClient(c), geo: geo, extraIdx: null, hasExtra: hasExtra
+      });
+
+      var extras = extrasFor(sk);
+      for (var j = 0; j < extras.length; j++) {
+        var a = extras[j] || {};
+        var ek = 'extra:' + sk + ':' + j;
+        var eg = cache[ek] || null;
+        var gps = parseGpsText(a.address);
+        if (!eg && gps) eg = { lat: gps.lat, lng: gps.lng, at: Date.now(), score: 1, quality: 'gps', addrKey: String(a.address || ''), status: 'ok' };
+        if (!eg && a.lat != null && a.lng != null) {
+          eg = { lat: +a.lat, lng: +a.lng, at: a.geoAt || Date.now(), score: a.geoScore || 1, quality: a.geoQuality || 'stored', addrKey: String(a.address || ''), status: 'ok' };
+        }
+        points.push({
+          key: ek, kind: 'extra', sk: sk, client: c,
+          label: c.nom || 'Client',
+          subLabel: a.label || ('Adresse compl. #' + (j + 1)),
+          address: a.address || '',
+          wazeAddress: a.address || '',
+          adresse: a.address || '', cp: '', ville: '',
+          addrKey: String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim(),
+          siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
+          status: statusOfClient(c), geo: eg, extraIdx: j, hasExtra: true
+        });
+      }
+    }
+    return points;
+  }
+
+  function withCoords(points) {
+    return points.filter(function (p) {
+      return p.geo && p.geo.status === 'ok' && isFinite(+p.geo.lat) && isFinite(+p.geo.lng);
+    });
+  }
+  function pointsNeedingGeocode(points) {
+    return points.filter(function (p) {
+      if (!p.address && !(p.adresse || p.ville)) return false;
+      var g = p.geo;
+      if (g && g.status === 'ok' && g.lat != null && g.addrKey === p.addrKey) return false;
+      if (g && g.status === 'fail' && g.addrKey === p.addrKey) return false;
+      return true;
+    });
+  }
+  function failedAddresses(points) {
+    return points.filter(function (p) {
+      return p.geo && p.geo.status === 'fail' && p.geo.addrKey === p.addrKey;
+    });
+  }
+  function nearFrom(lat, lng, points) {
+    if (lat == null || lng == null) return [];
+    var r = MAP_STATE.radiusKm || 10, out = [];
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (!p.geo || p.geo.status !== 'ok') continue;
+      var d = haversineKm(lat, lng, +p.geo.lat, +p.geo.lng);
+      if (d > r) continue;
+      out.push(Object.assign({}, p, { distanceKm: d }));
+    }
+    out.sort(function (a, b) { return a.distanceKm - b.distanceKm; });
+    return out;
+  }
+
+  /* ---------- Géocodage ---------- */
+  function geocodeBan(query) {
+    var url = 'https://api-adresse.data.gouv.fr/search/?q=' + encodeURIComponent(query) + '&limit=1';
+    return fetch(url, { headers: { Accept: 'application/json' } }).then(function (r) {
+      if (!r.ok) throw new Error('BAN ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      var f = data && data.features && data.features[0];
+      if (!f || !f.geometry || !f.geometry.coordinates) return null;
+      var score = (f.properties && f.properties.score != null) ? +f.properties.score : 0;
+      var label = (f.properties && (f.properties.label || f.properties.name)) || query;
+      return {
+        lat: f.geometry.coordinates[1],
+        lng: f.geometry.coordinates[0],
+        score: score,
+        quality: score >= 0.8 ? 'bon' : (score >= 0.5 ? 'moyen' : 'faible'),
+        source: 'ban',
+        label: label
+      };
+    });
+  }
+  function geocodeNominatim(query) {
+    var wait = Math.max(0, 1100 - (Date.now() - NOMINATIM_LAST));
+    return new Promise(function (resolve) { setTimeout(resolve, wait); }).then(function () {
+      NOMINATIM_LAST = Date.now();
+      var url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr,be,lu,ch&q=' + encodeURIComponent(query);
+      return fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'COMMERCEboxV2/MAP (GCA Trucks; contact: pepin1212@github)',
+          Referer: location.origin || 'https://pepin1212.github.io/GCA-Trucks-COMMERCEbox/'
+        }
+      });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Nominatim ' + r.status);
+      return r.json();
+    }).then(function (arr) {
+      if (!arr || !arr.length) return null;
+      var hit = arr[0];
+      return {
+        lat: parseFloat(hit.lat), lng: parseFloat(hit.lon),
+        score: hit.importance != null ? +hit.importance : 0.5,
+        quality: 'nominatim', source: 'nominatim',
+        label: hit.display_name || query
+      };
+    });
+  }
+  function geocodeQuery(query) {
+    var gps = parseGpsText(query);
+    if (gps) return Promise.resolve(Object.assign({ label: query }, gps));
+    return geocodeBan(query).catch(function () { return null; }).then(function (ban) {
+      if (ban && ban.score >= 0.4) return ban;
+      return geocodeNominatim(query).catch(function () { return ban; }).then(function (nom) {
+        return nom || ban || null;
+      });
+    });
+  }
+  function geocodeOne(p) {
+    var q = p.address || [p.adresse, p.cp, p.ville].filter(Boolean).join(' ');
+    if (!q) return Promise.resolve(null);
+    return geocodeQuery(q);
+  }
+  function writeGeoResult(p, result) {
+    if (isReadOnly()) return false;
+    var st = getSettings();
+    if (!st.geoCache) st.geoCache = {};
+    var entry = result ? {
+      lat: result.lat, lng: result.lng, at: Date.now(),
+      score: result.score != null ? result.score : null,
+      quality: result.quality || result.source || '',
+      addrKey: p.addrKey, status: 'ok'
+    } : {
+      lat: null, lng: null, at: Date.now(), score: null, quality: '',
+      addrKey: p.addrKey, status: 'fail'
+    };
+    st.geoCache[p.key] = entry;
+    p.geo = entry;
+
+    if (p.kind === 'site' && result) {
+      try {
+        var clients = DB.getClients() || [];
+        for (var i = 0; i < clients.length; i++) {
+          if (siteKeyOf(clients[i]) === p.sk) {
+            clients[i].geoLat = result.lat;
+            clients[i].geoLng = result.lng;
+            clients[i].geoAt = entry.at;
+            clients[i].geoScore = entry.score;
+            clients[i].geoQuality = entry.quality;
+            clients[i].geoAddrKey = entry.addrKey;
+            break;
+          }
+        }
+        DB.saveClients(clients);
+      } catch (e) {}
+    }
+    if (p.kind === 'extra' && p.extraIdx != null && result) {
+      try {
+        st.extraAddresses = st.extraAddresses || {};
+        var arr = (st.extraAddresses[p.sk] || []).slice();
+        if (arr[p.extraIdx]) {
+          arr[p.extraIdx] = Object.assign({}, arr[p.extraIdx], {
+            lat: result.lat, lng: result.lng, geoAt: entry.at,
+            geoScore: entry.score, geoQuality: entry.quality, geoAddrKey: entry.addrKey
+          });
+          st.extraAddresses[p.sk] = arr;
+        }
+      } catch (e2) {}
+    }
+    persistSettings(st, true);
+    scheduleGeoPersist();
+    return true;
+  }
+  function runGeocodeBatch(force) {
+    if (MAP_STATE.geocodeBusy) return;
+    if (isReadOnly() || !navigator.onLine) {
+      updateGeocodeUi(isReadOnly() ? 'Hors ligne — géocodage en pause (lecture seule)' : 'Pas de réseau — géocodage impossible');
+      return;
+    }
+    var points = collectMapPoints();
+    var need = force
+      ? points.filter(function (p) { return !!(p.address || p.adresse || p.ville); })
+      : pointsNeedingGeocode(points);
+    if (!need.length) {
+      MAP_STATE.geocodeProgress = { done: 0, total: 0, fails: failedAddresses(points).length };
+      updateGeocodeUi('Géocodage à jour');
+      refreshMapMarkers();
+      renderNearLists();
+      return;
+    }
+    MAP_STATE.geocodeBusy = true;
+    MAP_STATE.geocodeAbort = false;
+    MAP_STATE.geocodeProgress = { done: 0, total: need.length, fails: 0 };
+    updateGeocodeUi('Géocodage… 0/' + need.length);
+    var i = 0;
+    function next() {
+      if (MAP_STATE.geocodeAbort || isReadOnly()) {
+        MAP_STATE.geocodeBusy = false;
+        updateGeocodeUi(isReadOnly() ? 'Hors ligne — géocodage interrompu' : 'Géocodage arrêté');
+        return;
+      }
+      if (i >= need.length) {
+        MAP_STATE.geocodeBusy = false;
+        var fails = failedAddresses(collectMapPoints()).length;
+        MAP_STATE.geocodeProgress.fails = fails;
+        updateGeocodeUi('Géocodage terminé' + (fails ? ' · ' + fails + ' introuvable(s)' : ''));
+        refreshMapMarkers();
+        renderNearLists();
+        renderFailList();
+        return;
+      }
+      var p = need[i++];
+      geocodeOne(p).then(function (res) {
+        writeGeoResult(p, res);
+        if (!res) MAP_STATE.geocodeProgress.fails++;
+        MAP_STATE.geocodeProgress.done = i;
+        updateGeocodeUi('Géocodage… ' + i + '/' + need.length);
+        if (i % 5 === 0) { refreshMapMarkers(); renderNearLists(); }
+        setTimeout(next, res && res.source === 'nominatim' ? 1100 : 220);
+      }).catch(function () {
+        writeGeoResult(p, null);
+        MAP_STATE.geocodeProgress.fails++;
+        MAP_STATE.geocodeProgress.done = i;
+        updateGeocodeUi('Géocodage… ' + i + '/' + need.length);
+        setTimeout(next, 300);
+      });
+    }
+    next();
+  }
+  function updateGeocodeUi(msg) {
+    var bar = $('map-geo-bar'), lbl = $('map-geo-lbl');
+    var prog = MAP_STATE.geocodeProgress || {};
+    if (lbl) lbl.textContent = msg || '';
+    if (bar) {
+      var pct = prog.total ? Math.round(100 * (prog.done || 0) / prog.total) : (msg && /à jour|terminé/i.test(msg) ? 100 : 0);
+      bar.style.width = pct + '%';
+    }
+  }
+
+  /* ---------- Leaflet ---------- */
+  function loadCss(href) {
+    return new Promise(function (resolve, reject) {
+      var exists = Array.prototype.some.call(document.querySelectorAll('link[rel="stylesheet"]'), function (l) {
+        return (l.getAttribute('href') || '').indexOf(href) >= 0;
+      });
+      if (exists) { resolve(); return; }
+      var link = document.createElement('link');
+      link.rel = 'stylesheet'; link.href = href;
+      link.onload = function () { resolve(); };
+      link.onerror = function () { reject(new Error('CSS ' + href)); };
+      document.head.appendChild(link);
+    });
+  }
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      if (window.L && /leaflet\.js$/.test(src) && !/markercluster/.test(src)) { resolve(); return; }
+      if (window.L && L.markerClusterGroup && /markercluster/.test(src)) { resolve(); return; }
+      var s = document.createElement('script');
+      s.src = src; s.async = true;
+      s.onload = function () { resolve(); };
+      s.onerror = function () { reject(new Error('JS ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  function ensureLeaflet() {
+    if (MAP_STATE.leafletReady && window.L) return Promise.resolve();
+    if (MAP_STATE.leafletLoading) return MAP_STATE.leafletLoading;
+    var base = './vendor/leaflet/';
+    MAP_STATE.leafletLoading = loadCss(base + 'leaflet.css')
+      .then(function () { return loadCss(base + 'MarkerCluster.css'); })
+      .then(function () { return loadCss(base + 'MarkerCluster.Default.css'); })
+      .then(function () { return loadScript(base + 'leaflet.js'); })
+      .then(function () { return loadScript(base + 'leaflet.markercluster.js'); })
+      .then(function () {
+        if (!window.L) throw new Error('Leaflet non chargé');
+        try {
+          delete L.Icon.Default.prototype._getIconUrl;
+          L.Icon.Default.mergeOptions({
+            iconRetinaUrl: base + 'images/marker-icon-2x.png',
+            iconUrl: base + 'images/marker-icon.png',
+            shadowUrl: base + 'images/marker-shadow.png'
+          });
+        } catch (e) {}
+        MAP_STATE.leafletReady = true;
+      })
+      .catch(function (err) { MAP_STATE.leafletLoading = null; throw err; });
+    return MAP_STATE.leafletLoading;
+  }
+  function initMap() {
+    var el = $('map-canvas');
+    if (!el || !window.L) return;
+    if (MAP_STATE.map) {
+      try { MAP_STATE.map.invalidateSize(); } catch (e) {}
+      return;
+    }
+    var note = $('map-offline-note');
+    if (!navigator.onLine) {
+      if (note) {
+        note.style.display = 'block';
+        note.textContent = 'Hors ligne : tuiles éventuellement absentes. Lecture seule — pas d’écriture coffre.';
+      }
+    } else if (note) note.style.display = 'none';
+
+    var center = [46.6, 2.4], zoom = 6;
+    if (MAP_STATE.searchActive && MAP_STATE.searchLat != null) {
+      center = [MAP_STATE.searchLat, MAP_STATE.searchLng]; zoom = 12;
+    } else if (MAP_STATE.myLat != null) {
+      center = [MAP_STATE.myLat, MAP_STATE.myLng]; zoom = 11;
+    }
+    MAP_STATE.map = L.map(el, { zoomControl: true }).setView(center, zoom);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap'
+    }).addTo(MAP_STATE.map);
+    if (L.markerClusterGroup) {
+      MAP_STATE.cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 48, spiderfyOnMaxZoom: true });
+      MAP_STATE.map.addLayer(MAP_STATE.cluster);
+    }
+    setTimeout(function () { try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize(); } catch (e) {} }, 120);
+  }
+  function clientIcon(statusKey, isExtra, hasExtra) {
+    var color = isExtra ? '#e8a020' : (statusKey === 'inactif' ? '#606880' : (statusKey === 'prospect' ? '#4a90d9' : '#3ab87a'));
+    var ring = (!isExtra && hasExtra) ? 'outline:2px solid #e8a020;outline-offset:1px;' : '';
+    var html = '<div style="width:14px;height:14px;border-radius:50%;background:' + color + ';border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);' + ring + '"></div>';
+    return L.divIcon({ className: 'map-pin', html: html, iconSize: [14, 14], iconAnchor: [7, 7] });
+  }
+  function refreshMapMarkers() {
+    if (!MAP_STATE.map || !window.L) return;
+    if (MAP_STATE.cluster) MAP_STATE.cluster.clearLayers();
+    var points = withCoords(collectMapPoints());
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      var m = L.marker([+p.geo.lat, +p.geo.lng], {
+        icon: clientIcon(p.status.key, p.kind === 'extra', p.hasExtra),
+        title: p.label + (p.hasExtra && p.kind === 'site' ? ' (+adresses)' : '')
+      });
+      m.on('click', (function (pt) { return function () { selectPoint(pt.key); }; })(p));
+      if (MAP_STATE.cluster) MAP_STATE.cluster.addLayer(m);
+      else m.addTo(MAP_STATE.map);
+    }
+    updateMeMarker();
+    updateSearchMarker();
+  }
+  function updateMeMarker() {
+    if (!MAP_STATE.map || !window.L || MAP_STATE.myLat == null) return;
+    var latlng = [MAP_STATE.myLat, MAP_STATE.myLng];
+    if (!MAP_STATE.meMarker) {
+      MAP_STATE.meMarker = L.circleMarker(latlng, { radius: 8, color: '#fff', weight: 2, fillColor: '#2b6cff', fillOpacity: 1 }).addTo(MAP_STATE.map);
+      MAP_STATE.meCircle = L.circle(latlng, { radius: MAP_STATE.myAcc || 40, color: '#2b6cff', weight: 1, fillColor: '#2b6cff', fillOpacity: 0.12 }).addTo(MAP_STATE.map);
+    } else {
+      MAP_STATE.meMarker.setLatLng(latlng);
+      MAP_STATE.meCircle.setLatLng(latlng);
+      MAP_STATE.meCircle.setRadius(MAP_STATE.myAcc || 40);
+    }
+  }
+  function updateSearchMarker() {
+    if (!MAP_STATE.map || !window.L) return;
+    if (!MAP_STATE.searchActive || MAP_STATE.searchLat == null) {
+      if (MAP_STATE.searchMarker) {
+        try { MAP_STATE.map.removeLayer(MAP_STATE.searchMarker); } catch (e) {}
+        MAP_STATE.searchMarker = null;
+      }
+      return;
+    }
+    var latlng = [MAP_STATE.searchLat, MAP_STATE.searchLng];
+    if (!MAP_STATE.searchMarker) {
+      MAP_STATE.searchMarker = L.marker(latlng, {
+        title: MAP_STATE.searchLabel || 'Recherche',
+        zIndexOffset: 800
+      }).addTo(MAP_STATE.map);
+    } else MAP_STATE.searchMarker.setLatLng(latlng);
+  }
+
+  /* ---------- Géolocalisation ---------- */
+  function setGeoMsg(msg, isErr) {
+    MAP_STATE.geoMsg = msg || '';
+    var el = $('map-geo-status');
+    if (el) {
+      el.textContent = MAP_STATE.geoMsg;
+      el.style.color = isErr ? 'var(--red)' : 'var(--text3)';
+    }
+  }
+  function onPosition(pos) {
+    MAP_STATE.myLat = pos.coords.latitude;
+    MAP_STATE.myLng = pos.coords.longitude;
+    MAP_STATE.myAcc = pos.coords.accuracy || 40;
+    setGeoMsg('Position OK (±' + Math.round(MAP_STATE.myAcc) + ' m)', false);
+    updateMeMarker();
+    renderNearLists();
+    if (MAP_STATE.follow && MAP_STATE.map && !MAP_STATE.searchActive) {
+      try { MAP_STATE.map.setView([MAP_STATE.myLat, MAP_STATE.myLng], Math.max(MAP_STATE.map.getZoom(), 12)); } catch (e) {}
+    }
+  }
+  function onGeoError(err) {
+    var code = err && err.code, msg = 'Position indisponible';
+    if (code === 1) msg = 'Permission refusée — activez la localisation pour ce site';
+    else if (code === 2) msg = 'Position introuvable (GPS / réseau)';
+    else if (code === 3) msg = 'Délai dépassé pour la position';
+    else if (!window.isSecureContext && location.protocol !== 'https:') msg = 'La géolocalisation nécessite HTTPS';
+    setGeoMsg(msg, true);
+  }
+  function locateOnce(recenter) {
+    if (!navigator.geolocation) { setGeoMsg('Géolocalisation non supportée', true); return; }
+    setGeoMsg('Recherche de votre position…', false);
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      onPosition(pos);
+      if (recenter && MAP_STATE.map && MAP_STATE.myLat != null) {
+        clearSearchFocus(false);
+        MAP_STATE.map.setView([MAP_STATE.myLat, MAP_STATE.myLng], 12);
+      }
+    }, onGeoError, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+  }
+  function toggleFollow() {
+    if (!navigator.geolocation) { setGeoMsg('Géolocalisation non supportée', true); return; }
+    var btn = $('map-btn-follow');
+    if (MAP_STATE.follow) {
+      MAP_STATE.follow = false;
+      if (MAP_STATE.watchId != null) {
+        try { navigator.geolocation.clearWatch(MAP_STATE.watchId); } catch (e) {}
+        MAP_STATE.watchId = null;
+      }
+      if (btn) { btn.classList.remove('gf-on'); btn.textContent = 'Suivi OFF'; }
+      setGeoMsg('Suivi arrêté', false);
+      return;
+    }
+    MAP_STATE.follow = true;
+    if (btn) { btn.classList.add('gf-on'); btn.textContent = 'Suivi ON'; }
+    setGeoMsg('Suivi de position activé…', false);
+    MAP_STATE.watchId = navigator.geolocation.watchPosition(onPosition, onGeoError, {
+      enableHighAccuracy: true, timeout: 20000, maximumAge: 5000
+    });
+  }
+
+  /* ---------- Recherche ---------- */
+  function digitsOnly(s) { return String(s || '').replace(/\D/g, ''); }
+  function buildSearchHits(q) {
+    q = String(q || '').trim();
+    if (q.length < 2) return [];
+    var ql = q.toLowerCase();
+    var qd = digitsOnly(q);
+    var clients = [];
+    try { clients = DB.getClients() || []; } catch (e) { clients = []; }
+    var hits = [];
+    for (var i = 0; i < clients.length; i++) {
+      var c = clients[i];
+      if (!c || !passesFilters(c)) continue;
+      var sk = siteKeyOf(c);
+      var nom = String(c.nom || '');
+      var siret = String(c.siret || '');
+      var tva = String(c.tva || '');
+      var key = String(c.key || c.manualKey || '');
+      var addr = clientMainAddress(c).line;
+      var score = 0, kind = '';
+      if (qd.length >= 6 && (digitsOnly(siret).indexOf(qd) >= 0 || digitsOnly(tva).indexOf(qd) >= 0 || digitsOnly(key).indexOf(qd) >= 0 || digitsOnly(sk).indexOf(qd) >= 0)) {
+        score = 100; kind = 'id';
+      } else if (nom.toLowerCase().indexOf(ql) >= 0) {
+        score = nom.toLowerCase().indexOf(ql) === 0 ? 90 : 70; kind = 'client';
+      } else if (addr.toLowerCase().indexOf(ql) >= 0 || String(c.ville || '').toLowerCase().indexOf(ql) >= 0) {
+        score = 50; kind = 'address';
+      }
+      if (!score) continue;
+      var cache = getGeoCache();
+      var geo = cache['site:' + sk] || null;
+      hits.push({
+        type: 'client', kind: kind, score: score, sk: sk, client: c,
+        label: nom || 'Client',
+        detail: (siret ? 'SIRET ' + siret + ' · ' : '') + (addr || c.ville || ''),
+        lat: geo && geo.status === 'ok' ? +geo.lat : null,
+        lng: geo && geo.status === 'ok' ? +geo.lng : null,
+        address: addr,
+        hasExtra: hasExtraAddresses(sk)
+      });
+    }
+    hits.sort(function (a, b) { return b.score - a.score || a.label.localeCompare(b.label); });
+    return hits.slice(0, 12);
+  }
+  function renderSearchDropdown(hits, q) {
+    var dd = $('map-search-dd');
+    if (!dd) return;
+    if (!q || q.length < 2) { dd.style.display = 'none'; dd.innerHTML = ''; return; }
+    var html = '';
+    if (hits.length) {
+      for (var i = 0; i < hits.length; i++) {
+        var h = hits[i];
+        html += '<button type="button" class="map-near-item" data-search-hit="' + i + '">'
+          + '<div class="map-near-main">'
+          + '<div style="font-size:12px;font-weight:700;">' + esc(h.label) + extraBadgeHtml(h.sk) + '</div>'
+          + '<div style="font-size:10px;color:var(--text3);">' + esc(h.detail) + '</div>'
+          + '</div></button>';
+      }
+    }
+    html += '<button type="button" class="map-near-item" id="map-search-as-address">'
+      + '<div class="map-near-main"><div style="font-size:12px;font-weight:700;">📍 Chercher cette adresse sur la carte</div>'
+      + '<div style="font-size:10px;color:var(--text3);">' + esc(q) + '</div></div></button>';
+    dd.innerHTML = html;
+    dd.style.display = 'block';
+    var hitList = hits;
+    Array.prototype.forEach.call(dd.querySelectorAll('[data-search-hit]'), function (btn) {
+      btn.onclick = function () {
+        var idx = parseInt(btn.getAttribute('data-search-hit'), 10);
+        activateClientSearch(hitList[idx]);
+      };
+    });
+    var asAddr = $('map-search-as-address');
+    if (asAddr) asAddr.onclick = function () { activateAddressSearch(q); };
+  }
+  function setSearchChrome(active) {
+    var clearBtn = $('map-btn-clear-search');
+    var accSearch = $('map-acc-search');
+    if (clearBtn) clearBtn.style.display = active ? '' : 'none';
+    if (accSearch) accSearch.style.display = active ? '' : 'none';
+  }
+  function clearSearchFocus(recenterMe) {
+    MAP_STATE.searchActive = false;
+    MAP_STATE.searchLat = null;
+    MAP_STATE.searchLng = null;
+    MAP_STATE.searchLabel = '';
+    MAP_STATE.searchKind = '';
+    MAP_STATE.searchQ = '';
+    var inp = $('map-search');
+    if (inp) inp.value = '';
+    var dd = $('map-search-dd');
+    if (dd) { dd.style.display = 'none'; dd.innerHTML = ''; }
+    setSearchChrome(false);
+    updateSearchMarker();
+    renderNearLists();
+    if (recenterMe && MAP_STATE.map && MAP_STATE.myLat != null) {
+      try { MAP_STATE.map.setView([MAP_STATE.myLat, MAP_STATE.myLng], 12); } catch (e) {}
+    }
+    persistMapWorkView();
+  }
+  function focusSearchPoint(lat, lng, label, kind) {
+    MAP_STATE.searchActive = true;
+    MAP_STATE.searchLat = lat;
+    MAP_STATE.searchLng = lng;
+    MAP_STATE.searchLabel = label || '';
+    MAP_STATE.searchKind = kind || '';
+    setSearchChrome(true);
+    updateSearchMarker();
+    if (MAP_STATE.map) {
+      try { MAP_STATE.map.setView([lat, lng], 13); } catch (e) {}
+    }
+    MAP_STATE.panelSearchOpen = true;
+    MAP_STATE.panelMeOpen = false;
+    syncAccordionUi();
+    renderNearLists();
+    persistMapWorkView();
+  }
+  function activateClientSearch(hit) {
+    if (!hit) return;
+    var dd = $('map-search-dd');
+    if (dd) dd.style.display = 'none';
+    var inp = $('map-search');
+    if (inp) inp.value = hit.label;
+    MAP_STATE.searchQ = hit.label;
+
+    function go(lat, lng) {
+      focusSearchPoint(lat, lng, hit.label, hit.kind || 'client');
+      // Ouvre aussi la fiche résumé du site principal
+      selectPoint('site:' + hit.sk);
+    }
+    if (hit.lat != null && hit.lng != null) {
+      go(hit.lat, hit.lng);
+      return;
+    }
+    var addr = hit.address || '';
+    if (!addr) {
+      toastSafe('Adresse manquante pour ce client');
+      if (hit.sk && typeof openSiteSheet === 'function') openSiteSheet(hit.sk);
+      return;
+    }
+    toastSafe('Géocodage de la recherche…');
+    geocodeQuery(addr).then(function (res) {
+      if (!res) { toastSafe('Adresse introuvable'); return; }
+      // met en cache le site si possible
+      var p = { key: 'site:' + hit.sk, kind: 'site', sk: hit.sk, addrKey: addrKeyFromParts(hit.client.adresse, hit.client.cp, hit.client.ville), address: addr };
+      if (!isReadOnly()) writeGeoResult(p, res);
+      refreshMapMarkers();
+      go(res.lat, res.lng);
+    }).catch(function () { toastSafe('Géocodage impossible'); });
+  }
+  function activateAddressSearch(q) {
+    var dd = $('map-search-dd');
+    if (dd) dd.style.display = 'none';
+    MAP_STATE.searchQ = q;
+    toastSafe('Recherche d’adresse…');
+    geocodeQuery(q).then(function (res) {
+      if (!res) { toastSafe('Adresse introuvable'); return; }
+      focusSearchPoint(res.lat, res.lng, res.label || q, 'address');
+      setGeoMsg('Recherche : ' + (res.label || q), false);
+    }).catch(function () { toastSafe('Recherche d’adresse impossible'); });
+  }
+
+  /* ---------- Listes proximité ---------- */
+  function syncAccordionUi() {
+    var pMe = $('map-panel-me'), pSe = $('map-panel-search');
+    var bMe = $('map-acc-me'), bSe = $('map-acc-search');
+    if (pMe) pMe.classList.toggle('open', !!MAP_STATE.panelMeOpen);
+    if (pSe) pSe.classList.toggle('open', !!MAP_STATE.panelSearchOpen && MAP_STATE.searchActive);
+    if (bMe) bMe.setAttribute('aria-expanded', MAP_STATE.panelMeOpen ? 'true' : 'false');
+    if (bSe) bSe.setAttribute('aria-expanded', (MAP_STATE.panelSearchOpen && MAP_STATE.searchActive) ? 'true' : 'false');
+  }
+  function renderNearItem(p) {
+    var waze = wazeUrlForPoint(p);
+    return '<div class="map-near-item' + (MAP_STATE.selectedKey === p.key ? ' on' : '') + '" data-key="' + esc(p.key) + '">'
+      + '<button type="button" class="map-near-main" style="background:transparent;border:none;padding:0;color:inherit;cursor:pointer;text-align:left;width:100%;">'
+      + '<div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+      + esc(p.label) + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
+      + '</div>'
+      + '<div style="font-size:10px;color:var(--text3);margin-top:2px;">' + esc(p.subLabel) + (p.address ? ' · ' + esc(p.address) : '') + '</div>'
+      + '<div style="font-size:9px;color:' + p.status.color + ';margin-top:2px;">' + esc(p.status.label) + '</div>'
+      + '</button>'
+      + '<div style="flex-shrink:0;text-align:right;">'
+      + '<div style="font-size:12px;font-weight:800;color:var(--daf);margin-bottom:4px;">' + formatDist(p.distanceKm) + '</div>'
+      + '<a class="btn btn-blue btn-sm" style="text-decoration:none;padding:3px 8px;font-size:10px;" target="_blank" rel="noopener" href="' + waze + '" onclick="event.stopPropagation();">🧭 Waze</a>'
+      + '</div></div>';
+  }
+  function fillNearPanel(panelId, metaId, near, emptyMsg) {
+    var panel = $(panelId), meta = $(metaId);
+    if (meta) meta.textContent = near.length ? (near.length + ' · ' + (MAP_STATE.radiusKm || 10) + ' km') : '0';
+    if (!panel) return;
+    if (!near.length) {
+      panel.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--text3);">' + esc(emptyMsg) + '</div>';
+      return;
+    }
+    panel.innerHTML = near.map(renderNearItem).join('');
+    Array.prototype.forEach.call(panel.querySelectorAll('.map-near-item'), function (row) {
+      var key = row.getAttribute('data-key');
+      var main = row.querySelector('.map-near-main');
+      if (main) main.onclick = function (e) { e.preventDefault(); selectPoint(key); };
+    });
+  }
+  function renderNearLists() {
+    var points = withCoords(collectMapPoints());
+    var nearMe = nearFrom(MAP_STATE.myLat, MAP_STATE.myLng, points);
+    fillNearPanel(
+      'map-panel-me', 'map-acc-me-meta', nearMe,
+      MAP_STATE.myLat == null
+        ? 'Activez votre position pour voir les clients autour de vous.'
+        : ('Aucun client géocodé dans ' + MAP_STATE.radiusKm + ' km.')
+    );
+    setSearchChrome(MAP_STATE.searchActive);
+    if (MAP_STATE.searchActive && MAP_STATE.searchLat != null) {
+      var nearSe = nearFrom(MAP_STATE.searchLat, MAP_STATE.searchLng, points);
+      fillNearPanel(
+        'map-panel-search', 'map-acc-search-meta', nearSe,
+        'Aucun client géocodé autour de « ' + (MAP_STATE.searchLabel || 'recherche') + ' ».'
+      );
+    } else {
+      var pSe = $('map-panel-search');
+      if (pSe) pSe.innerHTML = '';
+      var mSe = $('map-acc-search-meta');
+      if (mSe) mSe.textContent = '—';
+    }
+    syncAccordionUi();
+  }
+  function renderFailList() {
+    var box = $('map-fail-list');
+    if (!box) return;
+    var fails = failedAddresses(collectMapPoints());
+    if (!fails.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    var html = '<div style="font-size:10px;font-weight:700;color:var(--orange);margin-bottom:4px;">Adresses introuvables (' + fails.length + ')</div>';
+    for (var i = 0; i < Math.min(fails.length, 25); i++) {
+      var p = fails[i];
+      html += '<button type="button" class="map-fail-item" data-sk="' + esc(p.sk) + '" style="display:block;width:100%;text-align:left;background:transparent;border:none;border-bottom:1px solid var(--border);padding:6px 0;cursor:pointer;">'
+        + '<div style="font-size:11px;font-weight:600;">' + esc(p.label) + extraBadgeHtml(p.sk) + '</div>'
+        + '<div style="font-size:10px;color:var(--text3);">' + esc(p.address || '(vide)') + '</div></button>';
+    }
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.map-fail-item'), function (btn) {
+      btn.onclick = function () {
+        var sk = btn.getAttribute('data-sk');
+        if (sk && typeof openSiteSheet === 'function') openSiteSheet(sk);
+      };
+    });
+  }
+
+  function findPoint(key) {
+    var pts = collectMapPoints();
+    for (var i = 0; i < pts.length; i++) if (pts[i].key === key) return pts[i];
+    return null;
+  }
+  function selectPoint(key) {
+    MAP_STATE.selectedKey = key;
+    var p = findPoint(key);
+    renderNearLists();
+    renderDetailPanel(p);
+    if (p && p.geo && p.geo.status === 'ok' && MAP_STATE.map) {
+      try { MAP_STATE.map.setView([+p.geo.lat, +p.geo.lng], Math.max(MAP_STATE.map.getZoom(), 14)); } catch (e) {}
+    }
+  }
+  function renderDetailPanel(p) {
+    var panel = $('map-detail');
+    if (!panel) return;
+    if (!p) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
+    panel.style.display = 'block';
+    var fromLat = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
+    var fromLng = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
+    var dist = '';
+    if (fromLat != null && p.geo && p.geo.status === 'ok') {
+      dist = formatDist(haversineKm(fromLat, fromLng, +p.geo.lat, +p.geo.lng));
+    }
+    var hint = lastContactHint(p.client);
+    var waze = wazeUrlForPoint(p);
+    panel.innerHTML =
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
+      + '<div style="min-width:0;flex:1;">'
+      + '<div style="font-size:14px;font-weight:800;">' + esc(p.label) + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '') + '</div>'
+      + '<div style="font-size:10px;color:' + p.status.color + ';font-weight:700;margin-top:2px;">' + esc(p.status.label)
+      + (p.kind === 'extra' ? ' · ' + esc(p.subLabel) : (p.hasExtra ? ' · adresses compl.' : '')) + '</div>'
+      + '</div>'
+      + '<button type="button" class="btn btn-ghost btn-sm" id="map-detail-close" style="min-width:28px;">✕</button>'
+      + '</div>'
+      + '<div style="font-size:11px;color:var(--text2);margin-top:6px;line-height:1.4;">📍 ' + esc(p.address || 'Adresse manquante') + '</div>'
+      + (dist ? '<div style="font-size:12px;font-weight:700;color:var(--daf);margin-top:4px;">Distance : ' + dist + (MAP_STATE.searchActive ? ' (depuis la recherche)' : ' (depuis moi)') + '</div>' : '')
+      + (p.tel ? '<div style="font-size:11px;margin-top:4px;"><a href="tel:' + esc(p.tel) + '" style="color:var(--blue);">' + esc(p.tel) + '</a></div>' : '')
+      + (p.siret ? '<div style="font-size:10px;color:var(--text3);margin-top:2px;">SIRET ' + esc(p.siret) + '</div>' : '')
+      + (hint ? '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Dernier suivi : ' + esc(hint) + '</div>' : '')
+      + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">'
+      + '<button type="button" class="btn btn-primary btn-sm" id="map-open-fiche">Ouvrir la fiche client</button>'
+      + '<a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" rel="noopener" href="' + waze + '">🧭 Waze</a>'
+      + '</div>';
+    var close = $('map-detail-close');
+    if (close) close.onclick = function () {
+      MAP_STATE.selectedKey = null;
+      panel.style.display = 'none';
+      renderNearLists();
+    };
+    var open = $('map-open-fiche');
+    if (open) open.onclick = function () {
+      if (p.sk && typeof openSiteSheet === 'function') openSiteSheet(p.sk);
+    };
+  }
+
+  /* ---------- WorkViews / filtres ---------- */
+  function fillFilterOptions() {
+    var profilSel = $('map-filter-profil'), vendSel = $('map-filter-vendeur');
+    if (profilSel) {
+      var cur = MAP_STATE.profil, profils = [];
+      try { profils = typeof getDistinctProfils === 'function' ? getDistinctProfils() : []; } catch (e) {}
+      profilSel.innerHTML = '<option value="">Tous types</option>' + profils.map(function (p) {
+        return '<option value="' + esc(p) + '"' + (p === cur ? ' selected' : '') + '>' + esc(p) + '</option>';
+      }).join('');
+    }
+    if (vendSel) {
+      var curV = MAP_STATE.vendeur, vs = [];
+      try { vs = typeof getDistinctVendeurs === 'function' ? getDistinctVendeurs() : []; } catch (e2) {}
+      vendSel.innerHTML = '<option value="">Tous vendeurs</option>' + vs.map(function (v) {
+        return '<option value="' + esc(v) + '"' + (v === curV ? ' selected' : '') + '>' + esc(v) + '</option>';
+      }).join('');
+    }
+    var act = $('map-filter-actifs'); if (act) act.value = MAP_STATE.actifs || 'all';
+    var rad = $('map-filter-radius'); if (rad) rad.value = String(MAP_STATE.radiusKm || 10);
+  }
+  function persistMapWorkView() {
+    try {
+      var st = getSettings();
+      if (!st.workViews) st.workViews = {};
+      st.workViews.map = {
+        radiusKm: MAP_STATE.radiusKm,
+        profil: MAP_STATE.profil,
+        vendeur: MAP_STATE.vendeur,
+        actifs: MAP_STATE.actifs,
+        panelMeOpen: MAP_STATE.panelMeOpen,
+        panelSearchOpen: MAP_STATE.panelSearchOpen
+      };
+      persistSettings(st, false);
+    } catch (e) {}
+  }
+  function restoreMapWorkView() {
+    try {
+      var st = getSettings();
+      var v = st.workViews && st.workViews.map;
+      if (!v) return;
+      if (v.radiusKm) MAP_STATE.radiusKm = +v.radiusKm || 10;
+      if (v.profil != null) MAP_STATE.profil = String(v.profil);
+      if (v.vendeur != null) MAP_STATE.vendeur = String(v.vendeur);
+      if (v.actifs) MAP_STATE.actifs = String(v.actifs);
+      if (v.panelMeOpen != null) MAP_STATE.panelMeOpen = !!v.panelMeOpen;
+      if (v.panelSearchOpen != null) MAP_STATE.panelSearchOpen = !!v.panelSearchOpen;
+    } catch (e) {}
+  }
+
+  function bindMapUi() {
+    if (MAP_STATE.bound) return;
+    MAP_STATE.bound = true;
+
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t) return;
+      if (t.id === 'map-btn-recenter' || (t.closest && t.closest('#map-btn-recenter'))) locateOnce(true);
+      else if (t.id === 'map-btn-follow' || (t.closest && t.closest('#map-btn-follow'))) toggleFollow();
+      else if (t.id === 'map-btn-geocode' || (t.closest && t.closest('#map-btn-geocode'))) runGeocodeBatch(true);
+      else if (t.id === 'map-btn-clear-search' || (t.closest && t.closest('#map-btn-clear-search'))) clearSearchFocus(true);
+      else if (t.id === 'map-search-clear' || (t.closest && t.closest('#map-search-clear'))) clearSearchFocus(true);
+      else if (t.id === 'map-acc-me' || (t.closest && t.closest('#map-acc-me'))) {
+        MAP_STATE.panelMeOpen = !MAP_STATE.panelMeOpen;
+        syncAccordionUi();
+        persistMapWorkView();
+      } else if (t.id === 'map-acc-search' || (t.closest && t.closest('#map-acc-search'))) {
+        MAP_STATE.panelSearchOpen = !MAP_STATE.panelSearchOpen;
+        syncAccordionUi();
+        persistMapWorkView();
+      } else if (!(t.closest && t.closest('#map-search-wrap'))) {
+        var dd = $('map-search-dd');
+        if (dd) dd.style.display = 'none';
+      }
+    });
+
+    document.addEventListener('input', function (e) {
+      var t = e.target;
+      if (!t || t.id !== 'map-search') return;
+      var q = t.value || '';
+      MAP_STATE.searchQ = q;
+      clearTimeout(MAP_STATE._searchT);
+      MAP_STATE._searchT = setTimeout(function () {
+        renderSearchDropdown(buildSearchHits(q), q);
+      }, 160);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      var t = e.target;
+      if (!t || t.id !== 'map-search') return;
+      e.preventDefault();
+      var q = String(t.value || '').trim();
+      if (!q) return;
+      var hits = buildSearchHits(q);
+      if (hits.length) activateClientSearch(hits[0]);
+      else activateAddressSearch(q);
+    });
+
+    document.addEventListener('change', function (e) {
+      var t = e.target;
+      if (!t || !t.id) return;
+      if (t.id === 'map-filter-radius') {
+        MAP_STATE.radiusKm = parseInt(t.value, 10) || 10;
+        persistMapWorkView();
+        renderNearLists();
+      } else if (t.id === 'map-filter-profil') {
+        MAP_STATE.profil = t.value || '';
+        persistMapWorkView();
+        refreshAll();
+      } else if (t.id === 'map-filter-vendeur') {
+        MAP_STATE.vendeur = t.value || '';
+        persistMapWorkView();
+        refreshAll();
+      } else if (t.id === 'map-filter-actifs') {
+        MAP_STATE.actifs = t.value || 'all';
+        persistMapWorkView();
+        refreshAll();
+      }
+    });
+
+    window.addEventListener('online', function () {
+      var note = $('map-offline-note');
+      if (note) note.style.display = 'none';
+      if (typeof currentScreen !== 'undefined' && currentScreen === 'map') {
+        updateGeocodeUi('Réseau de retour');
+        setTimeout(function () { runGeocodeBatch(false); }, 400);
+      }
+    });
+    window.addEventListener('offline', function () {
+      var note = $('map-offline-note');
+      if (note) {
+        note.style.display = 'block';
+        note.textContent = 'Hors ligne — lecture seule. Pas d’écriture dans le coffre.';
+      }
+      if (MAP_STATE.geocodeBusy) MAP_STATE.geocodeAbort = true;
+      updateGeocodeUi('Hors ligne — géocodage en pause');
+    });
+  }
+
+  function refreshAll() {
+    fillFilterOptions();
+    refreshMapMarkers();
+    renderNearLists();
+    renderFailList();
+    if (MAP_STATE.selectedKey) renderDetailPanel(findPoint(MAP_STATE.selectedKey));
+  }
+
+  function renderMapScreen() {
+    restoreMapWorkView();
+    bindMapUi();
+    fillFilterOptions();
+    setSearchChrome(MAP_STATE.searchActive);
+    syncAccordionUi();
+    var geoBtn = $('map-btn-geocode');
+    if (geoBtn) {
+      geoBtn.disabled = isReadOnly();
+      geoBtn.title = isReadOnly() ? 'Hors ligne — écriture coffre interdite' : 'Relancer le géocodage';
+    }
+    ensureLeaflet().then(function () {
+      initMap();
+      refreshAll();
+      locateOnce(false);
+      setTimeout(function () { runGeocodeBatch(false); }, 500);
+    }).catch(function (err) {
+      var note = $('map-offline-note');
+      if (note) {
+        note.style.display = 'block';
+        note.textContent = 'Impossible de charger la carte (Leaflet). ' + (err && err.message ? err.message : '');
+      }
+      toastSafe('Carte indisponible');
+      renderNearLists();
+      renderFailList();
+    });
+  }
+
+  function leaveMapScreen() {
+    if (MAP_STATE.follow) {
+      MAP_STATE.follow = false;
+      if (MAP_STATE.watchId != null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(MAP_STATE.watchId); } catch (e) {}
+        MAP_STATE.watchId = null;
+      }
+      var btn = $('map-btn-follow');
+      if (btn) { btn.classList.remove('gf-on'); btn.textContent = 'Suivi OFF'; }
+    }
+    if (MAP_STATE.geocodeBusy) MAP_STATE.geocodeAbort = true;
+  }
+
+  var _prevShow = window.showScreen;
+  window.showScreen = function (name) {
+    var leaving = (typeof currentScreen !== 'undefined') ? currentScreen : null;
+    if (leaving === 'map' && name !== 'map') leaveMapScreen();
+    return _prevShow ? _prevShow.apply(this, arguments) : undefined;
+  };
+
+  if (typeof renderScreen === 'function') {
+    var _origRenderScreen = renderScreen;
+    window.renderScreen = renderScreen = function (name) {
+      if (name === 'map') { renderMapScreen(); return; }
+      return _origRenderScreen.apply(this, arguments);
+    };
+  }
+
+  var _prevCapture = window.v2CaptureWorkViews;
+  window.v2CaptureWorkViews = function () {
+    var out = _prevCapture ? _prevCapture() : {};
+    out = out || {};
+    out.map = {
+      radiusKm: MAP_STATE.radiusKm,
+      profil: MAP_STATE.profil,
+      vendeur: MAP_STATE.vendeur,
+      actifs: MAP_STATE.actifs,
+      panelMeOpen: MAP_STATE.panelMeOpen,
+      panelSearchOpen: MAP_STATE.panelSearchOpen
+    };
+    return out;
+  };
+  var _prevApply = window.v2ApplyWorkViews;
+  window.v2ApplyWorkViews = function (views) {
+    if (_prevApply) _prevApply(views);
+    try {
+      if (views && views.map) {
+        var st = getSettings();
+        if (!st.workViews) st.workViews = {};
+        if (!st.workViews.map) {
+          st.workViews.map = views.map;
+          persistSettings(st, true);
+        }
+      }
+    } catch (e) {}
+    restoreMapWorkView();
+  };
+
+  window.v2RenderMap = renderMapScreen;
+  window.v2MapState = MAP_STATE;
+  window.v2MapCollectPoints = collectMapPoints;
+  window.v2MapRunGeocode = runGeocodeBatch;
+  window.v2MapHaversineKm = haversineKm;
+  window.v2MapWazeUrl = wazeUrlForAddress;
+})();

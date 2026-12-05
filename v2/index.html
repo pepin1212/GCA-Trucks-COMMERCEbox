@@ -270,6 +270,32 @@ input[type=file]{display:none}
 .gf-sel option{background:var(--bg3);color:var(--text);}
 .brand-logo{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:0;flex-shrink:0}
 .brand-logo svg{display:block;max-height:22px;width:auto}
+/* MAP clients (proximité terrain) */
+#screen-map.screen.active{display:flex;flex-direction:column;overflow:hidden;padding-bottom:calc(var(--nav-h) + 8px);}
+#screen-map .map-top{flex-shrink:0;background:var(--bg2);border-bottom:1px solid var(--border);z-index:5;}
+#screen-map .map-body{flex:1;min-height:0;position:relative;display:flex;flex-direction:column;}
+#map-canvas{flex:1;min-width:0;min-height:160px;background:var(--bg3);}
+#map-lists{flex-shrink:0;max-height:46%;overflow-y:auto;-webkit-overflow-scrolling:touch;background:rgba(17,20,24,.98);border-top:1px solid var(--border);z-index:4;}
+.map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
+.map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
+.map-acc-panel{display:none;border-bottom:1px solid var(--border);}
+.map-acc-panel.open{display:block;}
+.map-near-item{display:flex;width:100%;align-items:center;gap:8px;background:transparent;border:none;border-bottom:1px solid var(--border);padding:9px 12px;cursor:pointer;color:inherit;text-align:left;}
+.map-near-item.on{background:var(--daf-bg);}
+.map-near-item .map-near-main{flex:1;min-width:0;}
+.map-extra-dot{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--daf-bg);border:1px solid rgba(232,160,32,.45);color:var(--daf);font-size:9px;font-weight:800;line-height:1;margin-left:4px;vertical-align:middle;}
+#map-detail{position:absolute;left:10px;right:10px;bottom:calc(46% + 10px);z-index:6;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:36%;overflow-y:auto;display:none;}
+#map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:7;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
+#map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
+#map-search-wrap{position:relative;z-index:20;}
+#map-geo-track{height:3px;background:var(--bg3);border-radius:2px;overflow:hidden;margin-top:4px;}
+#map-geo-bar{height:100%;width:0;background:var(--daf);transition:width .2s;}
+.map-pin{background:transparent!important;border:none!important;}
+@media (min-width:900px){
+  #screen-map .map-body{flex-direction:row;}
+  #map-lists{width:min(380px,38vw);max-height:none;border-top:none;border-left:1px solid var(--border);}
+  #map-detail{left:10px;right:calc(min(380px,38vw) + 16px);bottom:10px;max-height:42%;}
+}
 </style>
 <!-- HTML BODY -->
 <body>
@@ -374,6 +400,74 @@ input[type=file]{display:none}
   <div id="more-content" style="padding-top:6px;"></div>
 </div>
 
+<div class="screen" id="screen-map">
+  <div class="map-top">
+    <div class="screen-header" style="padding-bottom:6px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div>
+          <div class="screen-title">🗺️ MAP</div>
+          <div class="screen-sub" id="map-geo-status">Ma position et clients à proximité</div>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="gf-btn" id="map-btn-recenter">Me recentrer</button>
+          <button type="button" class="gf-btn" id="map-btn-follow">Suivi OFF</button>
+          <button type="button" class="gf-btn" id="map-btn-clear-search" style="display:none;">↩ Ma position</button>
+          <button type="button" class="gf-btn" id="map-btn-geocode">Relancer le géocodage</button>
+        </div>
+      </div>
+      <div style="padding:0 12px 8px;">
+        <div style="font-size:10px;color:var(--text3);" id="map-geo-lbl">Géocodage en attente</div>
+        <div id="map-geo-track"><div id="map-geo-bar"></div></div>
+      </div>
+    </div>
+    <div id="map-search-wrap">
+      <div class="search-bar" style="margin:0;border-radius:0;border-left:none;border-right:none;border-top:none;">
+        <span>🔍</span>
+        <input type="text" id="map-search" placeholder="Nom, SIRET / n° id, ou adresse…" autocomplete="off">
+        <button type="button" class="btn btn-ghost btn-sm" id="map-search-clear" title="Effacer" style="min-width:30px;height:30px;padding:0;border-radius:50%;font-size:13px;line-height:1;">✕</button>
+      </div>
+      <div id="map-search-dd"></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:5px;padding:6px 12px;align-items:center;">
+      <select id="map-filter-radius" class="form-input" style="width:auto;min-width:88px;padding:4px 7px;font-size:10px;">
+        <option value="5">5 km</option>
+        <option value="10" selected>10 km</option>
+        <option value="25">25 km</option>
+        <option value="50">50 km</option>
+      </select>
+      <select id="map-filter-actifs" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
+        <option value="all">Actifs + inactifs</option>
+        <option value="actifs">Actifs seulement</option>
+        <option value="inactifs">Inactifs seulement</option>
+      </select>
+      <select id="map-filter-profil" class="form-input" style="width:auto;min-width:110px;padding:4px 7px;font-size:10px;">
+        <option value="">Tous types</option>
+      </select>
+      <select id="map-filter-vendeur" class="form-input" style="width:auto;min-width:110px;padding:4px 7px;font-size:10px;">
+        <option value="">Tous vendeurs</option>
+      </select>
+    </div>
+  </div>
+  <div class="map-body">
+    <div id="map-canvas" role="application" aria-label="Carte des clients"></div>
+    <div id="map-offline-note"></div>
+    <div id="map-detail"></div>
+    <div id="map-lists">
+      <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
+        <span>À proximité de moi</span>
+        <span class="map-acc-meta" id="map-acc-me-meta">—</span>
+      </button>
+      <div class="map-acc-panel open" id="map-panel-me"></div>
+      <button type="button" class="map-acc-btn" id="map-acc-search" style="display:none;" aria-expanded="false">
+        <span>À proximité de la recherche</span>
+        <span class="map-acc-meta" id="map-acc-search-meta">—</span>
+      </button>
+      <div class="map-acc-panel" id="map-panel-search"></div>
+      <div id="map-fail-list" style="display:none;padding:8px 12px;border-top:1px solid var(--border);"></div>
+    </div>
+  </div>
+</div>
+
 <div class="screen" id="screen-plan">
   <div class="screen-header">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -408,6 +502,7 @@ input[type=file]{display:none}
   <div class="nav-item active" data-screen="marche"><span class="nav-icon">&#128202;</span><span class="nav-label">March&#233;</span></div>
   <div class="nav-item" data-screen="plan"><span class="nav-icon">🎯</span><span class="nav-label">Plan</span></div>
   <div class="nav-item" data-screen="tours"><span class="nav-icon">&#128506;</span><span class="nav-label">Tourn&#233;es</span></div>
+  <div class="nav-item" data-screen="map"><span class="nav-icon">🗺️</span><span class="nav-label">MAP</span></div>
   <div class="nav-item" data-screen="affaires"><span class="nav-icon">🔥</span><span class="nav-label">Affaires</span></div>
   <div class="nav-item" data-screen="livraisons"><span class="nav-icon">🚚</span><span class="nav-label">Livraisons</span></div>
   <div class="nav-item" data-screen="activite"><span class="nav-icon">📋</span><span class="nav-label">Activité</span></div>
@@ -469,7 +564,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-commissions-sort-003';
+const APP_BUILD='2026-12-05-v2-map-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1306,6 +1401,11 @@ const GF = {
     };
     try{if(typeof window.v2GetPlanWorkView==='function')out.plan=window.v2GetPlanWorkView();}catch(e){}
     try{if(typeof window.v2GetImmatWorkView==='function')out.immat=window.v2GetImmatWorkView();}catch(e){}
+    try{
+      var stMap=getAppSettings();
+      if(stMap&&stMap.workViews&&stMap.workViews.map)out.map=stMap.workViews.map;
+      else if(window.v2MapState)out.map={radiusKm:window.v2MapState.radiusKm,search:window.v2MapState.search,profil:window.v2MapState.profil,vendeur:window.v2MapState.vendeur,actifs:window.v2MapState.actifs,listOpen:window.v2MapState.listOpen};
+    }catch(e){}
     return out;
   };
   window.v2ApplyWorkViews=function(views){
@@ -1320,7 +1420,7 @@ const GF = {
         var st=getAppSettings();
         if(!st.workViews)st.workViews={};
         var dirty=false;
-        ['marche','tours','plan','affaires','commissions','projets'].forEach(function(k){
+        ['marche','tours','plan','affaires','commissions','projets','map'].forEach(function(k){
           if(views[k] && !st.workViews[k]){st.workViews[k]=views[k]; dirty=true;}
         });
         if(views.immat && !st.immatWorkView){st.immatWorkView=views.immat; dirty=true;}
@@ -5063,6 +5163,7 @@ function renderScreen(name){
     case 'home':
     case 'pdm': renderMarche(); break;
     case 'tours': renderTours(); break;
+    case 'map': if(typeof window.v2RenderMap==='function')window.v2RenderMap(); break;
     case 'projets': if(typeof window.renderAffaires==='function')window.renderAffaires(); break;
     case 'qualite': renderQualite(); break;
     case 'more': renderMore(); break;
@@ -17165,6 +17266,7 @@ document.addEventListener('DOMContentLoaded',function(){
       else if(currentScreen==='immat'&&typeof renderImmat==='function')renderImmat();
       else if(currentScreen==='plan'&&typeof window.renderPlanVentes==='function')window.renderPlanVentes();
       else if(currentScreen==='more'&&typeof renderMore==='function')renderMore();
+      else if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();
     }catch(e){}
   }
 
@@ -19361,6 +19463,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
+<script src="./map-clients.js?v=2026-12-05-v2-map-001"></script>
 
 </body>
 </html>
