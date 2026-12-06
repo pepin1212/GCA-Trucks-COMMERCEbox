@@ -779,7 +779,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-radius-50plus-001';
+const APP_BUILD='2026-12-06-v2-canton-list-fix-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6858,6 +6858,7 @@ function _bindToursListEvents(){
       e.preventDefault();
       e.stopPropagation();
       var cant=btn.getAttribute('data-map-canton')||'';
+      // Re-clic = désélection (géré dans v2MapFocusCanton) — liste reste multi-cantons
       if(cant&&typeof window.v2MapFocusCanton==='function')window.v2MapFocusCanton(cant);
     };
   });
@@ -7127,7 +7128,7 @@ function _renderMapCantonsListHtml(shown,search,toursSort){
       +'</div>'
       +'<div class="map-canton-actions">'
       +'<span class="map-canton-dist">'+escH(distLbl)+'</span>'
-      +'<button type="button" class="map-canton-view'+(isFocus?' on':'')+'" data-map-canton="'+escH(canton)+'" title="Afficher ce canton sur la carte">Voir carte</button>'
+      +'<button type="button" class="map-canton-view'+(isFocus?' on':'')+'" data-map-canton="'+escH(canton)+'" title="'+(isFocus?'Retirer la sélection carte':'Afficher ce canton sur la carte')+'">'+(isFocus?'Sélectionné':'Voir carte')+'</button>'
       +'<span style="font-size:10px;color:var(--text3);">'+ctr.sites+'</span>'
       +'<span class="sec-chevron">▶</span>'
       +'</div></div>';
@@ -7379,11 +7380,9 @@ function renderTours(){
     var meta=$('map-sheet-meta');
     if(meta){
       var focusC=(window.v2MapState&&window.v2MapState.mapFocusCanton)||null;
-      var myC=(window.v2MapState&&window.v2MapState.myCanton)||null;
       var extLabel=(window.v2MapState&&window.v2MapState.mapExtent==='all')?'France'
-        :(window.v2MapState&&window.v2MapState.mapExtent==='radius')
-          ?(typeof window.v2MapRadiusExtentMetaLabel==='function'?window.v2MapRadiusExtentMetaLabel():((window.v2MapState.radiusKm||10)+' km'))
-        :(focusC||myC||'canton');
+        :(typeof window.v2MapRadiusExtentMetaLabel==='function'?window.v2MapRadiusExtentMetaLabel():((window.v2MapState&&window.v2MapState.radiusKm||10)+' km'));
+      if(focusC)extLabel+=' · focus '+focusC;
       var nCant=0;try{var set={};shown.forEach(function(c){set[c.canton||'Sans canton']=1;});nCant=Object.keys(set).length;}catch(eN){nCant=0;}
       meta.textContent=nCant+' cantons · KPI '+kTotalSites+' sites · '+extLabel;
     }

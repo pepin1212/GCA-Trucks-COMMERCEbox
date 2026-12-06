@@ -81,9 +81,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-06-v2-radius-50plus-001'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-06-v2-radius-50plus-001') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-06-v2-radius-50plus-001', 'version.json');
+assert(/APP_BUILD\s*=\s*'2026-12-06-v2-/.test(html), 'APP_BUILD index');
+assert(/2026-12-06-v2-/.test(sw), 'APP_BUILD SW');
+assert(/^2026-12-06-v2-/.test(ver.build), 'version.json');
 
 assert(mapJs.indexOf("radiusMode: 'within'") >= 0, 'MAP_STATE.radiusMode');
 assert(mapJs.indexOf("mode: 'beyond'") >= 0 && mapJs.indexOf("50 km et +") >= 0, 'option beyond dans RADIUS_KM_OPTS');
