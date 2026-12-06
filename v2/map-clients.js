@@ -3633,28 +3633,109 @@
     el.className = (id === 'map-filter-projet' || id === 'btn-mask-plan-pv' ? 'btn btn-sm' : 'gf-chip')
       + (st === 'exclude' ? ' mask-exclude' : (st === 'only' ? ' mask-only' : ''));
   }
-  function syncChipFilterBtns(pairs, selected) {
-    var sel = selected || [];
-    pairs.forEach(function (pair) {
-      var el = $(pair[0]);
-      if (!el) return;
-      // Conserver map-extent-keep (chips toujours visibles sous la recherche)
-      var keep = el.classList.contains('map-extent-keep') || /map-filter-visite|map-filter-a-visiter|map-filter-ne-pas|map-extent-/.test(pair[0]);
-      el.className = 'gf-chip' + (keep ? ' map-extent-keep' : '') + (sel.indexOf(pair[1]) >= 0 ? ' on' : '');
+  var VISIT_OPTS = [
+    { key: 'visite', label: 'Visité' },
+    { key: 'a_visiter', label: 'À visiter' },
+    { key: 'ne_pas', label: 'Ne pas visiter' }
+  ];
+  function normalizeVisitFilter(arr) {
+    var allowed = { visite: 1, a_visiter: 1, ne_pas: 1 };
+    var out = [];
+    (arr || []).forEach(function (k) {
+      k = String(k || '');
+      if (allowed[k] && out.indexOf(k) < 0) out.push(k);
     });
+    return out;
   }
-  function syncVisitFilterBtns() {
-    syncChipFilterBtns([
-      ['map-filter-visite', 'visite'],
-      ['map-filter-a-visiter', 'a_visiter'],
-      ['map-filter-ne-pas', 'ne_pas']
-    ], MAP_STATE.visitFilter);
+  function visitFilterLabel(sel) {
+    sel = normalizeVisitFilter(sel);
+    if (!sel.length) return 'Statut de visite ▼';
+    if (sel.length === 1) {
+      var one = VISIT_OPTS.filter(function (o) { return o.key === sel[0]; })[0];
+      return 'Visite : ' + (one ? one.label : sel[0]);
+    }
+    if (sel.length === 2) {
+      var names = sel.map(function (k) {
+        var o = VISIT_OPTS.filter(function (x) { return x.key === k; })[0];
+        return o ? o.label : k;
+      });
+      return 'Visite : ' + names.join(' · ');
+    }
+    return 'Visite : ' + sel.length;
+  }
+  function closeVisitDrop() {
+    var drop = $('vf-visit-drop');
+    var btn = $('vf-visit-btn');
+    if (drop) {
+      drop.classList.remove('open');
+      drop.setAttribute('aria-hidden', 'true');
+      drop.style.display = 'none';
+    }
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  function positionVisitDrop() {
+    var drop = $('vf-visit-drop');
+    var btn = $('vf-visit-btn');
+    if (!drop || !btn) return;
+    var r = btn.getBoundingClientRect();
+    var w = Math.max(220, Math.min(300, window.innerWidth - 24));
+    var left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
+    var top = r.bottom + 5;
+    var maxH = 280;
+    if (top + Math.min(maxH, 200) > window.innerHeight - 12) {
+      top = Math.max(12, r.top - Math.min(maxH, 220) - 5);
+    }
+    drop.style.top = Math.round(top) + 'px';
+    drop.style.left = Math.round(left) + 'px';
+    drop.style.width = w + 'px';
+  }
+  function openVisitDrop() {
+    var drop = $('vf-visit-drop');
+    var btn = $('vf-visit-btn');
+    if (!drop || !btn) return;
+    // Hors overflow/transform du pop-up pour ne pas couper le menu
+    try {
+      if (drop.parentNode !== document.body) document.body.appendChild(drop);
+    } catch (eMove) {}
+    syncVisitMultiUi();
+    positionVisitDrop();
+    drop.style.display = 'block';
+    drop.classList.add('open');
+    drop.setAttribute('aria-hidden', 'false');
+    btn.setAttribute('aria-expanded', 'true');
+  }
+  function syncVisitMultiUi() {
+    MAP_STATE.visitFilter = normalizeVisitFilter(MAP_STATE.visitFilter);
+    var sel = MAP_STATE.visitFilter;
+    var btn = $('vf-visit-btn');
+    if (btn) {
+      btn.textContent = visitFilterLabel(sel);
+      btn.className = 'gf-chip' + (sel.length ? ' on' : '');
+    }
+    try {
+      Array.prototype.forEach.call(document.querySelectorAll('#vf-visit-drop input[data-visit]'), function (cb) {
+        var k = cb.getAttribute('data-visit');
+        cb.checked = sel.indexOf(k) >= 0;
+      });
+    } catch (e) {}
+  }
+  function setVisitFilter(next, opts) {
+    opts = opts || {};
+    MAP_STATE.visitFilter = normalizeVisitFilter(next);
+    invalidatePinPassCache();
+    persistMapWorkView();
+    syncVisitMultiUi();
+    syncUnifiedFiltersButton();
+    if (!opts.skipRefresh) {
+      refreshAll();
+      try { if (typeof renderTours === 'function') renderTours(); } catch (eR) {}
+    }
   }
   function fillFilterOptions() {
     // Selects profil/vendeur/plan blanc retirés — multi GF + Plan bleu
     var act = $('map-filter-actifs'); if (act) act.value = MAP_STATE.actifs || 'actifs';
     syncTriMaskBtn('map-filter-projet', MAP_STATE.projetMask, 'Projet');
-    syncVisitFilterBtns();
+    syncVisitMultiUi();
     syncExtentButtons();
   }
   function persistMapWorkView() {
@@ -3697,7 +3778,8 @@
         else if (hasSans && !hasWith) MAP_STATE.projetMask = 'exclude';
         else MAP_STATE.projetMask = 'neutral';
       }
-      if (Array.isArray(v.visitFilter)) MAP_STATE.visitFilter = v.visitFilter.slice();
+      // Migration douce : anciennes puces Visité/À visiter/Ne pas → même visitFilter
+      if (Array.isArray(v.visitFilter)) MAP_STATE.visitFilter = normalizeVisitFilter(v.visitFilter);
       if (v.panelMeOpen != null) MAP_STATE.panelMeOpen = !!v.panelMeOpen;
       if (v.panelSearchOpen != null) MAP_STATE.panelSearchOpen = !!v.panelSearchOpen;
       // Migration : ancien « Mon canton » → Rayon (km déjà persisté)
@@ -3800,7 +3882,8 @@
   function countActiveMapFilters() {
     var n = 0;
     try {
-      if ((MAP_STATE.visitFilter || []).length) n += MAP_STATE.visitFilter.length;
+      // Multi visite : 1 point badge si au moins un statut (contrôle unique)
+      if ((MAP_STATE.visitFilter || []).length) n++;
       if (MAP_STATE.projetMask && MAP_STATE.projetMask !== 'neutral') n++;
       // Défaut prospection = actifs → compte si élargi / restreint autrement
       if (MAP_STATE.actifs && MAP_STATE.actifs !== 'actifs') n++;
@@ -3873,6 +3956,7 @@
     persistMapWorkView();
   }
   function closeFiltersPopover() {
+    closeVisitDrop();
     MAP_STATE.toursFiltersOpen = false;
     MAP_STATE.mapExtentFiltersOpen = false;
     syncFiltersPopoverUi();
@@ -3907,6 +3991,7 @@
     MAP_STATE.profil = '';
     MAP_STATE.vendeur = '';
     MAP_STATE.actifs = 'actifs';
+    closeVisitDrop();
     invalidatePinPassCache();
     try {
       Array.prototype.forEach.call(document.querySelectorAll('#tours-fpills .fpill'), function (p) {
@@ -3945,7 +4030,7 @@
   function syncExtentFiltersUi() {
     var bar = $('map-extent-bar');
     if (!bar) return;
-    // Chips portée + visite toujours visibles (map-extent-keep) — barre reste « collapsed »
+    // Chips portée (Rayon / Tout) toujours visibles — visite est dans le pop-up Filtres
     bar.classList.add('map-extent-collapsed');
     syncUnifiedFiltersButton();
   }
@@ -3987,21 +4072,31 @@
         persistMapWorkView();
         refreshAll();
         try { if (typeof renderTours === 'function') renderTours(); } catch (ePr) {}
-      } else if (t.id === 'map-filter-visite' || t.id === 'map-filter-a-visiter' || t.id === 'map-filter-ne-pas'
-        || (t.closest && (t.closest('#map-filter-visite') || t.closest('#map-filter-a-visiter') || t.closest('#map-filter-ne-pas')))) {
-        var btn = t.id && t.dataset && t.dataset.visit ? t : (t.closest && t.closest('[data-visit]'));
-        var key = btn && btn.getAttribute('data-visit');
-        if (key) {
-          var vf = (MAP_STATE.visitFilter || []).slice();
-          var ix = vf.indexOf(key);
-          if (ix >= 0) vf.splice(ix, 1); else vf.push(key);
-          MAP_STATE.visitFilter = vf;
-          invalidatePinPassCache();
-          persistMapWorkView();
-          refreshAll();
-          try { if (typeof renderTours === 'function') renderTours(); } catch (eVf) {}
-        }
-      } else if (t.id === 'map-radius-popover-close' || (t.closest && t.closest('#map-radius-popover-close'))) {
+      } else if (t.id === 'vf-visit-btn' || (t.closest && t.closest('#vf-visit-btn'))) {
+        e.preventDefault();
+        e.stopPropagation();
+        var dropOpen = $('vf-visit-drop');
+        if (dropOpen && dropOpen.classList.contains('open')) closeVisitDrop();
+        else openVisitDrop();
+        return;
+      } else if (t.id === 'vf-visit-all' || (t.closest && t.closest('#vf-visit-all'))) {
+        e.preventDefault();
+        e.stopPropagation();
+        setVisitFilter(VISIT_OPTS.map(function (o) { return o.key; }));
+        return;
+      } else if (t.id === 'vf-visit-clear' || (t.closest && t.closest('#vf-visit-clear'))) {
+        e.preventDefault();
+        e.stopPropagation();
+        setVisitFilter([]);
+        return;
+      } else if (t.closest && t.closest('#vf-visit-drop')) {
+        // Cases à cocher : change séparé — ne pas fermer Filtres ni le menu
+        e.stopPropagation();
+        return;
+      } else {
+        closeVisitDrop();
+      }
+      if (t.id === 'map-radius-popover-close' || (t.closest && t.closest('#map-radius-popover-close'))) {
         closeRadiusPopover();
       } else if (t.closest && t.closest('#map-radius-opts') && t.closest('[data-radius-km]')) {
         var opt = t.closest('[data-radius-km]');
@@ -4039,7 +4134,6 @@
       } else if (t.id === 'map-filters-toggle' || (t.closest && t.closest('#map-filters-toggle'))) {
         toggleUnifiedFiltersPanel();
       } else if (t.id === 'map-tours-filters-toggle' || (t.closest && t.closest('#map-tours-filters-toggle'))) {
-        // Compat : ancien bouton volet (masqué) → même action que le bouton haut
         toggleUnifiedFiltersPanel();
       } else if (!(t.closest && t.closest('#map-search-wrap'))) {
         var dd = $('map-search-dd');
@@ -4078,7 +4172,20 @@
 
     document.addEventListener('change', function (e) {
       var t = e.target;
-      if (!t || !t.id) return;
+      if (!t) return;
+      if (t.getAttribute && t.getAttribute('data-visit') && t.closest && t.closest('#vf-visit-drop')) {
+        var key = t.getAttribute('data-visit');
+        var vf = normalizeVisitFilter(MAP_STATE.visitFilter);
+        var ix = vf.indexOf(key);
+        if (t.checked) {
+          if (ix < 0) vf.push(key);
+        } else if (ix >= 0) {
+          vf.splice(ix, 1);
+        }
+        setVisitFilter(vf);
+        return;
+      }
+      if (!t.id) return;
       if (t.id === 'map-filter-actifs') {
         MAP_STATE.actifs = t.value || 'actifs';
         invalidatePinPassCache();
@@ -4093,6 +4200,10 @@
         } catch (eS) {}
         try { if (typeof renderTours === 'function') renderTours(); } catch (eR) {}
       }
+    });
+    window.addEventListener('resize', function () {
+      var drop = $('vf-visit-drop');
+      if (drop && drop.classList.contains('open')) positionVisitDrop();
     });
 
     window.addEventListener('online', function () {

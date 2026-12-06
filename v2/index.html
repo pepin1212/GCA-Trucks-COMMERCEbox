@@ -310,11 +310,11 @@ input[type=file]{display:none}
 #map-filters-toggle.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
 #map-filters-toggle .map-filters-count{display:inline-block;min-width:14px;margin-left:4px;padding:0 5px;border-radius:8px;background:var(--daf);color:#111;font-size:9px;font-weight:800;line-height:16px;vertical-align:middle;}
 #map-filters-toggle.on .map-filters-count{background:#111;color:var(--daf);}
-/* Feuille modale filtres (comme Rayon : ouverture au clic, pas permanente dans le volet) */
-/* Au-dessus du nav (z-index:500) — sinon Fermer / bas de feuille masqués */
-#map-filters-popover-ov{display:none;position:fixed;inset:0;z-index:620;background:rgba(0,0,0,.42);align-items:flex-end;justify-content:center;-webkit-tap-highlight-color:transparent;}
-#map-filters-popover-ov.open{display:flex;}
-#map-filters-popover{width:100%;max-width:520px;max-height:min(78vh,calc(100vh - var(--safe-t,0px) - 24px));background:var(--bg2);border:1px solid var(--border2);border-bottom:none;border-radius:16px 16px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden;}
+/* Pop-up Filtres centré (au-dessus nav 500, volet, petite fenêtre client) */
+#map-filters-popover-ov{display:none;position:fixed;inset:0;z-index:620;background:rgba(0,0,0,.55);align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top,0px)) 12px max(12px,env(safe-area-inset-bottom,0px));-webkit-tap-highlight-color:transparent;opacity:0;transition:opacity .18s ease;}
+#map-filters-popover-ov.open{display:flex;opacity:1;}
+#map-filters-popover{width:100%;max-width:366px;max-height:min(80vh,calc(100vh - 48px));background:var(--bg2);border:1px solid var(--border2);border-radius:16px;box-shadow:0 16px 48px rgba(0,0,0,.55);display:flex;flex-direction:column;overflow:hidden;transform:translateY(10px) scale(.97);transition:transform .2s ease;position:relative;}
+#map-filters-popover-ov.open #map-filters-popover{transform:none;}
 #map-filters-popover .map-filters-pop-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px;border-bottom:1px solid var(--border);flex-shrink:0;}
 #map-filters-popover .map-filters-pop-title{font-size:15px;font-weight:800;color:var(--text);}
 #map-filters-popover .map-filters-pop-sub{font-size:10px;color:var(--text3);margin-top:2px;font-weight:600;}
@@ -322,8 +322,17 @@ input[type=file]{display:none}
 #map-filters-popover-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;}
 #map-tours-filters{display:block;border:none;}
 #map-filters-popover #tours-fpills{position:sticky;top:0;z-index:2;}
-#map-filters-popover-foot{flex-shrink:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);background:var(--bg2);}
+#map-filters-popover-foot{flex-shrink:0;padding:10px 14px;border-top:1px solid var(--border);background:var(--bg2);}
 #map-filters-popover-foot .btn{width:100%;font-weight:800;}
+/* Multi Visite (dans pop-up) — dropdown en position:fixed pour ne pas être coupé */
+#vf-visit-wrap{position:relative;display:inline-flex;align-items:center;}
+#vf-visit-btn.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
+#vf-visit-drop{display:none;position:fixed;z-index:630;background:var(--bg2);border:1px solid var(--border2);border-radius:12px;min-width:220px;max-width:min(300px,calc(100vw - 24px));max-height:280px;overflow-y:auto;box-shadow:0 12px 32px rgba(0,0,0,.75);}
+#vf-visit-drop.open{display:block;}
+#vf-visit-drop .vf-visit-hdr{position:sticky;top:0;background:var(--bg2);padding:8px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;z-index:1;}
+#vf-visit-drop label{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text2);cursor:pointer;}
+#vf-visit-drop label:last-child{border-bottom:none;}
+#vf-visit-drop input[type="checkbox"]{width:15px;height:15px;accent-color:var(--daf);flex-shrink:0;}
 /* Géocodage terminé : bandeau haut masqué (les « adresses introuvables » sont dans le volet) */
 #map-geo-progress.collapsed{display:none!important;}
 #map-geo-progress.collapsed.no-fails{display:none!important;}
@@ -376,7 +385,6 @@ input[type=file]{display:none}
 .map-client-name:active{color:var(--daf);}
 #map-filter-plan.mask-exclude{background:rgba(74,144,217,.16);color:var(--blue);border-color:var(--blue);}
 #map-filter-plan.mask-only{background:#2f78c4;color:#fff;border-color:#8ebcf0;}
-#map-filter-visite.on,#map-filter-a-visiter.on,#map-filter-ne-pas.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
 #map-filter-projet.mask-exclude{background:rgba(58,184,122,.16);color:var(--green);border-color:var(--green);}
 #map-filter-projet.mask-only{background:var(--green);color:#fff;border-color:rgba(58,184,122,.65);}
 .map-visit-select{font-size:10px;padding:3px 6px;max-width:148px;}
@@ -522,9 +530,6 @@ input[type=file]{display:none}
       <span class="map-extent-keep" style="font-size:9px;color:var(--text3);">Carte :</span>
       <button type="button" class="gf-chip on map-extent-keep" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon — choisir la distance">Rayon</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-extent-all" data-extent="all" title="Tous les clients géocodés (plus lourd)">Tout</button>
-      <button type="button" class="gf-chip map-extent-keep" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
-      <button type="button" class="gf-chip map-extent-keep" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
-      <button type="button" class="gf-chip map-extent-keep" id="map-filter-ne-pas" data-visit="ne_pas" title="Afficher Ne pas visiter">Ne pas visiter</button>
     </div>
     <div id="map-radius-popover-ov" aria-hidden="true">
       <div id="map-radius-popover" role="dialog" aria-label="Choisir le rayon">
@@ -628,9 +633,9 @@ input[type=file]{display:none}
   <div class="nav-item" data-screen="more"><span class="nav-icon">&#9881;&#65039;</span><span class="nav-label">Plus</span></div>
 </nav>
 
-<!-- Feuille Filtres hors #screen-map : au-dessus du nav (z-index 620), comme #sheet-ov -->
+<!-- Pop-up Filtres centré hors #screen-map : z-index 620 (> nav, volet, détail) -->
 <div id="map-filters-popover-ov" aria-hidden="true">
-  <div id="map-filters-popover" role="dialog" aria-label="Filtres carte et liste">
+  <div id="map-filters-popover" role="dialog" aria-modal="true" aria-label="Filtres carte et liste">
     <div class="map-filters-pop-hdr">
       <div>
         <div class="map-filters-pop-title">Filtres</div>
@@ -666,6 +671,21 @@ input[type=file]{display:none}
             <option value="all">Actifs + inactifs</option>
             <option value="inactifs">Inactifs</option>
           </select>
+          <div class="visit-filter-visible" id="vf-visit-wrap">
+            <button type="button" class="gf-chip" id="vf-visit-btn" title="Filtrer par statut de visite (multi)" aria-haspopup="listbox" aria-expanded="false">Statut de visite &#9660;</button>
+            <div id="vf-visit-drop" role="listbox" aria-label="Statuts de visite" aria-hidden="true">
+              <div class="vf-visit-hdr">
+                <strong style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;">Statut de visite</strong>
+                <span style="display:flex;gap:8px;">
+                  <button type="button" id="vf-visit-all" style="background:none;border:none;color:var(--daf);font-size:10px;font-weight:800;cursor:pointer;">Tout</button>
+                  <button type="button" id="vf-visit-clear" style="background:none;border:none;color:var(--text3);font-size:10px;font-weight:800;cursor:pointer;">Effacer</button>
+                </span>
+              </div>
+              <label><input type="checkbox" data-visit="visite"><span>Visité</span></label>
+              <label><input type="checkbox" data-visit="a_visiter"><span>À visiter</span></label>
+              <label><input type="checkbox" data-visit="ne_pas"><span>Ne pas visiter</span></label>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -728,7 +748,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-map-sort-001';
+const APP_BUILD='2026-12-06-v2-visit-modal-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -5758,7 +5778,7 @@ function bindEvents(){
     if(!e||!e.target)return;
     if(currentScreen!=='map')return;
     var t=e.target;
-    if(t.closest&&(t.closest('#tours-mask-bar')||t.closest('#tours-fpills')||t.closest('#dcbox-profils-tours')||t.closest('#vf-wrap-tours')||t.closest('#map-filter-projet')||t.closest('#map-filter-actifs'))){
+    if(t.closest&&(t.closest('#tours-mask-bar')||t.closest('#tours-fpills')||t.closest('#dcbox-profils-tours')||t.closest('#vf-wrap-tours')||t.closest('#vf-visit-wrap')||t.closest('#vf-visit-drop')||t.closest('#map-filter-projet')||t.closest('#map-filter-actifs'))){
       setTimeout(function(){
         try{if(typeof window.v2MapInvalidatePinPassCache==='function')window.v2MapInvalidatePinPassCache();}catch(eI){}
         try{if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh({regeocode:false});}catch(err){}
