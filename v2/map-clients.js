@@ -718,6 +718,12 @@
       for (var i = 0; i < clients.length; i++) {
         var c = clients[i];
         if (!c || cantonOfClient(c) !== name) continue;
+        // Contours secteur : uniquement sites avec au moins une adresse de prospection OUI
+        try {
+          var skC = siteKeyOf(c);
+          if (typeof window.clientHasMapProspectionAddress === 'function'
+              && !window.clientHasMapProspectionAddress(c, skC)) continue;
+        } catch (eC) {}
         var villeRaw = String(c.ville || '').trim();
         if (!villeRaw || villeRaw === 'Sans ville') continue;
         var ville = (typeof window.villeDisplayOf === 'function')
@@ -1541,17 +1547,44 @@
       return cantonOfClient(c) === cant;
     }
     // radius: sites avec coords dans le rayon, ou sans coords → exclus
+    // Ne considère que les adresses de prospection OUI (principale et/ou compl.)
     if (MAP_STATE.myLat == null && !(MAP_STATE.searchActive && MAP_STATE.searchLat != null)) return true;
     var sk = siteKeyOf(c);
     var cache = getGeoCache();
-    var geo = cache['site:' + sk] || null;
-    if ((!geo || geo.status !== 'ok') && c.geoLat != null && c.geoLng != null) {
-      geo = { lat: +c.geoLat, lng: +c.geoLng, status: 'ok' };
+    var lat0 = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
+    var lng0 = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
+    var rKm = MAP_STATE.radiusKm || 10;
+    function within(geo) {
+      return !!(geo && geo.status === 'ok' && isFinite(+geo.lat) && isFinite(+geo.lng)
+        && haversineKm(lat0, lng0, +geo.lat, +geo.lng) <= rKm);
     }
-    if (!geo || geo.status !== 'ok') return false;
-    var lat = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
-    var lng = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
-    return haversineKm(lat, lng, +geo.lat, +geo.lng) <= (MAP_STATE.radiusKm || 10);
+    var mainOui = true;
+    try {
+      if (typeof window.getSiteAdresseProspection === 'function') mainOui = !!window.getSiteAdresseProspection(sk);
+    } catch (eM) { mainOui = true; }
+    if (mainOui) {
+      var geo = cache['site:' + sk] || null;
+      if ((!geo || geo.status !== 'ok') && c.geoLat != null && c.geoLng != null) {
+        geo = { lat: +c.geoLat, lng: +c.geoLng, status: 'ok' };
+      }
+      if (within(geo)) return true;
+    }
+    var extras = extrasFor(sk);
+    for (var xi = 0; xi < extras.length; xi++) {
+      var xa = extras[xi] || {};
+      var xOui = true;
+      try {
+        if (typeof window.getExtraAdresseProspection === 'function') xOui = !!window.getExtraAdresseProspection(xa);
+        else if (xa.prospection === false) xOui = false;
+      } catch (eX) { xOui = true; }
+      if (!xOui) continue;
+      var xg = cache['extra:' + sk + ':' + xi] || null;
+      if ((!xg || xg.status !== 'ok') && xa.lat != null && xa.lng != null) {
+        xg = { lat: +xa.lat, lng: +xa.lng, status: 'ok' };
+      }
+      if (within(xg)) return true;
+    }
+    return false;
   }
 
   function collectMapPoints() {
@@ -1582,7 +1615,43 @@
       var extras = extrasRoot
         ? (extrasRoot[sk] || [])
         : extrasFor(sk);
-      var hasExtra = extras.length > 0;
+      // Adresse de prospection : absence = OUI ; seules les OUI vont sur la MAP
+      var mainProspectOui = true;
+      try {
+        if (typeof window.getSiteAdresseProspection === 'function') {
+          mainProspectOui = !!window.getSiteAdresseProspection(sk);
+        } else {
+          var prospMap = (st && st.siteAdresseProspection && typeof st.siteAdresseProspection === 'object')
+            ? st.siteAdresseProspection : null;
+          if (prospMap && Object.prototype.hasOwnProperty.call(prospMap, sk)) {
+            var pv = prospMap[sk];
+            if (pv === false || pv === 0) mainProspectOui = false;
+            else {
+              var ps = String(pv == null ? '' : pv).trim().toLowerCase();
+              if (ps === 'non' || ps === 'no' || ps === '0' || ps === 'false' || ps === 'off') mainProspectOui = false;
+            }
+          }
+        }
+      } catch (eP) { mainProspectOui = true; }
+      var prospectExtras = [];
+      for (var je = 0; je < extras.length; je++) {
+        var ae = extras[je] || {};
+        var extraOui = true;
+        try {
+          if (typeof window.getExtraAdresseProspection === 'function') {
+            extraOui = !!window.getExtraAdresseProspection(ae);
+          } else if (Object.prototype.hasOwnProperty.call(ae, 'prospection')) {
+            var ev = ae.prospection;
+            if (ev === false || ev === 0) extraOui = false;
+            else {
+              var es = String(ev == null ? '' : ev).trim().toLowerCase();
+              if (es === 'non' || es === 'no' || es === '0' || es === 'false' || es === 'off') extraOui = false;
+            }
+          }
+        } catch (eE) { extraOui = true; }
+        if (extraOui) prospectExtras.push({ idx: je, addr: ae });
+      }
+      var hasExtra = prospectExtras.length > 0;
       // Réutilise statut / visite / projet une seule fois pour site + extras (évite N× getAppSettings)
       var visit;
       try {
@@ -1596,21 +1665,24 @@
       } catch (eVis) { visit = visitOfClient(c, sk); }
       var status = statusOfClient(c);
       var hasProjet = clientHasProjet(c, sk);
-      points.push({
-        key: ck, kind: 'site', sk: sk, client: c,
-        label: c.nom || 'Client',
-        subLabel: 'Adresse principale',
-        address: main.line,
-        wazeAddress: main.line || c.ville || '',
-        adresse: main.adresse, cp: main.cp, ville: main.ville,
-        addrKey: addrKey,
-        siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
-        status: status, visit: visit, hasProjet: hasProjet, geo: geo, extraIdx: null, hasExtra: hasExtra
-      });
+      if (mainProspectOui) {
+        points.push({
+          key: ck, kind: 'site', sk: sk, client: c,
+          label: c.nom || 'Client',
+          subLabel: 'Adresse principale',
+          address: main.line,
+          wazeAddress: main.line || c.ville || '',
+          adresse: main.adresse, cp: main.cp, ville: main.ville,
+          addrKey: addrKey,
+          siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
+          status: status, visit: visit, hasProjet: hasProjet, geo: geo, extraIdx: null, hasExtra: hasExtra
+        });
+      }
 
-      for (var j = 0; j < extras.length; j++) {
-        var a = extras[j] || {};
-        var ek = 'extra:' + sk + ':' + j;
+      for (var j = 0; j < prospectExtras.length; j++) {
+        var pe = prospectExtras[j];
+        var a = pe.addr || {};
+        var ek = 'extra:' + sk + ':' + pe.idx;
         var eg = cache[ek] || null;
         var gps = parseGpsText(a.address);
         if (!eg && gps) eg = { lat: gps.lat, lng: gps.lng, at: Date.now(), score: 1, quality: 'gps', addrKey: String(a.address || ''), status: 'ok' };
@@ -1620,13 +1692,13 @@
         points.push({
           key: ek, kind: 'extra', sk: sk, client: c,
           label: c.nom || 'Client',
-          subLabel: a.label || ('Adresse compl. #' + (j + 1)),
+          subLabel: a.label || ('Adresse compl. #' + (pe.idx + 1)),
           address: a.address || '',
           wazeAddress: a.address || '',
           adresse: a.address || '', cp: '', ville: '',
           addrKey: String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim(),
           siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
-          status: status, visit: visit, hasProjet: hasProjet, geo: eg, extraIdx: j, hasExtra: true
+          status: status, visit: visit, hasProjet: hasProjet, geo: eg, extraIdx: pe.idx, hasExtra: true
         });
       }
     }
@@ -2592,6 +2664,10 @@
       var c = clients[i];
       if (!c || !passesFilters(c)) continue;
       var sk = siteKeyOf(c);
+      // Cohérent MAP : pas de hit si aucune adresse de prospection OUI
+      try {
+        if (typeof window.clientHasMapProspectionAddress === 'function' && !window.clientHasMapProspectionAddress(c, sk)) continue;
+      } catch (eProsp) {}
       var nom = String(c.nom || '');
       var siret = String(c.siret || '');
       var tva = String(c.tva || '');
