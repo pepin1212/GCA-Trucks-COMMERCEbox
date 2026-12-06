@@ -458,9 +458,36 @@ input[type=file]{display:none}
   #map-detail{left:10px;right:calc(min(400px,40vw) + 16px);bottom:10px;max-height:42%;}
   #map-voir-selection{left:calc((100% - min(400px,40vw)) / 2);right:auto;}
 }
+/* Boot splash : masque nav + écrans jusqu’à cloud + écran cible prêts (anti-flash Marché/MAP/Affaires) */
+html.v2-booting #app,
+html.v2-booting #nav{visibility:hidden!important;pointer-events:none!important;}
+html.v2-booting #v2-auth-gate{visibility:visible!important;pointer-events:auto!important;}
+#v2-boot-splash{position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;}
+#v2-boot-splash.v2-boot-done{display:none!important;}
+html.v2-booting #v2-boot-splash{display:flex!important;visibility:visible!important;}
+.v2-boot-splash-inner{max-width:280px;}
+.v2-boot-brand{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--daf);margin-bottom:10px;}
+.v2-boot-title{font-size:22px;font-weight:800;margin-bottom:8px;}
+.v2-boot-sub{font-size:13px;color:var(--text2);line-height:1.45;}
 </style>
+<script>
+/* Splash dès le premier paint — avant tout script métier */
+document.documentElement.classList.add('v2-booting');
+window.__v2Booting=true;
+window.__v2BootNavLog=[];
+window.__v2BootTarget='marche';
+window.__v2BootRevealed=false;
+window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+</script>
 <!-- HTML BODY -->
 <body>
+<div id="v2-boot-splash" aria-live="polite" aria-busy="true">
+  <div class="v2-boot-splash-inner">
+    <div class="v2-boot-brand">COMMERCEbox V2</div>
+    <div class="v2-boot-title">Chargement</div>
+    <div class="v2-boot-sub" id="v2-boot-splash-msg">Cloud…</div>
+  </div>
+</div>
 <div id="app">
 <div class="screen active" id="screen-marche">
   <div class="screen-header">
@@ -804,7 +831,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-map-voir-carte-fix-001';
+const APP_BUILD='2026-12-06-v2-startup-flash-fix-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3983,11 +4010,72 @@ function getDistinctCarrosseries(){_distinctEnsure();return _distinctCache.carro
 
 // ===== NAVIGATION =====
 var currentScreen='marche';
+/** Journal démarrage (garde anti-flash). */
+function v2BootLog(kind, detail){
+  try{
+    window.__v2BootNavLog=window.__v2BootNavLog||[];
+    var t0=window.__v2BootT0||0;
+    var now=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+    window.__v2BootNavLog.push({
+      t:Math.round(now-t0),
+      kind:String(kind||''),
+      detail:detail==null?'':String(detail),
+      current:typeof currentScreen!=='undefined'?currentScreen:null,
+      booting:!!window.__v2Booting
+    });
+  }catch(e){}
+}
+/** Écran cible au 1er reveal : comportement actuel = Marché (pas de last-screen). */
+function v2GetBootTargetScreen(){
+  return 'marche';
+}
+/** Une seule révélation : splash off, un seul écran actif. */
+function v2RevealBootUI(){
+  if(window.__v2BootRevealed)return;
+  window.__v2BootRevealed=true;
+  window.__v2Booting=false;
+  var target=window.__v2BootTarget||v2GetBootTargetScreen();
+  if(target==='immat')target='plan';
+  if(target==='tours')target='map';
+  if(target==='projets')target='affaires';
+  try{
+    QA('.screen').forEach(function(s){s.classList.remove('active');});
+    QA('.nav-item').forEach(function(n){n.classList.remove('active');});
+    var sc=$('screen-'+target);
+    if(sc)sc.classList.add('active');
+    var ni=document.querySelector('.nav-item[data-screen="'+target+'"]');
+    if(ni)ni.classList.add('active');
+    currentScreen=target;
+    try{window.currentScreen=target;}catch(eC){}
+  }catch(eAct){}
+  try{
+    var splash=$('v2-boot-splash');
+    if(splash){
+      splash.classList.add('v2-boot-done');
+      splash.setAttribute('aria-busy','false');
+    }
+  }catch(eSp){}
+  try{document.documentElement.classList.remove('v2-booting');}catch(eHtml){}
+  try{if(typeof hideGate==='function')hideGate();
+  else{var g=$('v2-auth-gate');if(g)g.style.display='none';}}catch(eG){}
+  v2BootLog('reveal', target);
+}
+window.v2RevealBootUI=v2RevealBootUI;
+window.v2BootLog=v2BootLog;
+// Filet : ne jamais rester bloqué sur le splash
+setTimeout(function(){try{if(!window.__v2BootRevealed)v2RevealBootUI();}catch(e){}},16000);
 function showScreen(name){
   // IMMAT page retirée : données immat. restent utilisées (Plan, Marché, import…)
   if(name==='immat'){name='plan';}
   // Tournées fusionnée dans MAP (volet liste canton/ville)
   if(name==='tours'){name='map';}
+  v2BootLog('showScreen', name);
+  // Pendant le boot cloud : aucune navigation visible (évite Marché→MAP→Affaires)
+  if(window.__v2Booting){
+    window.__v2BootTarget=name;
+    v2BootLog('showScreen-suppressed', name);
+    return;
+  }
   var leaving=currentScreen;
   try{dismissBlockingOverlays();}catch(e){}
   if(leaving==='plan'&&name!=='plan'){
@@ -10493,17 +10581,28 @@ function init(){
   bindBasesEvents();
   bindEvents();
   ['marche','tours'].forEach(s=>renderGFBar(s));
+  // Cible boot (comportement actuel : Marché) — rendu sous splash, puis 1 seul reveal
+  var bootTarget=(typeof v2GetBootTargetScreen==='function')?v2GetBootTargetScreen():'marche';
+  window.__v2BootTarget=bootTarget;
+  currentScreen=bootTarget;
+  try{window.currentScreen=bootTarget;}catch(eT){}
   if(checkXLSX()){
-    renderMarche();
+    try{renderScreen(bootTarget);}catch(eR){renderMarche();}
   }else{
-    renderMarche();
+    try{renderScreen(bootTarget);}catch(eR2){renderMarche();}
     let tries=0;
     const iv=setInterval(()=>{
       tries++;
-      if(checkXLSX()){clearInterval(iv);renderMarche();toast('✓ Lecteur Excel prêt');}
-      else if(tries>=15){clearInterval(iv);renderMarche();}
+      if(checkXLSX()){clearInterval(iv);try{renderScreen(bootTarget);}catch(e3){renderMarche();}toast('✓ Lecteur Excel prêt');}
+      else if(tries>=15){clearInterval(iv);try{renderScreen(bootTarget);}catch(e4){renderMarche();}}
     },700);
   }
+  // Révèle après paint (splash reste jusqu’ici — pas d’écran intermédiaire visible)
+  requestAnimationFrame(function(){
+    requestAnimationFrame(function(){
+      try{v2RevealBootUI();}catch(eV){}
+    });
+  });
 }
 
 document.addEventListener('DOMContentLoaded',function(){
@@ -19101,6 +19200,15 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
 
   function showGate(mode){
     var gate=$('v2-auth-gate'); if(!gate)return;
+    // Auth / verrou / import : le gate remplace le splash (interaction requise)
+    try{
+      var splash=$('v2-boot-splash');
+      if(splash)splash.classList.add('v2-boot-done');
+      document.documentElement.classList.remove('v2-booting');
+      // Reste « booting » logiquement jusqu’à finishBoot→init→reveal, mais UI gate visible
+      var msg=$('v2-boot-splash-msg');
+      if(msg)msg.textContent='Connexion…';
+    }catch(eSp){}
     gate.style.display='block';
     var form=$('v2-auth-form'), imp=$('v2-import-panel'), lock=$('v2-device-lock-panel');
     if(form)form.style.display=(mode==='auth'||!mode)?'block':'none';
@@ -19114,7 +19222,23 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       }else warn.style.display='none';
     }
   }
-  function hideGate(){var gate=$('v2-auth-gate'); if(gate)gate.style.display='none';}
+  function hideGate(){
+    var gate=$('v2-auth-gate'); if(gate)gate.style.display='none';
+    // Pendant le boot : ne pas découvrir Marché/MAP/Affaires sous le gate —
+    // le splash reste jusqu’à v2RevealBootUI (après init).
+    if(window.__v2Booting && !window.__v2BootRevealed){
+      try{
+        document.documentElement.classList.add('v2-booting');
+        var splash=$('v2-boot-splash');
+        if(splash){
+          splash.classList.remove('v2-boot-done');
+          splash.setAttribute('aria-busy','true');
+          var msg=$('v2-boot-splash-msg');
+          if(msg)msg.textContent='Cloud…';
+        }
+      }catch(eKeep){}
+    }
+  }
 
   function auth(kind){
     var msg=$('v2-auth-msg');
@@ -19162,7 +19286,18 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
 
   function finishBoot(opts){
     opts=opts||{};
-    hideGate();
+    // Ne PAS hideGate/reveal ici : l’UI reste sous splash jusqu’à init() → v2RevealBootUI
+    // (évite le flash Marché puis re-render cloud / navigations intermédiaires).
+    try{
+      document.documentElement.classList.add('v2-booting');
+      var splash=$('v2-boot-splash');
+      if(splash){
+        splash.classList.remove('v2-boot-done');
+        var msg=$('v2-boot-splash-msg');
+        if(msg)msg.textContent=opts.readOnly?'Cache local…':'Préparation…';
+      }
+      if(typeof v2BootLog==='function')v2BootLog('finishBoot', opts.readOnly?'readonly':'ok');
+    }catch(eFb){}
     var first=!_booted;
     _booted=true;
     if(opts.readOnly){
@@ -19171,8 +19306,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       exitReadOnly();
       setSyncStatus('ok','à jour','R'+(_cloudRev||localRev())+' · à jour');
     }
-    if(first && typeof _startApp==='function')_startApp();
-    else refreshUiAfterCloudPull();
+    if(first && typeof _startApp==='function'){
+      var sa=_startApp;
+      _startApp=null;
+      try{sa();}catch(eSa){
+        try{if(typeof v2RevealBootUI==='function')v2RevealBootUI();}catch(eR){}
+      }
+    }else{
+      refreshUiAfterCloudPull();
+      try{if(typeof v2RevealBootUI==='function')v2RevealBootUI();}catch(eR2){}
+    }
     if(!opts.readOnly)startHeartbeat();
     // Pas de flush auto au boot : évite d’écraser le cloud avec un cache local stale/vide
   }
@@ -19265,6 +19408,18 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       return;
     }
     setSyncStatus('syncing','chargement cloud…','R'+localRev()+' · Load');
+    try{
+      document.documentElement.classList.add('v2-booting');
+      var splashLoad=$('v2-boot-splash');
+      if(splashLoad){
+        splashLoad.classList.remove('v2-boot-done');
+        var msgLoad=$('v2-boot-splash-msg');
+        if(msgLoad)msgLoad.textContent='Cloud…';
+      }
+      // Masquer le gate auth pendant le pull (session déjà OK) — splash seul
+      var gateLoad=$('v2-auth-gate');
+      if(gateLoad)gateLoad.style.display='none';
+    }catch(eLoad){}
     ensureAuth().then(function(s){
       return fetchUserId(s.access_token).then(function(uid){
         return loadMeta(s.access_token, uid).then(function(meta){
@@ -21367,7 +21522,28 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-filters-pop-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-startup-flash-fix-001"></script>
+<script>
+/* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
+(function(){
+  var prev=window.showScreen;
+  window.showScreen=function(name){
+    try{
+      if(typeof v2BootLog==='function')v2BootLog('showScreen', String(name));
+      else{
+        window.__v2BootNavLog=window.__v2BootNavLog||[];
+        window.__v2BootNavLog.push({t:Date.now(),kind:'showScreen',detail:String(name),booting:!!window.__v2Booting});
+      }
+    }catch(e){}
+    if(window.__v2Booting && !window.__v2BootRevealed){
+      window.__v2BootTarget=name;
+      try{if(typeof v2BootLog==='function')v2BootLog('showScreen-suppressed', String(name));}catch(e2){}
+      return;
+    }
+    return prev?prev.apply(this,arguments):undefined;
+  };
+})();
+</script>
 
 </body>
 </html>
