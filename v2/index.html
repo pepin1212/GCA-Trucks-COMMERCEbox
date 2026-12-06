@@ -831,7 +831,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-startup-flash-fix-001';
+const APP_BUILD='2026-12-06-v2-map-perf-fluidite-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3143,8 +3143,45 @@ var _filteredCache = null;
 var _filteredCacheKey = '';
 var _toursDataCache = null;
 var _toursDataCacheKey = '';
+/** Ensemble filtré MAP partagé (liste/KPI) — même clé que pinPass côté markers. */
+var _mapFilterPassCache={key:'',rows:null,set:null};
+var _prospectAddrCache={ver:-1,map:null};
 
-function invalidateCache(){_statsCache={};_filteredCache=null;_filteredCacheKey='';_toursDataCache=null;_toursDataCacheKey='';_distinctCache={ver:-1};_orphanVehCache=null;_orphanVehCacheN=-1;try{invalidateManualGroupIndex();}catch(e){}if(typeof invalidateDaf3AnsCache==='function')invalidateDaf3AnsCache();}
+function invalidateCache(){_statsCache={};_filteredCache=null;_filteredCacheKey='';_toursDataCache=null;_toursDataCacheKey='';_distinctCache={ver:-1};_orphanVehCache=null;_orphanVehCacheN=-1;_prospectAddrCache={ver:-1,map:null};_mapFilterPassCache={key:'',rows:null,set:null};try{invalidateManualGroupIndex();}catch(e){}if(typeof invalidateDaf3AnsCache==='function')invalidateDaf3AnsCache();try{if(typeof window.v2MapInvalidatePinPassCache==='function')window.v2MapInvalidatePinPassCache();}catch(eP){}}
+function _mapUnifiedPassKey(){
+  try{
+    return (typeof _toursDataCacheKeyFn==='function'?_toursDataCacheKeyFn():'')
+      +'|a:'+((window.v2MapState&&window.v2MapState.actifs)||'actifs')
+      +'|p:'+((window.v2MapState&&window.v2MapState.projetMask)||'neutral')
+      +'|v:'+(((window.v2MapState&&window.v2MapState.visitFilter)||[]).join(','));
+  }catch(e){return String(Date.now());}
+}
+/** Une seule passe passesUnifiedMapClient → rows + set, invalidée par clé d'état. */
+function ensureMapUnifiedPassCache(){
+  var vk=_mapUnifiedPassKey();
+  if(_mapFilterPassCache&&_mapFilterPassCache.key===vk&&_mapFilterPassCache.rows)
+    return _mapFilterPassCache;
+  var set=Object.create(null);
+  var rows=[];
+  var data=buildToursData()||[];
+  for(var i=0;i<data.length;i++){
+    var r=data[i];
+    if(!r||!passesUnifiedMapClient(r))continue;
+    var k=r._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(r):'');
+    if(k)set[k]=1;
+    rows.push(r);
+  }
+  _mapFilterPassCache={key:vk,rows:rows,set:set};
+  try{
+    if(window.v2MapState)window.v2MapState._pinPassCache={key:vk,set:set};
+  }catch(eS){}
+  return _mapFilterPassCache;
+}
+window.ensureMapUnifiedPassCache=ensureMapUnifiedPassCache;
+window.invalidateMapUnifiedPassCache=function(){
+  _mapFilterPassCache={key:'',rows:null,set:null};
+  _prospectAddrCache={ver:-1,map:null};
+};
 
 function getStatsCached(tva,sk){
   var key=sk||tva;
@@ -7114,10 +7151,22 @@ function _toursSiteIsAVisiter(c){
 }
 function _toursCantonCounters(villes){
   var sites=0,aVis=0,proj=0;
+  // Snapshot etat prospection une fois (évite getAppSettings × N clients)
+  var etatMap=null;
+  try{
+    var st=getAppSettings();
+    etatMap=(st&&st.siteEtatProspection&&typeof st.siteEtatProspection==='object')?st.siteEtatProspection:null;
+  }catch(eE){etatMap=null;}
   Object.keys(villes).forEach(function(ville){
     villes[ville].forEach(function(c){
       sites++;
-      if(_toursSiteIsAVisiter(c))aVis++;
+      try{
+        var sk=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
+        var raw=(etatMap&&sk&&etatMap[sk])||(c&&c.etatProspection)||'';
+        if(typeof visitStatusMeta==='function'){
+          if(visitStatusMeta(typeof normalizeEtatProspection==='function'?normalizeEtatProspection(raw):raw).key==='a_visiter')aVis++;
+        }else if(_toursSiteIsAVisiter(c))aVis++;
+      }catch(eA){if(_toursSiteIsAVisiter(c))aVis++;}
       if(c.hasProjet||c.hasProjetAnnee)proj++;
     });
   });
@@ -7314,12 +7363,15 @@ function _renderMapCantonsListHtml(shown,search,toursSort){
   var focusCant=null;
   try{focusCant=(window.v2MapState&&window.v2MapState.mapFocusCanton)||null;}catch(eF){focusCant=null;}
   var cantonKeys=Object.keys(byCV);
+  // Pré-aplatir une fois (évite O(n²) flat dans le sort)
+  var flats={};
+  for(var fi=0;fi<cantonKeys.length;fi++)flats[cantonKeys[fi]]=_toursFlatFromVilles(byCV[cantonKeys[fi]]);
   var distCache={};
   function distLabelOf(cant){
     if(distCache[cant]!=null)return distCache[cant];
     var d=Infinity;
     if(toursSort==='proximite'){
-      d=_toursMinDist(_toursFlatFromVilles(byCV[cant]));
+      d=_toursMinDist(flats[cant]||[]);
     }else{
       try{if(typeof window.v2MapCantonDistanceKm==='function')d=window.v2MapCantonDistanceKm(cant);}catch(eD){d=Infinity;}
     }
@@ -7327,7 +7379,7 @@ function _renderMapCantonsListHtml(shown,search,toursSort){
     return d;
   }
   cantonKeys.sort(function(a,b){
-    return _toursCompareGroups(_toursFlatFromVilles(byCV[a]),a,_toursFlatFromVilles(byCV[b]),b,toursSort);
+    return _toursCompareGroups(flats[a]||[],a,flats[b]||[],b,toursSort);
   });
   var html='',t0=typeof performance!=='undefined'?performance.now():0;
   var openBodies=0;
@@ -7342,6 +7394,7 @@ function _renderMapCantonsListHtml(shown,search,toursSort){
     else if(isMe)distLbl='ici';
     else if(isFinite(dKm))distLbl=_toursFmtKm(dKm);
     var deptLbl='';
+    // Libellé communes : cache global (index 1 passe) — pas de scan clients × canton
     try{
       if(typeof window.v2MapCantonCommunesLabel==='function')deptLbl=window.v2MapCantonCommunesLabel(canton)||'';
       else if(typeof window.v2MapCantonDeptsLabel==='function')deptLbl=window.v2MapCantonDeptsLabel(canton)||'';
@@ -7519,9 +7572,15 @@ function passesUnifiedMapClient(c){
   return true;
 }
 function refreshUnifiedMapFilters(){
-  try{if(typeof renderTours==='function')renderTours();}catch(e){}
-  try{if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh({regeocode:false});
-  else if(typeof window.v2MapRefreshMarkers==='function')window.v2MapRefreshMarkers();}catch(e2){}
+  // Immédiat (pas le debounce 90 ms) : une passe refreshAll + renderTours
+  try{
+    if(typeof window.v2MapSoftRefreshNow==='function')window.v2MapSoftRefreshNow({regeocode:false});
+    else if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh({regeocode:false});
+    else{
+      if(typeof renderTours==='function')renderTours();
+      if(typeof window.v2MapRefreshMarkers==='function')window.v2MapRefreshMarkers();
+    }
+  }catch(e2){}
 }
 
 function renderTours(){
@@ -7544,45 +7603,34 @@ function renderTours(){
     if(typeof matchMapSearchQuery==='function')return matchMapSearchQuery(c, searchRaw);
     return [c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(search);
   }
-  var baseRowsSites=data.filter(function(c){
-    if(onMap){
-      if(!passesUnifiedMapClient(c))return false;
-      if(extentFilter&&!extentFilter(c))return false;
-      if(typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
-    }else{
-      if(!(passesToursExclusions(c)&&_toursSecondaryVisible(c,'')&&(!extentFilter||extentFilter(c))))return false;
-    }
-    if(!_rowMatchesUnifiedSearch(c))return false;
-    return true;
-  });
-  var baseRowsImmat=data.filter(function(c){
-    if(onMap){
-      if(!passesUnifiedMapClient(c))return false;
-      if(!_toursRowForImmatKpi(c))return false;
-      if(extentFilter&&!extentFilter(c))return false;
-      if(typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
-    }else{
-      if(!(passesToursExclusions(c)&&_toursRowForImmatKpi(c)&&(!extentFilter||extentFilter(c))))return false;
-    }
-    if(!_rowMatchesUnifiedSearch(c))return false;
-    return true;
-  });
-  var kpiBase=_toursKpiFromRows(baseRowsImmat);
   var f=toursF||'all';
-  let shown=data.filter(function(c){
+  var baseRowsSites=[], baseRowsImmat=[], shown=[];
+  // Une seule passe filtre (évite 3× passesUnified + prospect + extent)
+  var unifiedPass=null;
+  if(onMap){
+    try{unifiedPass=ensureMapUnifiedPassCache();}catch(eU){unifiedPass=null;}
+  }
+  var src=onMap&&unifiedPass&&unifiedPass.rows?unifiedPass.rows:data;
+  for(var ri=0;ri<src.length;ri++){
+    var c=src[ri];
+    if(!c)continue;
     if(onMap){
-      if(!passesUnifiedMapClient(c))return false;
-      // Unifié : la liste respecte aussi l'étendue (Rayon / Tout)
-      if(extentFilter&&!extentFilter(c))return false;
-      if(typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
+      if(!unifiedPass){
+        if(!passesUnifiedMapClient(c))continue;
+      }
+      if(extentFilter&&!extentFilter(c))continue;
+      if(typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))continue;
     }else{
-      if(!passesToursExclusions(c))return false;
-      if(!_toursSecondaryVisible(c,search))return false;
-      if(extentFilter&&!extentFilter(c))return false;
+      if(!passesToursExclusions(c))continue;
+      if(!_toursSecondaryVisible(c,search))continue;
+      if(extentFilter&&!extentFilter(c))continue;
     }
-    if(!_rowMatchesUnifiedSearch(c))return false;
-    return passesToursFpill(c,f);
-  });
+    if(!_rowMatchesUnifiedSearch(c))continue;
+    baseRowsSites.push(c);
+    if(_toursRowForImmatKpi(c))baseRowsImmat.push(c);
+    if(passesToursFpill(c,f))shown.push(c);
+  }
+  var kpiBase=_toursKpiFromRows(baseRowsImmat);
   updateToursMaskButtons();
   var kTotalSites=baseRowsSites.length;
   var kUrgent=baseRowsImmat.filter(_toursUrgentForKpi).length;
@@ -8089,22 +8137,40 @@ function setExtraAdresseProspectionFlag(addr,oui){
   }
   return addr;
 }
+function _prospectAddrCacheVer(){
+  try{
+    var st=getAppSettings()||{};
+    var nExtra=st.extraAddresses?Object.keys(st.extraAddresses).length:0;
+    var nPro=st.siteAdresseProspection?Object.keys(st.siteAdresseProspection).length:0;
+    return String(nExtra)+':'+String(nPro)+':'+(DB.getClients?DB.getClients().length:0);
+  }catch(e){return String(Date.now());}
+}
 /** Site visible sur MAP s’il a au moins une adresse (principale ou compl.) en prospection OUI. */
 function clientHasMapProspectionAddress(c,sk){
   sk=sk||(c&&(c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'')))||'';
-  if(getSiteAdresseProspection(sk))return true;
-  var arr=[];
-  try{
-    if(typeof getExtraAddresses==='function')arr=getExtraAddresses(sk)||[];
-    else{
-      var st=getAppSettings();
-      arr=(st.extraAddresses&&st.extraAddresses[sk])||[];
-    }
-  }catch(e){arr=[];}
-  for(var i=0;i<arr.length;i++){
-    if(getExtraAdresseProspection(arr[i]))return true;
+  if(!sk)return true;
+  var ver=_prospectAddrCacheVer();
+  if(!_prospectAddrCache.map||_prospectAddrCache.ver!==ver){
+    _prospectAddrCache={ver:ver,map:Object.create(null)};
   }
-  return false;
+  if(_prospectAddrCache.map[sk]!=null)return _prospectAddrCache.map[sk];
+  var ok=false;
+  if(getSiteAdresseProspection(sk))ok=true;
+  else{
+    var arr=[];
+    try{
+      if(typeof getExtraAddresses==='function')arr=getExtraAddresses(sk)||[];
+      else{
+        var st=getAppSettings();
+        arr=(st.extraAddresses&&st.extraAddresses[sk])||[];
+      }
+    }catch(e){arr=[];}
+    for(var i=0;i<arr.length;i++){
+      if(getExtraAdresseProspection(arr[i])){ok=true;break;}
+    }
+  }
+  _prospectAddrCache.map[sk]=ok;
+  return ok;
 }
 function renderAdresseProspectionToggle(id,oui,opts){
   opts=opts||{};

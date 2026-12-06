@@ -16,9 +16,9 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-06-v2-map-fermer-liste-001'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-06-v2-map-fermer-liste-001') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-06-v2-map-fermer-liste-001', 'version.json');
+assert(html.indexOf("APP_BUILD='2026-12-06-v2-map-perf-fluidite-001'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-06-v2-map-perf-fluidite-001') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-06-v2-map-perf-fluidite-001', 'version.json');
 
 assert(html.indexOf('id="btn-map-fermer-liste"') >= 0, 'bouton Fermer présent');
 assert(/>Fermer</.test(html) && html.indexOf('btn-map-fermer-liste') >= 0, 'libellé Fermer');

@@ -40,6 +40,8 @@
     toursFiltersOpen: false,
     _distCacheGen: 0,
     _clientDistCache: null,
+    _extentPassCache: null,
+    _hors13Cache: null,
     _pinPassCache: null,
     _lastProxListAt: 0,
     follow: false,
@@ -364,8 +366,30 @@
     return d;
   }
 
+  function invalidateExtentCaches() {
+    MAP_STATE._extentPassCache = null;
+    MAP_STATE._hors13Cache = null;
+  }
   function invalidatePinPassCache() {
+    // Filtres unifiés seulement — ne pas jeter le cache rayon/Hors13 (GPS inchangé)
     MAP_STATE._pinPassCache = null;
+    _cantonCommunesIndex = null;
+    _cantonCommunesCache = {};
+    try {
+      if (typeof window.invalidateMapUnifiedPassCache === 'function') window.invalidateMapUnifiedPassCache();
+    } catch (e) {}
+  }
+  function extentPassCacheKey() {
+    var mode = MAP_STATE.mapExtent || 'radius';
+    if (mode === 'canton') mode = 'radius';
+    var lat = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
+    var lng = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
+    return mode
+      + '|' + (MAP_STATE.radiusMode || 'within')
+      + '|' + (MAP_STATE.radiusKm || 10)
+      + '|' + (lat != null ? (+lat).toFixed(3) : '')
+      + '|' + (lng != null ? (+lng).toFixed(3) : '')
+      + '|' + (MAP_STATE.searchActive ? '1' : '0');
   }
 
   function clientPasProjet(c, sk) {
@@ -482,6 +506,11 @@
   function passesFilters(c) {
     // Un seul état : même pipeline que liste + KPI (passesUnifiedMapClient)
     try {
+      if (typeof window.ensureMapUnifiedPassCache === 'function') {
+        var shared = window.ensureMapUnifiedPassCache();
+        var skS = siteKeyOf(c);
+        return !!(skS && shared && shared.set && shared.set[skS]);
+      }
       if (typeof buildToursData === 'function' && typeof passesUnifiedMapClient === 'function') {
         var vk = '';
         try {
@@ -692,6 +721,8 @@
    * CORS geo.api OK depuis GitHub Pages (vérifié). Cache localStorage v3 (jamais cloud).
    */
   var _cantonCommunesCache = {};
+  /** Index global canton → communes (1 scan clients), invalidé avec pinPass. */
+  var _cantonCommunesIndex = null;
   var _deptCommunesPromise = {};
   var CONTOUR_CACHE_KEY = 'daf_v2_map_contours_v3';
   var CONTOUR_CACHE_LEGACY = 'daf_v2_map_contours_v2';
@@ -915,21 +946,20 @@
 
   /**
    * Communes d'un secteur CRM = villes où se trouvent les clients/sites (défaut).
-   * Pas de seuil départements ; pas de communes voisines vides.
+   * Index global 1 passe (évite N cantons × scan 2500 clients).
    */
-  function resolveCantonCommunes(cantonName) {
-    var name = String(cantonName || '').trim() || 'Sans canton';
-    if (_cantonCommunesCache[name] && _cantonCommunesCache[name].at > Date.now() - 20000) {
-      return _cantonCommunesCache[name];
+  function ensureCantonCommunesIndex() {
+    if (_cantonCommunesIndex && _cantonCommunesIndex.at > Date.now() - 30000) {
+      return _cantonCommunesIndex;
     }
-    var byKey = {};
-    var total = 0;
+    var byCanton = Object.create(null);
+    var at = Date.now();
     try {
       var clients = (DB && DB.getClients) ? (DB.getClients() || []) : [];
       for (var i = 0; i < clients.length; i++) {
         var c = clients[i];
-        if (!c || cantonOfClient(c) !== name) continue;
-        // Contours secteur : uniquement sites avec au moins une adresse de prospection OUI
+        if (!c) continue;
+        var name = cantonOfClient(c) || 'Sans canton';
         try {
           var skC = siteKeyOf(c);
           if (typeof window.clientHasMapProspectionAddress === 'function'
@@ -946,21 +976,40 @@
         var cp = String(c.cp || c.codePostal || '').replace(/\s/g, '').slice(0, 5);
         var dept = deptCodeFromClient(c);
         var key = vKey + '|' + cp;
-        if (!byKey[key]) {
-          byKey[key] = { ville: ville, cp: cp, dept: dept, n: 0, code: null };
+        if (!byCanton[name]) byCanton[name] = { byKey: Object.create(null), total: 0 };
+        var bucket = byCanton[name];
+        if (!bucket.byKey[key]) {
+          bucket.byKey[key] = { ville: ville, cp: cp, dept: dept, n: 0, code: null };
         }
-        byKey[key].n++;
-        total++;
-        if (!byKey[key].dept && dept) byKey[key].dept = dept;
+        bucket.byKey[key].n++;
+        bucket.total++;
+        if (!bucket.byKey[key].dept && dept) bucket.byKey[key].dept = dept;
       }
     } catch (e) {}
-    var villes = Object.keys(byKey).map(function (k) { return byKey[k]; });
-    villes.sort(function (a, b) {
-      return b.n - a.n || String(a.ville).localeCompare(String(b.ville), 'fr');
+    var map = Object.create(null);
+    Object.keys(byCanton).forEach(function (name) {
+      var bucket = byCanton[name];
+      var villes = Object.keys(bucket.byKey).map(function (k) { return bucket.byKey[k]; });
+      villes.sort(function (a, b) {
+        return b.n - a.n || String(a.ville).localeCompare(String(b.ville), 'fr');
+      });
+      var result = { villes: villes, total: bucket.total, at: at };
+      map[name] = result;
+      _cantonCommunesCache[name] = result;
     });
-    var result = { villes: villes, total: total, at: Date.now() };
-    _cantonCommunesCache[name] = result;
-    return result;
+    _cantonCommunesIndex = { at: at, map: map };
+    return _cantonCommunesIndex;
+  }
+  function resolveCantonCommunes(cantonName) {
+    var name = String(cantonName || '').trim() || 'Sans canton';
+    if (_cantonCommunesCache[name] && _cantonCommunesCache[name].at > Date.now() - 30000) {
+      return _cantonCommunesCache[name];
+    }
+    var idx = ensureCantonCommunesIndex();
+    if (idx.map[name]) return idx.map[name];
+    var empty = { villes: [], total: 0, at: idx.at };
+    _cantonCommunesCache[name] = empty;
+    return empty;
   }
 
   /** Compat en-têtes : plus de liste dépts — libellé communes. */
@@ -2029,8 +2078,16 @@
   }
   /** Hors 13 affichable : localisé et hors département 13. Non localisés exclus. */
   function clientIsHors13(c, geoOpt) {
+    var sk = '';
+    try { sk = siteKeyOf(c) || ''; } catch (e) { sk = ''; }
+    if (sk && !geoOpt) {
+      if (!MAP_STATE._hors13Cache) MAP_STATE._hors13Cache = Object.create(null);
+      if (MAP_STATE._hors13Cache[sk] != null) return MAP_STATE._hors13Cache[sk];
+    }
     var inn = clientInDept13Sync(c, geoOpt);
-    return inn === false;
+    var out = inn === false;
+    if (sk && !geoOpt) MAP_STATE._hors13Cache[sk] = out;
+    return out;
   }
   function pointInRadius(p, lat, lng, km) {
     if (lat == null || lng == null || !p || !p.geo || p.geo.status !== 'ok') return false;
@@ -2063,19 +2120,33 @@
   /**
    * Filtre liste + KPI sur la portée voulue (Rayon / Tout / Hors 13).
    * Jamais sur le focus canton (« Voir carte ») — la liste garde TOUS les cantons.
+   * Cache par site + clé d'étendue (rayon/GPS/mode).
    */
   function passesSheetExtent(c) {
     var mode = MAP_STATE.mapExtent || 'radius';
     // Ignore focus / ancien mapExtent='canton' pour la liste
     if (mode === 'canton') mode = 'radius';
     if (mode === 'all') return true;
+    var sk = siteKeyOf(c) || '';
+    var ek = extentPassCacheKey();
+    if (!MAP_STATE._extentPassCache || MAP_STATE._extentPassCache.key !== ek) {
+      MAP_STATE._extentPassCache = { key: ek, set: Object.create(null) };
+    }
+    if (sk && MAP_STATE._extentPassCache.set[sk] != null) {
+      return !!MAP_STATE._extentPassCache.set[sk];
+    }
+    var ok = passesSheetExtentUncached(c, mode, sk);
+    if (sk) MAP_STATE._extentPassCache.set[sk] = ok ? 1 : 0;
+    return ok;
+  }
+  function passesSheetExtentUncached(c, mode, sk) {
     if (isHors13Mode()) {
       return clientIsHors13(c, null);
     }
     // radius: sites avec coords dans le rayon, sans coords → exclus
     // Ne considère que les adresses de prospection OUI (principale et/ou compl.)
     if (MAP_STATE.myLat == null && !(MAP_STATE.searchActive && MAP_STATE.searchLat != null)) return true;
-    var sk = siteKeyOf(c);
+    sk = sk || siteKeyOf(c);
     var cache = getGeoCache();
     var lat0 = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
     var lng0 = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
@@ -2132,6 +2203,17 @@
       if (!c || !passesFilters(c)) continue;
       var sk = siteKeyOf(c);
       if (!sk) continue;
+      // Early-out étendue avant construction lourde du point (extras / visit / icône)
+      // Focus canton : ne garder que ce canton sur les pins (liste non concernée ici)
+      if (MAP_STATE.mapFocusCanton) {
+        if (cantonOfClient(c) !== MAP_STATE.mapFocusCanton) continue;
+      } else {
+        var extMode = MAP_STATE.mapExtent || 'radius';
+        if (extMode === 'canton') extMode = 'radius';
+        if (extMode === 'radius') {
+          if (!passesSheetExtent(c)) continue;
+        }
+      }
       var main = clientMainAddress(c);
       var ck = 'site:' + sk;
       var addrKey = addrKeyFromParts(main.adresse, main.cp, main.ville);
@@ -3460,6 +3542,7 @@
         MAP_STATE._lastDistRefLat = MAP_STATE.myLat;
         MAP_STATE._lastDistRefLng = MAP_STATE.myLng;
         MAP_STATE._distCacheGen = (MAP_STATE._distCacheGen || 0) + 1;
+        invalidateExtentCaches();
         // Distances affichées pour tous les tris → refresh liste (pas seulement Proximité)
         try { renderTours(); } catch (eT) {}
       } else {
@@ -4335,30 +4418,38 @@
     syncVisitMultiUi();
     syncExtentButtons();
   }
+  var _persistMapWVTimer = null;
+  var _persistMapWVSig = '';
   function persistMapWorkView() {
-    try {
-      var st = getSettings();
-      if (!st.workViews) st.workViews = {};
-      // Ne plus écrire profil / vendeur / planMask / sheetTab near (filtres supprimés)
-      var extent = MAP_STATE.mapExtent === 'all' ? 'all' : 'radius';
-      // « Voir carte » (canton) : on persiste radius pour le prochain démarrage
-      if (MAP_STATE.mapExtent === 'canton') extent = 'radius';
-      st.workViews.map = {
-        radiusKm: MAP_STATE.radiusKm,
-        radiusMode: MAP_STATE.radiusMode === 'hors_13' ? 'hors_13' : 'within',
-        actifs: MAP_STATE.actifs || 'actifs',
-        projetMask: MAP_STATE.projetMask,
-        visitFilter: (MAP_STATE.visitFilter || []).slice(),
-        panelMeOpen: MAP_STATE.panelMeOpen,
-        panelSearchOpen: MAP_STATE.panelSearchOpen,
-        mapExtent: extent,
-        sheetTab: 'list',
-        sheetHeight: MAP_STATE.sheetHeight || 'low',
-        mapExtentFiltersOpen: !!MAP_STATE.mapExtentFiltersOpen,
-        toursFiltersOpen: !!MAP_STATE.toursFiltersOpen
-      };
-      persistSettings(st, false);
-    } catch (e) {}
+    // Debounce + signature : évite JSON.stringify settings à chaque frappe / toggle
+    clearTimeout(_persistMapWVTimer);
+    _persistMapWVTimer = setTimeout(function () {
+      try {
+        var extent = MAP_STATE.mapExtent === 'all' ? 'all' : 'radius';
+        if (MAP_STATE.mapExtent === 'canton') extent = 'radius';
+        var payload = {
+          radiusKm: MAP_STATE.radiusKm,
+          radiusMode: MAP_STATE.radiusMode === 'hors_13' ? 'hors_13' : 'within',
+          actifs: MAP_STATE.actifs || 'actifs',
+          projetMask: MAP_STATE.projetMask,
+          visitFilter: (MAP_STATE.visitFilter || []).slice(),
+          panelMeOpen: MAP_STATE.panelMeOpen,
+          panelSearchOpen: MAP_STATE.panelSearchOpen,
+          mapExtent: extent,
+          sheetTab: 'list',
+          sheetHeight: MAP_STATE.sheetHeight || 'low',
+          mapExtentFiltersOpen: !!MAP_STATE.mapExtentFiltersOpen,
+          toursFiltersOpen: !!MAP_STATE.toursFiltersOpen
+        };
+        var sig = JSON.stringify(payload);
+        if (sig === _persistMapWVSig) return;
+        _persistMapWVSig = sig;
+        var st = getSettings();
+        if (!st.workViews) st.workViews = {};
+        st.workViews.map = payload;
+        persistSettings(st, false);
+      } catch (e) {}
+    }, 220);
   }
   function restoreMapWorkView() {
     try {
@@ -4506,6 +4597,7 @@
       MAP_STATE.radiusMode = 'within';
     }
     MAP_STATE.mapExtent = 'radius';
+    invalidateExtentCaches();
     clearMapFocusCanton({ clearContour: true });
     clearMapContour();
     persistMapWorkView();
@@ -4779,6 +4871,7 @@
         closeRadiusPopover();
       } else if (t.id === 'map-extent-radius' || (t.closest && t.closest('#map-extent-radius'))) {
         MAP_STATE.mapExtent = 'radius';
+        invalidateExtentCaches();
         clearMapFocusCanton({ clearContour: true });
         clearMapContour();
         persistMapWorkView();
@@ -4790,6 +4883,7 @@
         || (t.closest && t.closest('#map-extent-all'))) {
         closeRadiusPopover();
         MAP_STATE.mapExtent = 'all';
+        invalidateExtentCaches();
         clearMapFocusCanton({ clearContour: true });
         clearMapContour();
         persistMapWorkView();
@@ -4824,13 +4918,13 @@
       clearTimeout(MAP_STATE._searchT);
       MAP_STATE._searchT = setTimeout(function () {
         renderSearchDropdown(buildSearchHits(q), q);
-        // Liste + KPI (debounce existant) + pins — union des deux barres
+        // Déjà debouncé 200 ms ici : renderTours direct (évite 180+200 ms)
         try {
-          if (typeof debouncedTours === 'function') debouncedTours();
-          else if (typeof renderTours === 'function') renderTours();
+          if (typeof renderTours === 'function') renderTours();
+          else if (typeof debouncedTours === 'function') debouncedTours();
         } catch (eT) {}
         try { refreshMapMarkers(); } catch (eM) {}
-      }, 180);
+      }, 200);
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
@@ -4908,7 +5002,15 @@
     var points = collectMapPoints();
     if (MAP_STATE.mapExtent === 'canton') resolveMyCanton(points);
     refreshMapMarkers(points);
-    renderNearLists(points);
+    // Panneaux near : throttle (Suivi/GPS a déjà un seuil) — évite tri 2500 × filtre
+    var nowNear = Date.now();
+    var nearDue = MAP_STATE.searchActive
+      || !MAP_STATE._lastProxListAt
+      || (nowNear - MAP_STATE._lastProxListAt) >= 350;
+    if (nearDue && (MAP_STATE.panelMeOpen || MAP_STATE.panelSearchOpen || MAP_STATE.searchActive)) {
+      MAP_STATE._lastProxListAt = nowNear;
+      renderNearLists(points);
+    }
     // Listes qualité : uniquement si Alain a basculé une alerte (pas d’auto-affichage)
     syncQualityAlertsUi();
     if (MAP_STATE.selectedKey) {
@@ -4928,8 +5030,15 @@
       return;
     }
     invalidatePinPassCache();
-    refreshAll();
-    try { if (typeof renderTours === 'function') renderTours(); } catch (eSheet) {}
+    if (detail.skipSheet) {
+      // Chemin léger : pins seulement (recherche / bench) — pas de liste ni panneaux near
+      var ptsLite = collectMapPoints();
+      if (MAP_STATE.mapExtent === 'canton') resolveMyCanton(ptsLite);
+      refreshMapMarkers(ptsLite);
+    } else {
+      refreshAll();
+      try { if (typeof renderTours === 'function') renderTours(); } catch (eSheet) {}
+    }
     // Ne pas relancer le géocodage pour un simple drapeau (ex. prospection OUI/NON)
     // ni quand regeocode est explicitement false.
     var kinds = detail.kinds || [];
@@ -5110,6 +5219,8 @@
 
   window.v2RenderMap = renderMapScreen;
   window.v2MapSoftRefresh = softRefreshMap;
+  window.v2MapSoftRefreshNow = softRefreshMapNow;
+  window.v2MapRefreshMarkers = refreshMapMarkers;
   window.v2MapInvalidateGeo = function (sk, opts) {
     try {
       if (typeof window.v2InvalidateGeoForSite === 'function') return window.v2InvalidateGeoForSite(sk, opts);
@@ -5193,6 +5304,7 @@
   window.v2MapClientDistKm = clientDistKm;
   window.v2MapClientHasProjet = clientHasProjet;
   window.v2MapInvalidatePinPassCache = invalidatePinPassCache;
+  window.v2MapInvalidateExtentCaches = invalidateExtentCaches;
   window.v2MapWazeUrl = wazeUrlForAddress;
   window.v2MapPassesSheetExtent = passesSheetExtent;
   window.v2MapCantonDistanceKm = cantonDistanceKm;

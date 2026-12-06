@@ -17,9 +17,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-06-v2-map-dist-score-001'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-06-v2-map-dist-score-001') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-06-v2-map-dist-score-001', 'version.json');
+assert(html.indexOf("APP_BUILD='2026-12-06-v2-map-perf-fluidite-001'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-06-v2-map-perf-fluidite-001') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-06-v2-map-perf-fluidite-001', 'version.json');
 
 assert(html.indexOf('function _toursClientDistLabel') >= 0, '_toursClientDistLabel');
 assert(html.indexOf('function _toursClientDistKm') >= 0, '_toursClientDistKm');
@@ -28,7 +28,8 @@ assert(html.indexOf('data-dist-km') >= 0, 'data-dist-km marker');
 
 // Plus de gate « seulement tri Proximité » pour les lignes client
 assert(html.indexOf("renderClientRow(c,true,toursSort==='proximite')") < 0, 'pas de gate proximite seule');
-assert(html.indexOf('renderClientRow(c,true,true)') >= 0, 'toujours passer showDist sur MAP');
+assert(html.indexOf('renderClientRow(c,true,true,toursSort)') >= 0
+  || html.indexOf('renderClientRow(c,true,true)') >= 0, 'toujours passer showDist sur MAP');
 
 // Format FR + mètres proches
 assert(/km<0\.05/.test(html) || html.indexOf("km<0.05") >= 0, 'seuil <50 m');
