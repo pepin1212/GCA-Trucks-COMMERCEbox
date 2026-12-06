@@ -3542,10 +3542,11 @@
       }).join('');
     }
     var act = $('map-filter-actifs'); if (act) act.value = MAP_STATE.actifs || 'all';
-    var rad = $('map-filter-radius'); if (rad) rad.value = String(MAP_STATE.radiusKm || 10);
+    // Ancien <select id="map-filter-radius"> retiré (popover chip Rayon)
     syncTriMaskBtn('map-filter-plan', MAP_STATE.planMask, 'Plan');
     syncTriMaskBtn('map-filter-projet', MAP_STATE.projetMask, 'Projet');
     syncVisitFilterBtns();
+    syncExtentButtons();
   }
   function persistMapWorkView() {
     try {
@@ -3603,6 +3604,8 @@
     } catch (e) {}
   }
 
+  /** Options distance (mêmes valeurs que l’ancien <select> Proximité). */
+  var RADIUS_KM_OPTS = [5, 10, 25, 50];
   function syncExtentButtons() {
     ['canton', 'radius', 'all'].forEach(function (ext) {
       var el = $('map-extent-' + ext);
@@ -3616,6 +3619,76 @@
       if (focus && focus !== mine) cantBtn.textContent = 'Canton · ' + focus;
       else cantBtn.textContent = 'Mon canton';
     }
+    var radBtn = $('map-extent-radius');
+    if (radBtn) {
+      var km = MAP_STATE.radiusKm || 10;
+      radBtn.textContent = 'Rayon · ' + km + ' km';
+      radBtn.title = 'Mode rayon ' + km + ' km — toucher pour changer la distance';
+    }
+  }
+  function positionRadiusPopover() {
+    var pop = $('map-radius-popover');
+    var btn = $('map-extent-radius');
+    if (!pop) return;
+    try {
+      var top = 120;
+      if (btn) {
+        var r = btn.getBoundingClientRect();
+        top = Math.round(r.bottom + 8);
+        if (top < 72) top = 72;
+        // Eviter de sortir bas écran iPhone
+        var maxTop = Math.max(72, (window.innerHeight || 844) - 280);
+        if (top > maxTop) top = maxTop;
+      }
+      pop.style.top = top + 'px';
+    } catch (e) {}
+  }
+  function renderRadiusPopoverOpts() {
+    var box = $('map-radius-opts');
+    if (!box) return;
+    var cur = MAP_STATE.radiusKm || 10;
+    box.innerHTML = RADIUS_KM_OPTS.map(function (km) {
+      return '<button type="button" class="map-radius-opt' + (km === cur ? ' on' : '') + '" data-radius-km="' + km + '">' + km + ' km</button>';
+    }).join('');
+  }
+  function closeRadiusPopover() {
+    var ov = $('map-radius-popover-ov');
+    if (!ov) return;
+    ov.classList.remove('open');
+    ov.setAttribute('aria-hidden', 'true');
+  }
+  function openRadiusPopover() {
+    var ov = $('map-radius-popover-ov');
+    if (!ov) return;
+    renderRadiusPopoverOpts();
+    positionRadiusPopover();
+    ov.classList.add('open');
+    ov.setAttribute('aria-hidden', 'false');
+  }
+  function applyRadiusKm(km) {
+    km = parseInt(km, 10) || 10;
+    if (RADIUS_KM_OPTS.indexOf(km) < 0) km = 10;
+    MAP_STATE.radiusKm = km;
+    MAP_STATE.mapExtent = 'radius';
+    clearMapFocusCanton();
+    clearMapContour();
+    persistMapWorkView();
+    syncExtentButtons();
+    closeRadiusPopover();
+    refreshMapMarkers();
+    renderNearLists();
+    if (typeof renderTours === 'function' && isMapScreenActive()) {
+      try { renderTours(); } catch (eR) {}
+    }
+    // Recadrage léger selon le rayon
+    try {
+      if (MAP_STATE.map && MAP_STATE.myLat != null && !MAP_STATE.selectedKey) {
+        setMapViewProgrammatic(
+          [MAP_STATE.myLat, MAP_STATE.myLng],
+          zoomForRadiusKm(MAP_STATE.radiusKm)
+        );
+      }
+    } catch (eZ) {}
   }
   /**
    * Nombre de filtres « hors défaut » (carte + liste) pour badge du bouton unique.
@@ -3796,8 +3869,27 @@
         MAP_STATE.panelSearchOpen = !MAP_STATE.panelSearchOpen;
         syncAccordionUi();
         persistMapWorkView();
-      } else if (t.id === 'map-extent-canton' || t.id === 'map-extent-radius' || t.id === 'map-extent-all'
-        || (t.closest && (t.closest('#map-extent-canton') || t.closest('#map-extent-radius') || t.closest('#map-extent-all')))) {
+      } else if (t.id === 'map-radius-popover-close' || (t.closest && t.closest('#map-radius-popover-close'))) {
+        closeRadiusPopover();
+      } else if (t.closest && t.closest('#map-radius-opts') && t.closest('[data-radius-km]')) {
+        var opt = t.closest('[data-radius-km]');
+        applyRadiusKm(opt.getAttribute('data-radius-km'));
+      } else if (t.id === 'map-radius-popover-ov') {
+        // Tap extérieur (overlay) — pas le contenu popover
+        closeRadiusPopover();
+      } else if (t.id === 'map-extent-radius' || (t.closest && t.closest('#map-extent-radius'))) {
+        // Active mode Rayon + ouvre (ou rouvre) le choix de distance
+        MAP_STATE.mapExtent = 'radius';
+        clearMapFocusCanton();
+        clearMapContour();
+        persistMapWorkView();
+        syncExtentButtons();
+        refreshAll();
+        if (typeof renderTours === 'function') try { renderTours(); } catch (eExtR) {}
+        openRadiusPopover();
+      } else if (t.id === 'map-extent-canton' || t.id === 'map-extent-all'
+        || (t.closest && (t.closest('#map-extent-canton') || t.closest('#map-extent-all')))) {
+        closeRadiusPopover();
         var extBtn = (t.dataset && t.dataset.extent) ? t : (t.closest && t.closest('[data-extent]'));
         var ext = extBtn && extBtn.getAttribute('data-extent');
         if (ext) {
@@ -3805,7 +3897,7 @@
           if (ext === 'canton') {
             clearMapFocusCanton();
             resolveMyCanton();
-          } else if (ext === 'all' || ext === 'radius') {
+          } else if (ext === 'all') {
             clearMapFocusCanton();
             clearMapContour();
           }
@@ -3820,7 +3912,7 @@
         var tab = tabBtn && tabBtn.getAttribute('data-sheet-tab');
         if (tab) {
           MAP_STATE.sheetTab = tab;
-          // Onglet Proximité : volet ≥ mid pour voir le sélecteur rayon + listes
+          // Onglet Proximité : volet ≥ mid pour voir les listes
           if (tab === 'near' && MAP_STATE.sheetHeight === 'low') {
             MAP_STATE.sheetHeight = 'mid';
             syncSheetHeight();
@@ -3876,13 +3968,7 @@
     document.addEventListener('change', function (e) {
       var t = e.target;
       if (!t || !t.id) return;
-      if (t.id === 'map-filter-radius') {
-        MAP_STATE.radiusKm = parseInt(t.value, 10) || 10;
-        persistMapWorkView();
-        refreshMapMarkers();
-        renderNearLists();
-        if (typeof renderTours === 'function' && isMapScreenActive()) try { renderTours(); } catch (eRad) {}
-      } else if (t.id === 'map-filter-profil') {
+      if (t.id === 'map-filter-profil') {
         MAP_STATE.profil = t.value || '';
         persistMapWorkView();
         refreshAll();
@@ -4220,6 +4306,10 @@
   window.v2MapSyncFiltersChrome = syncUnifiedFiltersButton;
   window.v2MapToggleFilters = toggleUnifiedFiltersPanel;
   window.v2MapCountActiveFilters = countActiveMapFilters;
+  window.v2MapOpenRadiusPopover = openRadiusPopover;
+  window.v2MapCloseRadiusPopover = closeRadiusPopover;
+  window.v2MapApplyRadiusKm = applyRadiusKm;
+  window.v2MapRadiusOpts = function () { return RADIUS_KM_OPTS.slice(); };
   window.v2MapAfterSheetRender = function () {
     syncSheetTabUi();
     syncExtentButtons();
