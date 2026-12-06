@@ -3513,7 +3513,9 @@
     pairs.forEach(function (pair) {
       var el = $(pair[0]);
       if (!el) return;
-      el.className = 'gf-chip' + (sel.indexOf(pair[1]) >= 0 ? ' on' : '');
+      // Conserver map-extent-keep (chips toujours visibles sous la recherche)
+      var keep = el.classList.contains('map-extent-keep') || /map-filter-visite|map-filter-a-visiter|map-filter-ne-pas|map-extent-/.test(pair[0]);
+      el.className = 'gf-chip' + (keep ? ' map-extent-keep' : '') + (sel.indexOf(pair[1]) >= 0 ? ' on' : '');
     });
   }
   function syncVisitFilterBtns() {
@@ -3594,8 +3596,10 @@
       if (v.sheetTab === 'list' || v.sheetTab === 'near') MAP_STATE.sheetTab = v.sheetTab;
       // Mémorise la hauteur seulement si l'utilisateur l'a déjà changée (présente en storage)
       if (v.sheetHeight === 'low' || v.sheetHeight === 'mid' || v.sheetHeight === 'full') MAP_STATE.sheetHeight = v.sheetHeight;
-      if (v.mapExtentFiltersOpen != null) MAP_STATE.mapExtentFiltersOpen = !!v.mapExtentFiltersOpen;
       if (v.toursFiltersOpen != null) MAP_STATE.toursFiltersOpen = !!v.toursFiltersOpen;
+      else if (v.mapExtentFiltersOpen != null) MAP_STATE.toursFiltersOpen = !!v.mapExtentFiltersOpen;
+      // Un seul panneau : les deux flags restent alignés
+      MAP_STATE.mapExtentFiltersOpen = !!MAP_STATE.toursFiltersOpen;
     } catch (e) {}
   }
 
@@ -3603,7 +3607,7 @@
     ['canton', 'radius', 'all'].forEach(function (ext) {
       var el = $('map-extent-' + ext);
       if (!el) return;
-      el.className = 'gf-chip' + (MAP_STATE.mapExtent === ext ? ' on' : '');
+      el.className = 'gf-chip map-extent-keep' + (MAP_STATE.mapExtent === ext ? ' on' : '');
     });
     var cantBtn = $('map-extent-canton');
     if (cantBtn) {
@@ -3611,6 +3615,91 @@
       var mine = MAP_STATE.myCanton;
       if (focus && focus !== mine) cantBtn.textContent = 'Canton · ' + focus;
       else cantBtn.textContent = 'Mon canton';
+    }
+  }
+  /**
+   * Nombre de filtres « hors défaut » (carte + liste) pour badge du bouton unique.
+   * Défauts : masks exclus/accessible/inactifs/sitesSec = exclude ; le reste neutre/all.
+   */
+  function countActiveMapFilters() {
+    var n = 0;
+    try {
+      if ((MAP_STATE.visitFilter || []).length) n += MAP_STATE.visitFilter.length;
+      if (MAP_STATE.planMask && MAP_STATE.planMask !== 'neutral') n++;
+      if (MAP_STATE.projetMask && MAP_STATE.projetMask !== 'neutral') n++;
+      if (MAP_STATE.profil) n++;
+      if (MAP_STATE.vendeur) n++;
+      if (MAP_STATE.actifs && MAP_STATE.actifs !== 'all') n++;
+    } catch (eM) {}
+    try {
+      var GF = window.GF || {};
+      var defaults = {
+        toursMaskExclus: 'exclude',
+        toursMaskAccessible: 'exclude',
+        toursMaskInactifs: 'exclude',
+        toursMaskSitesSec: 'exclude',
+        toursMaskProjets: 'neutral',
+        toursMaskSansFiche: 'neutral',
+        toursMaskPlanInclus: 'neutral',
+        toursFUrgent: 'neutral',
+        toursFProtocole: 'neutral',
+        toursTypeFilter: 'tous'
+      };
+      Object.keys(defaults).forEach(function (k) {
+        var cur = GF[k] != null ? GF[k] : defaults[k];
+        if (String(cur) !== String(defaults[k])) n++;
+      });
+      if (GF.masquerFlotteNationaleTours) n++;
+      if (typeof toursF !== 'undefined' && toursF && toursF !== 'all') n++;
+      if (Array.isArray(GF.cbToursProfils) && GF.cbToursProfils.length) {
+        // profils multi : compte comme actif seulement si restreint vs défaut résolu — ignore si null défaut
+      }
+    } catch (eG) {}
+    return n;
+  }
+  function syncUnifiedFiltersButton() {
+    var btn = $('map-filters-toggle');
+    if (!btn) return;
+    var open = !!MAP_STATE.toursFiltersOpen;
+    var n = countActiveMapFilters();
+    var on = open || n > 0;
+    btn.className = 'gf-chip map-extent-keep' + (on ? ' on' : '');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var label = 'Filtres';
+    if (n > 0) label += ' <span class="map-filters-count">' + n + '</span>';
+    btn.innerHTML = label;
+    btn.title = open
+      ? 'Masquer le panneau filtres'
+      : (n > 0 ? (n + ' filtre(s) actif(s) — afficher le panneau') : 'Afficher tous les filtres (carte + liste)');
+  }
+  /** Ouvre / ferme le panneau filtres unifié (volet) depuis le bouton haut. */
+  function toggleUnifiedFiltersPanel() {
+    var willOpen = !MAP_STATE.toursFiltersOpen;
+    MAP_STATE.toursFiltersOpen = willOpen;
+    // Compat workViews : ancien flag barre étendue
+    MAP_STATE.mapExtentFiltersOpen = willOpen;
+    if (willOpen) {
+      MAP_STATE.sheetTab = 'list';
+      if (MAP_STATE.sheetHeight === 'low') {
+        MAP_STATE.sheetHeight = 'mid';
+        syncSheetHeight();
+      }
+    }
+    syncSheetTabUi();
+    persistMapWorkView();
+    onMapChromeHeightChanged();
+    if (willOpen) {
+      try {
+        var box = $('map-tours-filters');
+        if (box && typeof box.scrollIntoView === 'function') {
+          setTimeout(function () {
+            try { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (eS) {}
+          }, 80);
+        }
+      } catch (eScr) {}
+      try {
+        if (typeof renderTours === 'function') renderTours();
+      } catch (eR) {}
     }
   }
   function syncSheetTabUi() {
@@ -3625,24 +3714,27 @@
     var showListChrome = tab === 'list';
     if (kpi) kpi.style.display = showListChrome ? '' : 'none';
     var toursBox = $('map-tours-filters');
-    var toursBtn = $('map-tours-filters-toggle');
-    if (toursBtn) {
-      toursBtn.style.display = showListChrome ? '' : 'none';
-      toursBtn.className = 'gf-chip' + (MAP_STATE.toursFiltersOpen ? ' on' : '');
-    }
+    // Ancien bouton volet retiré — panneau piloté uniquement par #map-filters-toggle (haut)
+    var legacyToursBtn = $('map-tours-filters-toggle');
+    if (legacyToursBtn) legacyToursBtn.style.display = 'none';
     if (toursBox) {
       if (!showListChrome) toursBox.classList.remove('open');
       else toursBox.classList.toggle('open', !!MAP_STATE.toursFiltersOpen);
     }
-    // Ancienne barre #tours-search retirée — recherche unifiée = #map-search (haut)
+    // Si on quitte Liste alors que le panneau était ouvert, on le referme
+    if (!showListChrome && MAP_STATE.toursFiltersOpen) {
+      MAP_STATE.toursFiltersOpen = false;
+      MAP_STATE.mapExtentFiltersOpen = false;
+    }
     syncExtentFiltersUi();
+    syncUnifiedFiltersButton();
   }
   function syncExtentFiltersUi() {
     var bar = $('map-extent-bar');
-    var btn = $('map-filters-toggle');
     if (!bar) return;
-    bar.classList.toggle('map-extent-collapsed', !MAP_STATE.mapExtentFiltersOpen);
-    if (btn) btn.className = 'gf-chip map-extent-keep' + (MAP_STATE.mapExtentFiltersOpen ? ' on' : '');
+    // Chips portée + visite toujours visibles (map-extent-keep) — barre reste « collapsed »
+    bar.classList.add('map-extent-collapsed');
+    syncUnifiedFiltersButton();
   }
   function syncSheetHeight() {
     var sheet = $('map-lists');
@@ -3742,20 +3834,10 @@
       } else if (t.id === 'map-sheet-handle' || (t.closest && t.closest('#map-sheet-handle'))) {
         cycleSheetHeight();
       } else if (t.id === 'map-filters-toggle' || (t.closest && t.closest('#map-filters-toggle'))) {
-        MAP_STATE.mapExtentFiltersOpen = !MAP_STATE.mapExtentFiltersOpen;
-        syncExtentFiltersUi();
-        persistMapWorkView();
-        onMapChromeHeightChanged();
+        toggleUnifiedFiltersPanel();
       } else if (t.id === 'map-tours-filters-toggle' || (t.closest && t.closest('#map-tours-filters-toggle'))) {
-        MAP_STATE.toursFiltersOpen = !MAP_STATE.toursFiltersOpen;
-        // Si filtres ouverts en position réduite → passer en mi-hauteur
-        if (MAP_STATE.toursFiltersOpen && MAP_STATE.sheetHeight === 'low') {
-          MAP_STATE.sheetHeight = 'mid';
-          syncSheetHeight();
-        }
-        syncSheetTabUi();
-        persistMapWorkView();
-        onMapChromeHeightChanged();
+        // Compat : ancien bouton volet (masqué) → même action que le bouton haut
+        toggleUnifiedFiltersPanel();
       } else if (!(t.closest && t.closest('#map-search-wrap'))) {
         var dd = $('map-search-dd');
         if (dd) dd.style.display = 'none';
@@ -3839,6 +3921,7 @@
     syncExtentButtons();
     syncSheetTabUi();
     syncSheetHeight();
+    syncUnifiedFiltersButton();
     var points = collectMapPoints();
     if (MAP_STATE.mapExtent === 'canton') resolveMyCanton(points);
     refreshMapMarkers(points);
@@ -4134,10 +4217,14 @@
   window.v2MapCantonCommunesLabel = cantonCommunesLabel;
   window.v2MapCantonDepts = resolveCantonDepartements; // compat
   window.v2MapCantonDeptsLabel = cantonDeptsLabel; // → « N communes »
+  window.v2MapSyncFiltersChrome = syncUnifiedFiltersButton;
+  window.v2MapToggleFilters = toggleUnifiedFiltersPanel;
+  window.v2MapCountActiveFilters = countActiveMapFilters;
   window.v2MapAfterSheetRender = function () {
     syncSheetTabUi();
     syncExtentButtons();
     syncExtentFiltersUi();
+    syncUnifiedFiltersButton();
     syncSheetHeight();
     publishSheetCssVar();
     try { positionMapDetailPanel(); } catch (ePos) {}
