@@ -308,6 +308,10 @@ input[type=file]{display:none}
 #map-extent-bar.map-extent-collapsed > :not(#map-filters-toggle):not(.map-extent-keep){display:none;}
 #map-tours-filters{display:none;border-bottom:1px solid var(--border);}
 #map-tours-filters.open{display:block;}
+/* Bouton Filtres unique (haut) : actif / compteur */
+#map-filters-toggle.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
+#map-filters-toggle .map-filters-count{display:inline-block;min-width:14px;margin-left:4px;padding:0 5px;border-radius:8px;background:var(--daf);color:#111;font-size:9px;font-weight:800;line-height:16px;vertical-align:middle;}
+#map-filters-toggle.on .map-filters-count{background:#111;color:var(--daf);}
 #map-geo-progress.collapsed{margin:0 12px 4px;padding:4px 8px;}
 #map-geo-progress.collapsed .map-geo-top,#map-geo-progress.collapsed #map-geo-count,#map-geo-progress.collapsed #map-geo-eta,#map-geo-progress.collapsed #map-geo-track{display:none!important;}
 #map-geo-progress.collapsed #map-geo-fails-link{margin-top:0;display:inline-block;}
@@ -490,14 +494,14 @@ input[type=file]{display:none}
       <div id="map-search-dd"></div>
     </div>
     <div id="map-extent-bar" class="map-extent-collapsed">
-      <button type="button" class="gf-chip map-extent-keep" id="map-filters-toggle" title="Afficher / masquer les filtres carte">Filtres</button>
+      <button type="button" class="gf-chip map-extent-keep" id="map-filters-toggle" title="Afficher / masquer tous les filtres (carte + liste)" aria-expanded="false">Filtres</button>
       <span class="map-extent-keep" style="font-size:9px;color:var(--text3);">Carte :</span>
       <button type="button" class="gf-chip on map-extent-keep" id="map-extent-canton" data-extent="canton" title="Marqueurs du canton où je suis">Mon canton</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon">Rayon</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-extent-all" data-extent="all" title="Tous les clients géocodés (plus lourd)">Tout</button>
-      <button type="button" class="gf-chip" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
-      <button type="button" class="gf-chip" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
-      <button type="button" class="gf-chip" id="map-filter-ne-pas" data-visit="ne_pas" title="Afficher Ne pas visiter">Ne pas visiter</button>
+      <button type="button" class="gf-chip map-extent-keep" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
+      <button type="button" class="gf-chip map-extent-keep" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
+      <button type="button" class="gf-chip map-extent-keep" id="map-filter-ne-pas" data-visit="ne_pas" title="Afficher Ne pas visiter">Ne pas visiter</button>
     </div>
   </div>
   <div class="map-body">
@@ -513,7 +517,6 @@ input[type=file]{display:none}
           <div class="map-sheet-meta" id="map-sheet-meta">Filtres Tournée · score · Waze</div>
         </div>
         <div style="display:flex;gap:4px;flex-wrap:wrap;">
-          <button type="button" class="gf-chip" id="map-tours-filters-toggle" title="Filtres tournée">Filtres</button>
           <button type="button" class="gf-chip on" id="map-sheet-tab-list" data-sheet-tab="list">Liste</button>
           <button type="button" class="gf-chip" id="map-sheet-tab-near" data-sheet-tab="near">Proximité</button>
         </div>
@@ -690,7 +693,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-search-one-001';
+const APP_BUILD='2026-12-06-v2-filters-one-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6370,6 +6373,7 @@ function updateToursMaskButtons(){
   var elTT=$('btn-tours-type-tous');if(elTT)elTT.className='gf-btn'+(tf==='tous'?' gf-on':'');
   var elTr=$('btn-tours-type-trac');if(elTr)elTr.className='gf-btn'+(tf==='tracteur'?' gf-on':'');
   var elTp=$('btn-tours-type-port');if(elTp)elTp.className='gf-btn'+(tf==='porteur'?' gf-on':'');
+  try{if(typeof window.v2MapSyncFiltersChrome==='function')window.v2MapSyncFiltersChrome();}catch(eF){}
 }
 function _marcheFpillHtml(f,label){
   var active=(GF.marcheF||'all')===f;
@@ -20853,7 +20857,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-search-one-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-filters-one-001"></script>
 
 </body>
 </html>
