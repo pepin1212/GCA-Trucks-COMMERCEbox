@@ -373,6 +373,13 @@
 
   function openClientFiche(sk) {
     if (!sk) return;
+    // Fiche en overlay : on reste sur l’écran MAP → fermeture = retour carte
+    try {
+      if (typeof currentScreen !== 'undefined' && currentScreen !== 'map' && typeof showScreen === 'function') {
+        window._v2ReturnScreenAfterSheet = currentScreen;
+        showScreen('map');
+      }
+    } catch (eScr) {}
     try {
       if (typeof openSiteSheet === 'function') openSiteSheet(sk);
       else if (typeof openClientSheet === 'function') openClientSheet(sk);
@@ -2279,9 +2286,11 @@
   }
   function onMapChromeHeightChanged() {
     publishSheetCssVar();
+    try { positionMapDetailPanel(); } catch (eD0) {}
     try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize({ animate: false }); } catch (e) {}
     setTimeout(function () {
       publishSheetCssVar();
+      try { positionMapDetailPanel(); } catch (eD1) {}
       try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize({ animate: false }); } catch (e2) {}
       reapplyMapFocusPadding();
     }, 240);
@@ -2803,8 +2812,8 @@
 
     function go(lat, lng) {
       focusSearchPoint(lat, lng, hit.label, hit.kind || 'client');
-      // Ouvre aussi la fiche résumé du site principal
-      selectPoint('site:' + hit.sk);
+      // Petite fenêtre (pas la fiche complète)
+      selectPoint('site:' + hit.sk, { from: 'marker', force: true, reopen: true });
     }
     if (hit.lat != null && hit.lng != null) {
       go(hit.lat, hit.lng);
@@ -2813,7 +2822,7 @@
     var addr = hit.address || '';
     if (!addr) {
       toastSafe('Adresse manquante pour ce client');
-      if (hit.sk && typeof openSiteSheet === 'function') openSiteSheet(hit.sk);
+      if (hit.sk) selectClientFromSheet(hit.sk);
       return;
     }
     toastSafe('Géocodage de la recherche…');
@@ -2910,14 +2919,16 @@
       btn.onclick = function (e) {
         e.preventDefault();
         e.stopPropagation();
-        openClientFiche(btn.getAttribute('data-open-sk'));
+        // Plus d’accès direct à la fiche via le nom — petite fenêtre d’abord
+        var sk = btn.getAttribute('data-open-sk');
+        if (sk) selectClientFromSheet(sk);
       };
     });
     Array.prototype.forEach.call(root.querySelectorAll('[data-focus-key]'), function (btn) {
       btn.onclick = function (e) {
         e.preventDefault();
         e.stopPropagation();
-        selectPoint(btn.getAttribute('data-focus-key'));
+        selectPoint(btn.getAttribute('data-focus-key'), { from: 'marker', force: true, reopen: true });
       };
     });
   }
@@ -2979,7 +2990,7 @@
     Array.prototype.forEach.call(box.querySelectorAll('.map-fail-item'), function (btn) {
       btn.onclick = function () {
         var sk = btn.getAttribute('data-sk');
-        if (sk && typeof openSiteSheet === 'function') openSiteSheet(sk);
+        if (sk) selectClientFromSheet(sk);
       };
     });
   }
@@ -3028,32 +3039,35 @@
         e.preventDefault();
         e.stopPropagation();
         hideSamePointPick();
-        selectPoint(p.key, { from: 'marker', force: true });
+        selectPoint(p.key, { from: 'marker', force: true, reopen: true });
       };
       box.appendChild(btn);
     });
     box.classList.add('show');
   }
   /**
-   * Sélection client.
-   * from:'marker' → volet (mi+) + ligne orange, pas de fiche/bulle.
-   * from:'sheet'  → zoom précis (comportement liste).
-   * Reclic marqueur / même clé = désélection.
+   * Sélection client + petite fenêtre (map-detail).
+   * from:'marker' → popup au premier plan, révélation liste.
+   * from:'sheet'  → zoom précis + popup (reclic même client → popup réapparaît).
+   * Pas d’ouverture directe de fiche : uniquement via bouton « Fiche client ».
    */
   function selectPoint(key, opts) {
     opts = opts || {};
     if (!key) return;
     var from = opts.from || 'marker';
-    // Normalise clé
     var raw = String(key);
     var fullKey = raw.indexOf('site:') === 0 ? raw : ('site:' + raw.replace(/^site:/, ''));
-    // Toggle désélection
-    if (MAP_STATE.selectedKey === fullKey && opts.force !== true) {
+    var already = MAP_STATE.selectedKey === fullKey
+      || MAP_STATE.selectedKey === raw
+      || MAP_STATE.selectedKey === ('site:' + raw.replace(/^site:/, ''));
+
+    // Reclic marqueur sans force : désélection (ferme aussi la petite fenêtre)
+    if (already && opts.force !== true && from === 'marker' && opts.reopen !== true) {
       clearClientMapSelection();
       _contourIntent = null;
       return;
     }
-    // Remplace toute sélection contour précédente
+
     _contourIntent = null;
     clearMapContour();
     setContourStatus(null);
@@ -3065,13 +3079,10 @@
     if (!p) return;
     MAP_STATE.selectedKey = p.key;
 
-    // Fermer fiche overlay / popup
     try {
       if (MAP_STATE._selPopup && MAP_STATE.map) MAP_STATE.map.closePopup(MAP_STATE._selPopup);
     } catch (eP) {}
     MAP_STATE._selPopup = null;
-    var panel = $('map-detail');
-    if (panel) { panel.style.display = 'none'; panel.innerHTML = ''; }
 
     try { refreshMapMarkers(); } catch (eM) {}
     try { renderNearLists(); } catch (eN) {}
@@ -3080,16 +3091,13 @@
       var lat = +p.geo.lat, lng = +p.geo.lng;
       paintSelHalo(lat, lng);
       if (from === 'sheet') {
-        // Zoom fort depuis la liste
         focusMapPoint([lat, lng], 17, { animate: true });
       } else {
-        // Marqueur : garder le point visible au-dessus du volet (cadrage doux)
         ensureSheetAtLeastMid();
         var z = MAP_STATE.map.getZoom();
         if (z < 14) focusMapPoint([lat, lng], 15, { animate: true });
         else focusMapPoint([lat, lng], Math.max(z, 14), { animate: true });
       }
-      // Sortir l’épingle sélectionnée du cluster (z-order au-dessus)
       try {
         var selM = MAP_STATE.markersByKey && MAP_STATE.markersByKey[p.key];
         if (selM && MAP_STATE.cluster && typeof MAP_STATE.cluster.zoomToShowLayer === 'function') {
@@ -3098,24 +3106,47 @@
       } catch (eShow) {}
     }
 
-    // Toujours révéler dans le volet (contour orange)
+    // Petite fenêtre toujours au premier plan (y compris reclic liste)
+    if (opts.detail !== false) {
+      try { renderDetailPanel(p); } catch (eD) {}
+      try { positionMapDetailPanel(); } catch (ePos) {}
+    }
+
     revealSelectedInSheet(p.sk || String(p.key).replace(/^site:/, ''));
   }
 
-  /** Clic ligne client dans le volet MAP : zoom précis, sans ouvrir la fiche. */
+  /** Positionne #map-detail au-dessus du volet. */
+  function positionMapDetailPanel() {
+    var panel = $('map-detail');
+    if (!panel || panel.style.display === 'none') return;
+    try {
+      var pad = visibleSheetPadPx();
+      panel.style.bottom = pad + 'px';
+      panel.style.zIndex = '55';
+    } catch (e) {}
+  }
+
+  /** Clic ligne / nom dans le volet MAP : sélection + carte + petite fenêtre (reclic = réouvre). */
   function selectClientFromSheet(sk) {
     if (!sk) return;
     var key = String(sk).indexOf('site:') === 0 ? String(sk) : ('site:' + sk);
-    selectPoint(key, { from: 'sheet', force: true });
+    selectPoint(key, { from: 'sheet', force: true, reopen: true });
   }
   function selectPointFromMarker(key) {
-    selectPoint(key, { from: 'marker' });
+    selectPoint(key, { from: 'marker', reopen: true, force: true });
+  }
+  function hideMapDetailPanel() {
+    var panel = $('map-detail');
+    if (!panel) return;
+    panel.style.display = 'none';
+    panel.innerHTML = '';
   }
   function renderDetailPanel(p) {
     var panel = $('map-detail');
     if (!panel) return;
-    if (!p) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
+    if (!p) { hideMapDetailPanel(); return; }
     panel.style.display = 'block';
+    positionMapDetailPanel();
     var fromLat = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
     var fromLng = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
     var dist = '';
@@ -3125,15 +3156,16 @@
     var hint = lastContactHint(p.client);
     var waze = wazeUrlForPoint(p);
     var v = p.visit || visitOfClient(p.client, p.sk);
+    // Nom en texte (pas de lien fiche) — seul le bouton « Fiche client » ouvre la fiche
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
       + '<div style="min-width:0;flex:1;">'
-      + '<button type="button" class="map-client-name" data-open-sk="' + esc(p.sk) + '" style="font-size:14px;">' + esc(p.label) + '</button>'
+      + '<div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.25;">' + esc(p.label) + '</div>'
       + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
       + '<div style="font-size:10px;font-weight:700;margin-top:2px;"><span style="color:' + (v.color || p.status.color) + ';">' + esc(v.label && v.label !== '—' ? v.label : p.status.label) + '</span>'
       + (p.kind === 'extra' ? ' · ' + esc(p.subLabel) : (p.hasExtra ? ' · adresses compl.' : '')) + '</div>'
       + '</div>'
-      + '<button type="button" class="btn btn-ghost btn-sm" id="map-detail-close" style="min-width:28px;">✕</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm" id="map-detail-close" style="min-width:28px;" aria-label="Fermer">✕</button>'
       + '</div>'
       + '<div style="font-size:11px;color:var(--text2);margin-top:6px;line-height:1.4;">📍 ' + esc(p.address || 'Adresse manquante') + '</div>'
       + (dist ? '<div style="font-size:12px;font-weight:700;color:var(--daf);margin-top:4px;">Distance : ' + dist + (MAP_STATE.searchActive ? ' (depuis la recherche)' : ' (depuis moi)') + '</div>' : '')
@@ -3142,17 +3174,21 @@
       + (hint ? '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Dernier suivi : ' + esc(hint) + '</div>' : '')
       + '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-size:10px;color:var(--text3);">Visite</span>' + visitSelectHtml(p) + '</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">'
-      + '<button type="button" class="btn btn-primary btn-sm" id="map-open-fiche">Ouvrir la fiche client</button>'
+      + '<button type="button" class="btn btn-primary btn-sm" id="map-open-fiche">Fiche client</button>'
       + '<a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" rel="noopener" href="' + waze + '">🧭 Waze</a>'
       + '</div>';
     var close = $('map-detail-close');
-    if (close) close.onclick = function () {
-      MAP_STATE.selectedKey = null;
-      panel.style.display = 'none';
-      renderNearLists();
+    if (close) close.onclick = function (e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      // Ferme la fenêtre sans désélectionner → reclic liste peut la rouvrir
+      hideMapDetailPanel();
     };
     var open = $('map-open-fiche');
-    if (open) open.onclick = function () { openClientFiche(p.sk); };
+    if (open) open.onclick = function (e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      hideMapDetailPanel();
+      openClientFiche(p.sk);
+    };
     bindVisitSelects(panel);
   }
 
@@ -3317,6 +3353,7 @@
     else if (h === 'mid') sheet.classList.add('sheet-mid');
     else sheet.classList.add('sheet-low');
     publishSheetCssVar();
+    try { positionMapDetailPanel(); } catch (eP) {}
   }
   function cycleSheetHeight() {
     var order = ['low', 'mid', 'full'];
