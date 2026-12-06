@@ -686,7 +686,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-ville-norm-001';
+const APP_BUILD='2026-12-06-v2-prospection-addr-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6028,6 +6028,7 @@ function openSiteSheet(sk){
       <div style="display:flex;align-items:center;gap:6px;"><span style="font-size:11px;color:var(--text2);">Urgent</span><label class="toggle" style="width:36px;height:20px;"><input type="checkbox" id="tog-urgent-client"${isUrgent?' checked':''}><span class="tgl-sl"></span></label></div>
       <div style="font-size:10px;color:var(--text3);">Inactif: <strong>${isInactif?'OUI':'NON'}</strong></div>
       <div style="flex:1;min-width:150px;">${renderEtatProspectionSelect('site-etat-prosp',getSiteEtatProspection(sk,c))}</div>
+      ${renderAdresseProspectionToggle('site-addr-prospect',getSiteAdresseProspection(sk))}
     </div>
     <div class="kpi-grid kpi-grid-3" style="margin:0 0 8px;">
       <div class="kpi-card"><div class="kpi-val">${stats.parc}</div><div class="kpi-lbl">Parc</div></div>
@@ -6062,6 +6063,15 @@ function openSiteSheet(sk){
     window._v2NotifySource='sheet';
     try{setSiteEtatProspection(sk,this.value);}finally{window._v2NotifySource='';}
     toast('Statut visite enregistré');
+  });
+  safeOn('site-addr-prospect','change',function(){
+    var oui=!!this.checked;
+    window._v2NotifySource='sheet';
+    try{setSiteAdresseProspection(sk,oui);}finally{window._v2NotifySource='';}
+    var lbl=$('site-addr-prospect-lbl');
+    if(lbl){lbl.textContent=oui?'OUI':'NON';lbl.style.color=oui?'var(--green)':'var(--text3)';}
+    toast(oui?'Adresse de prospection : OUI (visible MAP)':'Adresse de prospection : NON (masquée MAP)');
+    try{if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();}catch(eM){}
   });
   let parcVisible=false;
   safeOn('btn-toggle-parc','click',function(){parcVisible=!parcVisible;var pl=$('parc-list');if(pl)pl.style.display=parcVisible?'block':'none';this.textContent=parcVisible?'Réduire ▲':'Développer ▼';bindSheetEvents();});
@@ -6962,8 +6972,16 @@ function renderTours(){
   // KPI / carte : filtrés par étendue (canton/rayon/tout). Liste MAP : TOUS les cantons.
   var extentFilter=null;
   if(onMap&&typeof window.v2MapPassesSheetExtent==='function')extentFilter=window.v2MapPassesSheetExtent;
-  var baseRowsSites=data.filter(function(c){return passesToursExclusions(c)&&_toursSecondaryVisible(c,'')&&(!extentFilter||extentFilter(c));});
-  var baseRowsImmat=data.filter(function(c){return passesToursExclusions(c)&&_toursRowForImmatKpi(c)&&(!extentFilter||extentFilter(c));});
+  var baseRowsSites=data.filter(function(c){
+    if(!(passesToursExclusions(c)&&_toursSecondaryVisible(c,'')&&(!extentFilter||extentFilter(c))))return false;
+    if(onMap&&typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
+    return true;
+  });
+  var baseRowsImmat=data.filter(function(c){
+    if(!(passesToursExclusions(c)&&_toursRowForImmatKpi(c)&&(!extentFilter||extentFilter(c))))return false;
+    if(onMap&&typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
+    return true;
+  });
   var kpiBase=_toursKpiFromRows(baseRowsImmat);
   var f=toursF||'all';
   let shown=data.filter(function(c){
@@ -6971,6 +6989,8 @@ function renderTours(){
     if(!_toursSecondaryVisible(c,search))return false;
     // Sur MAP : ne pas restreindre la liste à l'étendue carte (Alain : tous les cantons)
     if(!onMap&&extentFilter&&!extentFilter(c))return false;
+    // MAP : masquer les sites sans aucune adresse de prospection OUI
+    if(onMap&&typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
     if(search){const q=search;if(![c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(q))return false;}
     return passesToursFpill(c,f);
   });
@@ -7364,6 +7384,94 @@ function setSiteEtatProspection(sk,val){
     }
   }catch(e){}
 }
+
+/** Adresse de prospection OUI/NON — absence de valeur = OUI (pas d’écriture massive). */
+function isAdresseProspectionOui(val){
+  if(val===false||val===0)return false;
+  var s=String(val==null?'':val).trim().toLowerCase();
+  if(!s)return true;
+  if(s==='non'||s==='no'||s==='0'||s==='false'||s==='off')return false;
+  return true;
+}
+function getSiteAdresseProspection(sk){
+  if(!sk)return true;
+  try{
+    var st=getAppSettings();
+    var map=st&&st.siteAdresseProspection;
+    if(!map||typeof map!=='object')return true;
+    return isAdresseProspectionOui(map[sk]);
+  }catch(e){return true;}
+}
+function setSiteAdresseProspection(sk,oui){
+  if(!sk)return;
+  var st=getAppSettings();
+  if(!st.siteAdresseProspection||typeof st.siteAdresseProspection!=='object')st.siteAdresseProspection={};
+  // OUI = supprimer la clé (défaut lecture) ; NON = false explicite
+  if(oui)delete st.siteAdresseProspection[sk];
+  else st.siteAdresseProspection[sk]=false;
+  saveAppSettings(st);
+  try{
+    if(typeof window.v2NotifyDataChanged==='function'){
+      window.v2NotifyDataChanged({
+        source: window._v2NotifySource || 'addr-prospection',
+        kinds: ['client','address'],
+        sk: sk,
+        regeocode: false
+      });
+    }
+  }catch(e){}
+}
+function getExtraAdresseProspection(addr){
+  if(!addr||typeof addr!=='object')return true;
+  // Champ `prospection` : false/NON = masqué MAP ; absence = OUI
+  if(Object.prototype.hasOwnProperty.call(addr,'prospection'))return isAdresseProspectionOui(addr.prospection);
+  if(Object.prototype.hasOwnProperty.call(addr,'adresseProspection'))return isAdresseProspectionOui(addr.adresseProspection);
+  return true;
+}
+function setExtraAdresseProspectionFlag(addr,oui){
+  if(!addr||typeof addr!=='object')return addr;
+  if(oui){
+    delete addr.prospection;
+    delete addr.adresseProspection;
+  }else{
+    addr.prospection=false;
+  }
+  return addr;
+}
+/** Site visible sur MAP s’il a au moins une adresse (principale ou compl.) en prospection OUI. */
+function clientHasMapProspectionAddress(c,sk){
+  sk=sk||(c&&(c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'')))||'';
+  if(getSiteAdresseProspection(sk))return true;
+  var arr=[];
+  try{
+    if(typeof getExtraAddresses==='function')arr=getExtraAddresses(sk)||[];
+    else{
+      var st=getAppSettings();
+      arr=(st.extraAddresses&&st.extraAddresses[sk])||[];
+    }
+  }catch(e){arr=[];}
+  for(var i=0;i<arr.length;i++){
+    if(getExtraAdresseProspection(arr[i]))return true;
+  }
+  return false;
+}
+function renderAdresseProspectionToggle(id,oui,opts){
+  opts=opts||{};
+  oui=oui!==false;
+  var lbl=opts.label!=null?opts.label:'Adresse de prospection';
+  return '<div class="addr-prospect-wrap" style="display:flex;align-items:center;gap:6px;flex-shrink:0;">'
+    +'<span style="font-size:11px;color:var(--text2);white-space:nowrap;">'+escH(lbl)+'</span>'
+    +'<label class="toggle" style="width:36px;height:20px;"><input type="checkbox" id="'+escH(id)+'"'+(oui?' checked':'')+'><span class="tgl-sl"></span></label>'
+    +'<span id="'+escH(id)+'-lbl" style="font-size:10px;font-weight:800;color:'+(oui?'var(--green)':'var(--text3)')+';min-width:28px;">'+(oui?'OUI':'NON')+'</span>'
+    +'</div>';
+}
+window.isAdresseProspectionOui=isAdresseProspectionOui;
+window.getSiteAdresseProspection=getSiteAdresseProspection;
+window.setSiteAdresseProspection=setSiteAdresseProspection;
+window.getExtraAdresseProspection=getExtraAdresseProspection;
+window.setExtraAdresseProspectionFlag=setExtraAdresseProspectionFlag;
+window.clientHasMapProspectionAddress=clientHasMapProspectionAddress;
+window.renderAdresseProspectionToggle=renderAdresseProspectionToggle;
 
 /** Invalide le cache géocode d’un site (adresse principale et/ou complémentaires). */
 window.v2InvalidateGeoForSite=function(sk, opts){
@@ -12802,9 +12910,9 @@ document.addEventListener('DOMContentLoaded',function(){
       }
     }catch(e){}
   }
-  window.renderExtraAddressesBlock=function(sk){var arr=getExtraAddresses(sk);var rows=arr.map(function(a,i){var waze='https://waze.com/ul?q='+encodeURIComponent(a.address||'')+'&navigate=yes';return '<div class="base-item" style="align-items:flex-start;"><div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:800;color:var(--daf);">'+safeTxt(a.label||'Adresse')+'</div><div style="font-size:11px;color:var(--text2);">'+safeTxt(a.address||'')+'</div></div><button class="btn btn-ghost btn-sm extra-address-copy" data-i="'+i+'">Copier</button><a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" href="'+waze+'">Waze</a><button class="btn btn-secondary btn-sm extra-address-edit" data-i="'+i+'">Modifier</button><button class="btn btn-red btn-sm extra-address-del" data-i="'+i+'">Suppr.</button></div>';}).join('')||'<div style="font-size:11px;color:var(--text3);padding:8px 0;">Aucune adresse supplémentaire.</div>';return '<div class="card" style="margin:0 0 9px;padding:10px 12px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="card-title" style="margin:0;">📍 Adresses supplémentaires</div><button class="btn btn-secondary btn-sm" id="btn-add-site-address">+ Adresse</button></div>'+rows+'</div>';};
-  window.openExtraAddressModal=function(sk,idx){var arr=getExtraAddresses(sk);var a=(idx!==undefined&&idx!==null)?(arr[idx]||{}):{};var labels=['Bureau','Dépôt','Siège','Atelier','Parking','Entrée PL','Autre'];var opts=labels.map(function(l){return '<option '+((a.label||'')===l?'selected':'')+'>'+l+'</option>';}).join('');openModal((idx!==undefined?'Modifier':'Ajouter')+' une adresse','<div class="form-group"><label class="form-label">Légende</label><select class="form-input" id="cb-addr-label">'+opts+'</select></div><div class="form-group"><label class="form-label">Adresse</label><textarea class="form-input form-textarea" id="cb-addr-value" placeholder="Adresse complète">'+safeTxt(a.address||'')+'</textarea></div><button class="btn btn-secondary" id="cb-geo-btn" style="width:100%;margin-bottom:8px;">📍 Utiliser ma position iPhone</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">La géolocalisation crée une adresse GPS latitude/longitude utilisable avec Waze.</div>',[{label:'Enregistrer',cls:'btn-primary',close:false,action:function(){var lab=byId('cb-addr-label').value;var val=byId('cb-addr-value').value.trim();if(!val){toast('Adresse obligatoire');return;}if(idx!==undefined&&idx!==null)arr[idx]={label:lab,address:val};else arr.push({label:lab,address:val});saveExtraAddresses(sk,arr);closeModal();try{openSiteSheet(sk);}catch(e){}}},{label:'Annuler',cls:'btn-ghost'}]);var gb=byId('cb-geo-btn');if(gb)gb.onclick=function(){if(!navigator.geolocation){toast('Géolocalisation non disponible');return;}navigator.geolocation.getCurrentPosition(function(pos){byId('cb-addr-value').value=pos.coords.latitude.toFixed(6)+', '+pos.coords.longitude.toFixed(6);toast('Position ajoutée');},function(){toast('Géolocalisation refusée');});};};
-  window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splice(i,1);saveExtraAddresses(sk,arr);try{openSiteSheet(sk);}catch(e){}};
+  window.renderExtraAddressesBlock=function(sk){var arr=getExtraAddresses(sk);var rows=arr.map(function(a,i){var waze='https://waze.com/ul?q='+encodeURIComponent(a.address||'')+'&navigate=yes';var prospOui=(typeof getExtraAdresseProspection==='function')?getExtraAdresseProspection(a):true;return '<div class="base-item" style="align-items:flex-start;flex-wrap:wrap;"><div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:800;color:var(--daf);">'+safeTxt(a.label||'Adresse')+' <span style="font-size:9px;font-weight:800;color:'+(prospOui?'var(--green)':'var(--text3)')+';margin-left:4px;">· Prospection '+(prospOui?'OUI':'NON')+'</span></div><div style="font-size:11px;color:var(--text2);">'+safeTxt(a.address||'')+'</div></div><button class="btn btn-ghost btn-sm extra-address-copy" data-i="'+i+'">Copier</button><a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" href="'+waze+'">Waze</a><button class="btn btn-secondary btn-sm extra-address-edit" data-i="'+i+'">Modifier</button><button class="btn btn-red btn-sm extra-address-del" data-i="'+i+'">Suppr.</button></div>';}).join('')||'<div style="font-size:11px;color:var(--text3);padding:8px 0;">Aucune adresse supplémentaire.</div>';return '<div class="card" style="margin:0 0 9px;padding:10px 12px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><div class="card-title" style="margin:0;">📍 Adresses supplémentaires</div><button class="btn btn-secondary btn-sm" id="btn-add-site-address">+ Adresse</button></div>'+rows+'</div>';};
+window.openExtraAddressModal=function(sk,idx){var arr=getExtraAddresses(sk);var a=(idx!==undefined&&idx!==null)?(arr[idx]||{}):{};var labels=['Bureau','Dépôt','Siège','Atelier','Parking','Entrée PL','Autre'];var opts=labels.map(function(l){return '<option '+((a.label||'')===l?'selected':'')+'>'+l+'</option>';}).join('');var prospOui=(typeof getExtraAdresseProspection==='function')?getExtraAdresseProspection(a):true;openModal((idx!==undefined?'Modifier':'Ajouter')+' une adresse','<div class="form-group"><label class="form-label">Légende</label><select class="form-input" id="cb-addr-label">'+opts+'</select></div><div class="form-group"><label class="form-label">Adresse</label><textarea class="form-input form-textarea" id="cb-addr-value" placeholder="Adresse complète">'+safeTxt(a.address||'')+'</textarea></div><div class="form-group" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"><label class="form-label" style="margin:0;">Adresse de prospection</label><label class="toggle" style="width:36px;height:20px;"><input type="checkbox" id="cb-addr-prospect"'+(prospOui?' checked':'')+'><span class="tgl-sl"></span></label><span id="cb-addr-prospect-lbl" style="font-size:10px;font-weight:800;color:'+(prospOui?'var(--green)':'var(--text3)')+';">'+(prospOui?'OUI':'NON')+'</span></div><div style="font-size:10px;color:var(--text3);line-height:1.4;margin-bottom:8px;">OUI = visible sur la MAP. NON = dépôt/résidence, masqué. Défaut OUI.</div><button class="btn btn-secondary" id="cb-geo-btn" style="width:100%;margin-bottom:8px;">📍 Utiliser ma position iPhone</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">La géolocalisation crée une adresse GPS latitude/longitude utilisable avec Waze.</div>',[{label:'Enregistrer',cls:'btn-primary',close:false,action:function(){var lab=byId('cb-addr-label').value;var val=byId('cb-addr-value').value.trim();if(!val){toast('Adresse obligatoire');return;}var oui=byId('cb-addr-prospect')?!!byId('cb-addr-prospect').checked:true;var next={label:lab,address:val};if(a&&a.lat!=null)next.lat=a.lat;if(a&&a.lng!=null)next.lng=a.lng;if(typeof setExtraAdresseProspectionFlag==='function')setExtraAdresseProspectionFlag(next,oui);else if(!oui)next.prospection=false;if(idx!==undefined&&idx!==null)arr[idx]=next;else arr.push(next);saveExtraAddresses(sk,arr);closeModal();try{openSiteSheet(sk);}catch(e){}try{if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();}catch(eM){}}},{label:'Annuler',cls:'btn-ghost'}]);var prospInp=byId('cb-addr-prospect');if(prospInp)prospInp.onchange=function(){var oui=!!this.checked;var lbl=byId('cb-addr-prospect-lbl');if(lbl){lbl.textContent=oui?'OUI':'NON';lbl.style.color=oui?'var(--green)':'var(--text3)';}};var gb=byId('cb-geo-btn');if(gb)gb.onclick=function(){if(!navigator.geolocation){toast('Géolocalisation non disponible');return;}navigator.geolocation.getCurrentPosition(function(pos){byId('cb-addr-value').value=pos.coords.latitude.toFixed(6)+', '+pos.coords.longitude.toFixed(6);toast('Position ajoutée');},function(){toast('Géolocalisation refusée');});};};
+window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splice(i,1);saveExtraAddresses(sk,arr);try{openSiteSheet(sk);}catch(e){}};
   function bindExtraAddressEditButtons(sk){qsa('#sheet-body .extra-address-edit').forEach(function(b){b.onclick=function(){openExtraAddressModal(sk,parseInt(this.dataset.i));};});qsa('#sheet-body .extra-address-del').forEach(function(b){b.onclick=function(){deleteExtraAddress(sk,parseInt(this.dataset.i));};});}
   var _origShow=window.showScreen;
   window.showScreen=function(name){var r=_origShow?_origShow(name):undefined;brand();return r;};
@@ -12862,8 +12970,11 @@ document.addEventListener('DOMContentLoaded',function(){
     var arr=getExtraAddresses2(sk);
     var rows=arr.map(function(a,i){
       var addr=safeTxt(a.address||'');
-      return '<div class="base-item cb-extra-address-row" style="align-items:flex-start;">'
-        +'<div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:800;color:var(--daf);">'+safeTxt(a.label||'Adresse')+'</div><div style="font-size:11px;color:var(--text2);">'+addr+'</div></div>'
+      var prospOui=(typeof getExtraAdresseProspection==='function')?getExtraAdresseProspection(a):true;
+      return '<div class="base-item cb-extra-address-row" style="align-items:flex-start;flex-wrap:wrap;">'
+        +'<div style="flex:1;min-width:0;"><div style="font-size:11px;font-weight:800;color:var(--daf);">'+safeTxt(a.label||'Adresse')
+        +' <span style="font-size:9px;font-weight:800;color:'+(prospOui?'var(--green)':'var(--text3)')+';margin-left:4px;">· Prospection '+(prospOui?'OUI':'NON')+'</span></div>'
+        +'<div style="font-size:11px;color:var(--text2);">'+addr+'</div></div>'
         +'<button class="btn btn-ghost btn-sm cb-extra-copy" data-i="'+i+'">Copier</button>'
         +'<a class="btn btn-blue btn-sm" style="text-decoration:none;" target="_blank" href="'+wazeUrl(a.address||'')+'">Waze</a>'
         +'<button class="btn btn-secondary btn-sm cb-extra-edit" data-i="'+i+'">Modifier</button>'
@@ -12881,18 +12992,37 @@ document.addEventListener('DOMContentLoaded',function(){
     var arr=getExtraAddresses2(sk); var a=(idx!==undefined&&idx!==null)?(arr[idx]||{}):{};
     var labels=['Bureau','Dépôt','Siège','Atelier','Parking','Entrée PL','Autre'];
     var opts=labels.map(function(l){return '<option '+((a.label||'')===l?'selected':'')+'>'+l+'</option>';}).join('');
+    var prospOui=(typeof getExtraAdresseProspection==='function')?getExtraAdresseProspection(a):true;
     openModal((idx!==undefined?'Modifier':'Ajouter')+' une adresse',
       '<div class="form-group"><label class="form-label">Légende</label><select class="form-input" id="cb-addr-label">'+opts+'</select></div>'
       +'<div class="form-group"><label class="form-label">Adresse</label><textarea class="form-input form-textarea" id="cb-addr-value" placeholder="Adresse complète">'+safeTxt(a.address||'')+'</textarea></div>'
+      +'<div class="form-group" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">'
+      +'<label class="form-label" style="margin:0;">Adresse de prospection</label>'
+      +'<label class="toggle" style="width:36px;height:20px;"><input type="checkbox" id="cb-addr-prospect"'+(prospOui?' checked':'')+'><span class="tgl-sl"></span></label>'
+      +'<span id="cb-addr-prospect-lbl" style="font-size:10px;font-weight:800;color:'+(prospOui?'var(--green)':'var(--text3)')+';">'+(prospOui?'OUI':'NON')+'</span>'
+      +'</div>'
+      +'<div style="font-size:10px;color:var(--text3);line-height:1.4;margin-bottom:8px;">OUI = visible sur la MAP (rencontre patron / bureau). NON = dépôt ou résidence, masqué sur la carte. Défaut OUI.</div>'
       +'<button class="btn btn-secondary" id="cb-geo-btn" style="width:100%;margin-bottom:8px;">📍 Utiliser ma position iPhone</button>'
       +'<div style="font-size:10px;color:var(--text3);line-height:1.4;">La géolocalisation renseigne latitude/longitude, utilisables avec Waze.</div>',
       [{label:'Enregistrer',cls:'btn-primary',close:false,action:function(){
         var lab=byId('cb-addr-label').value; var val=byId('cb-addr-value').value.trim();
         if(!val){try{toast('Adresse obligatoire');}catch(e){} return;}
-        if(idx!==undefined&&idx!==null)arr[idx]={label:lab,address:val}; else arr.push({label:lab,address:val});
+        var oui=byId('cb-addr-prospect')?!!byId('cb-addr-prospect').checked:true;
+        var next={label:lab,address:val};
+        if(a&&a.lat!=null)next.lat=a.lat;
+        if(a&&a.lng!=null)next.lng=a.lng;
+        if(typeof setExtraAdresseProspectionFlag==='function')setExtraAdresseProspectionFlag(next,oui);
+        else if(!oui)next.prospection=false;
+        if(idx!==undefined&&idx!==null)arr[idx]=next; else arr.push(next);
         saveExtraAddresses2(sk,arr); closeModal(); try{openSiteSheet(sk);}catch(e){}
+        try{if(currentScreen==='map'&&typeof window.v2RenderMap==='function')window.v2RenderMap();}catch(eM){}
       }},{label:'Annuler',cls:'btn-ghost'}]
     );
+    var prospInp=byId('cb-addr-prospect');
+    if(prospInp)prospInp.onchange=function(){
+      var oui=!!this.checked; var lbl=byId('cb-addr-prospect-lbl');
+      if(lbl){lbl.textContent=oui?'OUI':'NON';lbl.style.color=oui?'var(--green)':'var(--text3)';}
+    };
     var gb=byId('cb-geo-btn'); if(gb)gb.onclick=function(){
       if(!navigator.geolocation){try{toast('Géolocalisation non disponible');}catch(e){} return;}
       navigator.geolocation.getCurrentPosition(function(pos){byId('cb-addr-value').value=pos.coords.latitude.toFixed(6)+', '+pos.coords.longitude.toFixed(6);try{toast('Position ajoutée');}catch(e){};},function(){try{toast('Géolocalisation refusée');}catch(e){}});
@@ -20657,7 +20787,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-ville-norm-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-prospection-addr-001"></script>
 
 </body>
 </html>
