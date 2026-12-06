@@ -289,9 +289,18 @@ input[type=file]{display:none}
 #map-lists.sheet-mid{max-height:42%;}
 #map-lists.sheet-full{max-height:78%;}
 #map-lists .map-sheet-handle{flex-shrink:0;width:42px;height:4px;border-radius:4px;background:var(--border2);margin:6px auto 2px;cursor:grab;}
-#map-lists .map-sheet-hdr{flex-shrink:0;padding:2px 12px 4px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+#map-lists .map-sheet-hdr{flex-shrink:0;padding:2px 12px 4px;display:flex;align-items:center;justify-content:space-between;gap:6px;}
+#map-lists .map-sheet-hdr-left{min-width:0;flex:1;}
+#map-lists .map-sheet-hdr-actions{display:flex;gap:4px;flex-wrap:nowrap;align-items:center;flex-shrink:0;}
 #map-lists .map-sheet-title{font-size:12px;font-weight:800;}
-#map-lists .map-sheet-meta{font-size:9px;color:var(--text3);}
+#map-lists .map-sheet-meta{font-size:9px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#btn-map-fermer-liste{
+  width:auto;min-width:52px;min-height:28px;padding:5px 8px;font-size:11px;font-weight:700;
+  border:1px solid var(--border2);border-radius:var(--radius-sm);background:var(--bg3);color:var(--text2);
+  cursor:pointer;line-height:1.1;flex-shrink:0;-webkit-tap-highlight-color:transparent;
+}
+#btn-map-fermer-liste:disabled,#btn-map-fermer-liste.is-disabled{opacity:.38;cursor:default;pointer-events:none;}
+#btn-map-fermer-liste[hidden]{display:none!important;}
 #map-sheet-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;}
 #map-sheet-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:2px 12px 6px;}
 #map-sheet-kpi .kpi-card{padding:7px 4px;margin:0;cursor:default;}
@@ -578,12 +587,13 @@ input[type=file]{display:none}
     <div id="map-lists" class="sheet-low">
       <div class="map-sheet-handle" id="map-sheet-handle" title="Tirer pour agrandir / réduire"></div>
       <div class="map-sheet-hdr">
-        <div>
+        <div class="map-sheet-hdr-left">
           <div class="map-sheet-title" id="map-sheet-title">Liste · canton / ville</div>
           <div class="map-sheet-meta" id="map-sheet-meta">Filtres · tri · Waze</div>
         </div>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-          <select class="form-input" id="tours-sort-sel" title="Tri de la liste" style="width:auto;min-width:118px;padding:5px 8px;font-size:11px;font-weight:700;">
+        <div class="map-sheet-hdr-actions">
+          <button type="button" class="form-input" id="btn-map-fermer-liste" title="Replier tous les cantons et toutes les villes" aria-label="Fermer la liste (tout replier)">Fermer</button>
+          <select class="form-input" id="tours-sort-sel" title="Tri de la liste" style="width:auto;min-width:108px;max-width:122px;padding:5px 8px;font-size:11px;font-weight:700;">
             <option value="score">Score &#9660;</option>
             <option value="proximite">Proximité</option>
             <option value="parc_desc">Parc &#9660;</option>
@@ -792,7 +802,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-marche-create-bind-001';
+const APP_BUILD='2026-12-06-v2-map-fermer-liste-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -5206,6 +5216,61 @@ let pdmF={marque:'',annee:'',type:'',carro:''};
 
 // ===== TOURS RENDER =====
 let toursF='all', toursSearch='', toursExp={};
+/** True si au moins un canton ou une ville est déplié(e) dans toursExp. */
+function toursExpHasOpen(){
+  try{
+    var keys=Object.keys(toursExp||{});
+    for(var i=0;i<keys.length;i++){if(toursExp[keys[i]]===true)return true;}
+  }catch(e){}
+  return false;
+}
+/** Replie tous les cantons + toutes les villes (état toursExp). Pas de persistance (toursExp déjà session-only). */
+function collapseAllToursExp(){
+  try{
+    Object.keys(toursExp||{}).forEach(function(k){toursExp[k]=false;});
+  }catch(eClr){toursExp={};}
+  try{
+    if(window._toursExpBeforeSearch){
+      Object.keys(window._toursExpBeforeSearch).forEach(function(k){window._toursExpBeforeSearch[k]=false;});
+    }
+  }catch(eBak){}
+}
+/** Bouton Fermer (volet MAP) : masqué en mode alerte qualité ; désactivé si déjà tout replié. */
+function syncMapFermerListeBtn(){
+  var btn=$('btn-map-fermer-liste');
+  if(!btn)return;
+  var qMode=null;
+  try{if(window.v2MapState)qMode=window.v2MapState.qualityListMode||null;}catch(eQ){qMode=null;}
+  if(qMode==='geo_fails'||qMode==='orphan_immat'){
+    btn.hidden=true;
+    btn.disabled=true;
+    return;
+  }
+  btn.hidden=false;
+  var any=toursExpHasOpen();
+  // Aussi lire le DOM (après render) pour coller à l’affichage
+  try{
+    if(!any){
+      var root=_toursListRoot();
+      if(root&&root.querySelector('.sec-hdr.sec-open,.subsec-hdr.sec-open'))any=true;
+    }
+  }catch(eDom){}
+  btn.disabled=!any;
+  btn.classList.toggle('is-disabled',!any);
+  btn.setAttribute('aria-disabled',any?'false':'true');
+}
+function onMapFermerListeClick(){
+  if(!toursExpHasOpen()){
+    syncMapFermerListeBtn();
+    return;
+  }
+  collapseAllToursExp();
+  try{if(typeof renderTours==='function')renderTours();}catch(eR){}
+  syncMapFermerListeBtn();
+}
+window.collapseAllToursExp=collapseAllToursExp;
+window.toursExpHasOpen=toursExpHasOpen;
+window.syncMapFermerListeBtn=syncMapFermerListeBtn;
 
 // buildToursData / renderTours / renderClientRow : implémentation unique (Phase 4, fin de fichier)
 
@@ -5825,6 +5890,7 @@ function bindEvents(){
       if(t.id==='btn-create-group-tours'){createManualGroup();}
     });
   }
+  safeOn('btn-map-fermer-liste','click',function(){onMapFermerListeClick();});
   safeOn('tours-sort-sel','change',function(){
     try{
       var el=$('tours-sort-sel');
@@ -7468,6 +7534,7 @@ function renderTours(){
     try{if(typeof window.v2MapRenderQualityLists==='function')window.v2MapRenderQualityLists();}catch(eG){}
     _restoreToursScroll(scrollSave);
     if(typeof window.v2MapAfterSheetRender==='function')try{window.v2MapAfterSheetRender();}catch(eAfterG){}
+    try{syncMapFermerListeBtn();}catch(eFg){}
     return;
   }
   if(onMap&&qMode==='orphan_immat'){
@@ -7475,6 +7542,7 @@ function renderTours(){
     try{if(typeof window.v2MapRenderQualityLists==='function')window.v2MapRenderQualityLists();}catch(eO){}
     _restoreToursScroll(scrollSave);
     if(typeof window.v2MapAfterSheetRender==='function')try{window.v2MapAfterSheetRender();}catch(eAfterO){}
+    try{syncMapFermerListeBtn();}catch(eFo){}
     return;
   }
   if(listEl&&onMap)listEl.style.display='';
@@ -7509,6 +7577,7 @@ function renderTours(){
     try{_bindToursListEvents();}catch(eBind){}
     _restoreToursScroll(scrollSave);
     if(onMap&&typeof window.v2MapAfterSheetRender==='function')try{window.v2MapAfterSheetRender();}catch(eAfter){}
+    try{if(onMap)syncMapFermerListeBtn();}catch(eFe){}
     return;
   }
   var skipPlaceholder=listEl&&!!listEl.querySelector('.sec-hdr,.subsec-hdr,.client-row,.tours-orphan-banner,.empty-state');
@@ -7522,6 +7591,7 @@ function renderTours(){
       _bindToursListEvents();
       _restoreToursScroll(scrollSave);
       if(onMap&&typeof window.v2MapAfterSheetRender==='function')window.v2MapAfterSheetRender();
+      try{if(onMap)syncMapFermerListeBtn();}catch(eFs){}
     }catch(err2){
       console.error('renderTours list',err2);
       if(listEl)listEl.innerHTML='<div class="card" style="padding:12px;font-size:11px;color:var(--orange);">Erreur liste Tournées — '+escH(err2.message||String(err2))+'</div>';
