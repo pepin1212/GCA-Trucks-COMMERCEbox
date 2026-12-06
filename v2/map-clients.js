@@ -5156,6 +5156,7 @@
     syncSheetHeight();
     publishSheetCssVar();
     try { syncQualityAlertsUi(); } catch (eFails) {}
+    try { if (typeof window.syncMapFermerListeBtn === 'function') window.syncMapFermerListeBtn(); } catch (eFerm) {}
     try { positionMapDetailPanel(); } catch (ePos) {}
     try { syncVoirSelectionBtn(); } catch (eVs) {}
     try { syncContourFromSheet(); } catch (eC) {}
