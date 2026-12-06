@@ -17,9 +17,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-06-v2-map-voir-carte-fix-001'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-06-v2-map-voir-carte-fix-001') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-06-v2-map-voir-carte-fix-001', 'version.json');
+assert(html.indexOf("APP_BUILD='2026-12-06-v2-map-list-virtual-001'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-06-v2-map-list-virtual-001') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-06-v2-map-list-virtual-001', 'version.json');
 
 assert(mapJs.indexOf('function focusMapOnCanton') >= 0, 'focusMapOnCanton');
 assert(mapJs.indexOf('function fitCantonPinBounds') >= 0, 'fitCantonPinBounds');
