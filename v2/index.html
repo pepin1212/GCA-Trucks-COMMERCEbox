@@ -143,6 +143,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .marche-search-item:hover,.marche-search-item:focus{background:var(--bg3)}
 .marche-search-item-sub{font-size:10px;color:var(--text3);margin-top:2px}
 .marche-filter-dimmed{opacity:.42;pointer-events:none;filter:grayscale(.15)}
+/* Actions Créer client / + Groupe restent utilisables en focus client (hors filtres dimmés) */
+.marche-filter-dimmed #btn-create-client-tours,
+.marche-filter-dimmed #btn-create-group-tours{opacity:1;pointer-events:auto;filter:none}
 #marche-focus-scope .gf-chip.on{background:var(--daf-bg);border-color:var(--daf-border);color:var(--daf)}
 .btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 14px;border-radius:var(--radius-sm);font-size:13px;font-weight:700;border:none;cursor:pointer;transition:all .15s;gap:5px}
 .btn:active{transform:scale(.96)}
@@ -789,7 +792,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-voir-selection-001';
+const APP_BUILD='2026-12-06-v2-marche-create-bind-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -4745,7 +4748,12 @@ function _bindMarcheCoreControls(){
         var key=el.dataset.mf==='urgent'?'marcheFUrgent':'marcheFProtocole';
         GF[key]=cycleToursMaskState(GF[key]||'neutral');
       }else{
+        // « Tous » = reset pilule DAF + Urgents/Protocole (sinon le badge / filtre reste actif)
         GF.marcheF=el.dataset.mf||'all';
+        if((el.dataset.mf||'all')==='all'){
+          GF.marcheFUrgent='neutral';
+          GF.marcheFProtocole='neutral';
+        }
       }
       invalidateCache();
       renderMarche();
@@ -5779,6 +5787,11 @@ function bindEvents(){
         return;
       }
       toursF=f;
+      // « Tous » remet aussi Urgents / Protocole à neutre (même logique Marché)
+      if(f==='all'){
+        GF.toursFUrgent='neutral';
+        GF.toursFProtocole='neutral';
+      }
       renderTours();
     };
   });
@@ -5800,8 +5813,18 @@ function bindEvents(){
   safeOn('btn-tours-type-tous','click',function(){GF.toursTypeFilter='tous';invalidateCache();refreshUnifiedMapFilters();});
   safeOn('btn-tours-type-trac','click',function(){GF.toursTypeFilter=GF.toursTypeFilter==='tracteur'?'tous':'tracteur';invalidateCache();refreshUnifiedMapFilters();});
   safeOn('btn-tours-type-port','click',function(){GF.toursTypeFilter=GF.toursTypeFilter==='porteur'?'tous':'porteur';invalidateCache();refreshUnifiedMapFilters();});
-  safeOn('btn-create-client-tours','click',function(){openCreateClientFiche();});
-  safeOn('btn-create-group-tours','click',createManualGroup);
+  // Créer client / + Groupe : boutons re-créés à chaque renderMarche → délégation (pas safeOn one-shot)
+  if(!document._marcheCreateActionsDelegated){
+    document._marcheCreateActionsDelegated=true;
+    document.addEventListener('click',function(e){
+      var t=e&&e.target&&e.target.closest&&e.target.closest('#btn-create-client-tours, #btn-create-group-tours');
+      if(!t)return;
+      e.preventDefault();
+      e.stopPropagation();
+      if(t.id==='btn-create-client-tours'){openCreateClientFiche();return;}
+      if(t.id==='btn-create-group-tours'){createManualGroup();}
+    });
+  }
   safeOn('tours-sort-sel','change',function(){
     try{
       var el=$('tours-sort-sel');
@@ -11536,6 +11559,9 @@ document.addEventListener('DOMContentLoaded',function(){
   // 4) TOURNÉES : KPI interactifs complets + KPI Tous pour revenir facilement après Protocole.
   function setTourFilterV27(f){
     try{toursF=f;window.toursF=f;}catch(e){}
+    if(f==='all'){
+      try{GF.toursFUrgent='neutral';GF.toursFProtocole='neutral';}catch(eT){}
+    }
     qsa('#tours-fpills .fpill').forEach(function(p){p.classList.toggle('active',p.dataset.f===f||(f==='all'&&p.dataset.f==='all'));});
     try{if(f==='all'&&byId('tours-search')){toursSearch='';byId('tours-search').value='';window.toursSearch='';}}catch(e){}
     try{renderTours()}catch(e){}
