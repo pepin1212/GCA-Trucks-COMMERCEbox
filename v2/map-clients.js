@@ -1381,6 +1381,12 @@
   function highlightListRow(sk) {
     sk = String(sk || '').replace(/^site:/, '');
     try {
+      // Virtualisation MAP : amener la ligne dans la fenêtre avant query DOM
+      try {
+        if (typeof window._mapVirtEnsureClientVisible === 'function') {
+          window._mapVirtEnsureClientVisible(sk);
+        }
+      } catch (eV) {}
       var root = $('map-sheet-list') || $('tours-list');
       if (!root) return null;
       var rows = root.querySelectorAll('.client-row[data-sk]');
@@ -1705,13 +1711,22 @@
   }
   function finishListReveal(sk, opts) {
     sk = String(sk || '').replace(/^site:/, '');
+    // D’abord scroll virtuel (index stable), puis highlight DOM
+    var virtOk = false;
+    try {
+      if (typeof window._mapVirtEnsureClientVisible === 'function') {
+        virtOk = !!window._mapVirtEnsureClientVisible(sk);
+      }
+    } catch (eV) { virtOk = false; }
     var row = highlightListRow(sk);
-    if (row) {
+    if (row || virtOk) {
       hideSelFilterBanner();
-      try {
-        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } catch (eS) {
-        try { row.scrollIntoView(true); } catch (e2) {}
+      if (row) {
+        try {
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch (eS) {
+          try { row.scrollIntoView(true); } catch (e2) {}
+        }
       }
       MAP_STATE._pendingListReveal = null;
       return true;
