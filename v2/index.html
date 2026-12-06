@@ -345,7 +345,8 @@ input[type=file]{display:none}
 .map-near-item .tours-proj-quick{margin-right:0;flex-shrink:0;}
 .map-pin-barred{position:relative;}
 .map-pin-barred .map-pin-wrap:after{content:'';position:absolute;left:18%;right:18%;top:28%;height:2px;background:#fff;transform:rotate(-32deg);opacity:.92;border-radius:1px;box-shadow:0 0 0 1px rgba(0,0,0,.25);}
-#map-detail{position:absolute;left:10px;right:10px;bottom:calc(var(--map-sheet-h,92px) + 10px);z-index:40;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:32%;overflow-y:auto;display:none;}
+/* Petite fenêtre client — au-dessus du volet (z 30) et du picker (45) */
+#map-detail{position:absolute;left:10px;right:10px;bottom:calc(var(--map-sheet-h,92px) + 10px);z-index:55;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:36%;overflow-y:auto;display:none;-webkit-transform:translateZ(0);transform:translateZ(0);}
 #map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:35;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
 #map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:60;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
 #map-search-wrap{position:relative;z-index:55;}
@@ -686,7 +687,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-pins-fix-001';
+const APP_BUILD='2026-12-06-v2-popup-fiche-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6725,12 +6726,18 @@ function _bindToursListEvents(){
       e.preventDefault();
       e.stopPropagation();
       var sk=btn.getAttribute('data-open-sk')||'';
+      // MAP : nom → petite fenêtre (pas la fiche). Hors MAP : fiche directe inchangée.
+      if(currentScreen==='map'&&typeof window.v2MapSelectClient==='function'){
+        window.v2MapSelectClient(sk);
+        try{if(typeof window.v2MapHighlightListRow==='function')window.v2MapHighlightListRow(sk);}catch(eSel){}
+        return;
+      }
       if(sk)openSiteSheet(sk);
     };
   });
   q('.client-row[data-sk]').forEach(function(el){
     el.onclick=function(ev){
-      // Sur MAP : sélection carte (zoom précis), sans ouvrir la fiche — sauf clic sur le nom
+      // Sur MAP : sélection + petite fenêtre (P / PV / liens exclus). Nom géré ci-dessus.
       if(currentScreen==='map'&&typeof window.v2MapSelectClient==='function'){
         if(ev&&ev.target&&ev.target.closest&&(ev.target.closest('.tours-proj-quick')||ev.target.closest('.tours-pv-mark')||ev.target.closest('a')||ev.target.closest('.map-open-fiche')||ev.target.closest('button')))return;
         window.v2MapSelectClient(el.dataset.sk);
@@ -7175,7 +7182,7 @@ function renderClientRow(c, quick){
   var adresseStr=[c.adresse,c.cp,c.ville,c.dept,c.pays].filter(Boolean).join(', ');
   var waze=quick?('<a class="btn btn-blue btn-sm" style="text-decoration:none;padding:3px 7px;font-size:10px;margin-left:4px;" target="_blank" rel="noopener" href="https://waze.com/ul?q='+encodeURIComponent(adresseStr||c.ville||c.nom||'')+'&navigate=yes" onclick="event.stopPropagation();">🧭</a>'):'';
   var nameHtml=quick
-    ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+escH(c._siteKey)+'" title="Ouvrir la fiche">'+escH(c.nom)+'</button>')
+    ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+escH(c._siteKey)+'" title="Aperçu client">'+escH(c.nom)+'</button>')
     :('<div class="c-name">'+escH(c.nom)+'</div>');
   return`<div class="client-row" data-sk="${escH(c._siteKey)}" data-canton="${escH(c.canton||'Sans canton')}" data-ville="${escH(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div>${waze}</div></div>`;
 }
@@ -10568,7 +10575,7 @@ document.addEventListener('DOMContentLoaded',function(){
     var quickBtn='';
     if(quick&&typeof _toursProjectQuickHtml==='function') quickBtn=_toursProjectQuickHtml(c);
     var nameHtml=quick
-      ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+esc(c._siteKey)+'" title="Ouvrir la fiche">'+esc(c.nom)+'</button>')
+      ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+esc(c._siteKey)+'" title="Aperçu client">'+esc(c.nom)+'</button>')
       :('<div class="c-name">'+esc(c.nom)+'</div>');
     return`<div class="client-row" data-sk="${esc(c._siteKey)}" data-canton="${esc(c.canton||'Sans canton')}" data-ville="${esc(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div></div></div>`;
   };
@@ -20797,7 +20804,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-pins-fix-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-popup-fiche-001"></script>
 
 </body>
 </html>
