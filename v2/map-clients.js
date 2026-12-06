@@ -1307,6 +1307,183 @@
       try { refreshMapMarkers(); } catch (eR) {}
       try { renderNearLists(); } catch (eN) {}
     }
+    if (!opts.keepOverviewBtn) {
+      try { syncVoirSelectionBtn(); } catch (eB) {}
+    }
+  }
+
+  /** Points géocodés actuellement dans la « sélection » carte (filtres + étendue / focus). */
+  function selectionMapPoints(pointsOpt) {
+    return withCoords(pointsOpt || collectMapPoints()).filter(pointInMapExtent);
+  }
+  function selectionOverviewMaxZoom() {
+    if (isHors13Mode()) return 8;
+    if (MAP_STATE.mapFocusCanton) return 14;
+    if ((MAP_STATE.mapExtent || '') === 'all') return 8;
+    return 14;
+  }
+  function sheetListScrollEl() {
+    return $('map-sheet-scroll') || $('map-lists');
+  }
+  function captureSheetScrollTop() {
+    try {
+      var el = sheetListScrollEl();
+      return el ? (el.scrollTop || 0) : 0;
+    } catch (e) { return 0; }
+  }
+  function restoreSheetScrollTop(top) {
+    if (top == null) return;
+    try {
+      var el = sheetListScrollEl();
+      if (!el) return;
+      el.scrollTop = top;
+      setTimeout(function () {
+        try { if (el) el.scrollTop = top; } catch (e2) {}
+      }, 40);
+    } catch (e) {}
+  }
+  /**
+   * Instantané avant zoom client : centre/zoom carte + scroll liste + empreinte bbox sélection.
+   * Sert de référence pour « Voir toute la sélection » / ✕.
+   */
+  function captureSelectionOverview() {
+    if (!MAP_STATE.map || !window.L) {
+      MAP_STATE._selectionOverview = null;
+      return null;
+    }
+    var pts = selectionMapPoints();
+    var snap = {
+      at: Date.now(),
+      scrollTop: captureSheetScrollTop(),
+      count: pts.length,
+      center: null,
+      zoom: null,
+      bounds: null,
+      maxZoom: selectionOverviewMaxZoom()
+    };
+    try {
+      var c = MAP_STATE.map.getCenter();
+      snap.center = { lat: +c.lat, lng: +c.lng };
+      snap.zoom = MAP_STATE.map.getZoom();
+    } catch (eC) {}
+    try {
+      if (pts.length >= 2) {
+        var b = window.L.latLngBounds(pts.map(function (p) {
+          return [+p.geo.lat, +p.geo.lng];
+        }));
+        if (b && b.isValid()) {
+          snap.bounds = {
+            south: b.getSouth(), west: b.getWest(),
+            north: b.getNorth(), east: b.getEast()
+          };
+        }
+      }
+    } catch (eB) {}
+    MAP_STATE._selectionOverview = snap;
+    return snap;
+  }
+  function selectionOverviewBoundsFromSnap(snap) {
+    if (!snap || !snap.bounds || !window.L) return null;
+    try {
+      var b = window.L.latLngBounds(
+        [snap.bounds.south, snap.bounds.west],
+        [snap.bounds.north, snap.bounds.east]
+      );
+      return b && b.isValid() ? b : null;
+    } catch (e) { return null; }
+  }
+  /** Recadre la carte sur toute la sélection courante (hors client zoomé). */
+  function fitCurrentSelectionBounds(opts) {
+    opts = opts || {};
+    if (!MAP_STATE.map || !window.L) return false;
+    if (MAP_STATE.selectedKey && !opts.allowDuringSelect) return false;
+    var snap = MAP_STATE._selectionOverview;
+    var mz = (snap && snap.maxZoom != null) ? snap.maxZoom : selectionOverviewMaxZoom();
+    var b = selectionOverviewBoundsFromSnap(snap);
+    if (!b) {
+      var pts = selectionMapPoints();
+      if (pts.length >= 2) {
+        try {
+          b = window.L.latLngBounds(pts.map(function (p) {
+            return [+p.geo.lat, +p.geo.lng];
+          }));
+          if (!(b && b.isValid())) b = null;
+        } catch (eP) { b = null; }
+      }
+    }
+    if (b) {
+      fitMapBounds(b.pad(0.15), {
+        animate: opts.animate !== false,
+        maxZoom: mz,
+        allowDuringSelect: !!opts.allowDuringSelect,
+        includeDetail: false
+      });
+      return true;
+    }
+    // Repli : modes connus
+    try {
+      if (isHors13Mode()) { fitHors13Bounds(); return true; }
+      if (MAP_STATE.mapFocusCanton && MAP_STATE.contourLayer) {
+        // contour déjà présent — laisser paintContour ; sinon vue canton via points
+      }
+      if (MAP_STATE.myLat != null && !isHors13Mode() && (MAP_STATE.mapExtent || '') === 'radius') {
+        setMapViewProgrammatic(
+          [MAP_STATE.myLat, MAP_STATE.myLng],
+          zoomForRadiusKm(MAP_STATE.radiusKm)
+        );
+        return true;
+      }
+      if (snap && snap.center && snap.zoom != null) {
+        MAP_STATE._programmaticView = true;
+        MAP_STATE.map.setView([snap.center.lat, snap.center.lng], snap.zoom, {
+          animate: opts.animate !== false
+        });
+        setTimeout(function () { MAP_STATE._programmaticView = false; }, 450);
+        return true;
+      }
+    } catch (eF) {}
+    return false;
+  }
+  function positionVoirSelectionBtn() {
+    var btn = $('map-voir-selection');
+    if (!btn) return;
+    try {
+      var sheet = visibleSheetPadPx();
+      var detail = visibleDetailPadPx();
+      var gap = detail > 0 ? (detail + 12) : 10;
+      btn.style.bottom = (sheet + gap) + 'px';
+    } catch (e) {
+      btn.style.bottom = '110px';
+    }
+  }
+  function syncVoirSelectionBtn() {
+    var btn = $('map-voir-selection');
+    if (!btn) return;
+    var n = 0;
+    try {
+      n = (MAP_STATE._selectionOverview && MAP_STATE._selectionOverview.count != null)
+        ? MAP_STATE._selectionOverview.count
+        : selectionMapPoints().length;
+    } catch (eN) {}
+    var show = !!(MAP_STATE.selectedKey && n >= 2);
+    btn.classList.toggle('show', show);
+    btn.setAttribute('aria-hidden', show ? 'false' : 'true');
+    if (show) positionVoirSelectionBtn();
+  }
+  /**
+   * Retour vue d’ensemble : désélection client, ferme petite fenêtre, recadre sélection,
+   * conserve filtres / recherche / étendue et le scroll liste.
+   */
+  function restoreSelectionOverview(opts) {
+    opts = opts || {};
+    var snap = MAP_STATE._selectionOverview;
+    var scrollTop = snap ? snap.scrollTop : captureSheetScrollTop();
+    clearClientMapSelection({ hideDetail: true, keepOverviewBtn: true });
+    try { fitCurrentSelectionBounds({ animate: opts.animate !== false }); } catch (eF) {}
+    restoreSheetScrollTop(scrollTop);
+    syncVoirSelectionBtn();
+    try { positionMapDetailPanel(); } catch (eP) {}
+    return true;
   }
   function ensureSheetAtLeastMid() {
     if (MAP_STATE.sheetHeight === 'full') return;
@@ -2837,10 +3014,12 @@
   function onMapChromeHeightChanged() {
     publishSheetCssVar();
     try { positionMapDetailPanel(); } catch (eD0) {}
+    try { syncVoirSelectionBtn(); } catch (eV0) {}
     try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize({ animate: false }); } catch (e) {}
     setTimeout(function () {
       publishSheetCssVar();
       try { positionMapDetailPanel(); } catch (eD1) {}
+      try { syncVoirSelectionBtn(); } catch (eV1) {}
       try { if (MAP_STATE.map) MAP_STATE.map.invalidateSize({ animate: false }); } catch (e2) {}
       // Après agrandissement volet (mid) : re-assurer le pin sélectionné
       if (MAP_STATE.selectedKey && MAP_STATE._lastMapFocus && MAP_STATE._lastMapFocus.kind === 'point') {
@@ -2926,15 +3105,15 @@
       });
       MAP_STATE.map.addLayer(MAP_STATE.cluster);
     }
-    // Clic espace vide carte → désélection
+    // Clic espace vide carte → retour vue d’ensemble
     MAP_STATE.map.on('click', function (ev) {
       if (!MAP_STATE.selectedKey) return;
-      // Ignorer si clic provenant d’un marqueur (propagation stoppée) ou picker
+      // Ignorer si clic provenant d’un marqueur (propagation stoppée) ou picker / bouton
       try {
         var t = ev && ev.originalEvent && ev.originalEvent.target;
-        if (t && t.closest && (t.closest('.map-pin') || t.closest('#map-same-point-pick') || t.closest('#map-lists'))) return;
+        if (t && t.closest && (t.closest('.map-pin') || t.closest('#map-same-point-pick') || t.closest('#map-lists') || t.closest('#map-voir-selection') || t.closest('#map-detail'))) return;
       } catch (eT) {}
-      clearClientMapSelection();
+      restoreSelectionOverview({ animate: true });
       _contourIntent = null;
     });
     // Basculer pin ↔ point au croisement de zoom (vue Tout uniquement)
@@ -3769,9 +3948,10 @@
       || MAP_STATE.selectedKey === raw
       || MAP_STATE.selectedKey === ('site:' + raw.replace(/^site:/, ''));
 
-    // Reclic marqueur sans force : désélection (ferme aussi la petite fenêtre)
+    // Reclic marqueur sans force/reopen : retour vue d’ensemble (rare — selectPointFromMarker force+reopen).
+    // Règle Alain prioritaire : reclic client sélectionné via from=marker+reopen → rouvre la petite fenêtre.
     if (already && opts.force !== true && from === 'marker' && opts.reopen !== true) {
-      clearClientMapSelection();
+      restoreSelectionOverview({ animate: true });
       _contourIntent = null;
       return;
     }
@@ -3785,6 +3965,10 @@
     var p = findPoint(fullKey) || findPoint(raw);
     if (!p && raw.indexOf('site:') !== 0) p = findPoint('site:' + raw);
     if (!p) return;
+    // Instantané de la sélection avant le zoom client (une fois par entrée en sélection)
+    if (!already) {
+      try { captureSelectionOverview(); } catch (eCap) {}
+    }
     MAP_STATE.selectedKey = p.key;
     // Annule un éventuel ensure précédent
     MAP_STATE._pinEnsureToken++;
@@ -3863,6 +4047,8 @@
 
     // 5) Liste : révélation (peut re-trigger sheet) — ensure déjà planifié ci-dessus
     revealSelectedInSheet(sk);
+    try { syncVoirSelectionBtn(); } catch (eBtn) {}
+    setTimeout(function () { try { syncVoirSelectionBtn(); } catch (eB2) {} }, 120);
   }
 
   /** Positionne #map-detail au-dessus du volet. */
@@ -3930,8 +4116,8 @@
     var close = $('map-detail-close');
     if (close) close.onclick = function (e) {
       if (e) { e.preventDefault(); e.stopPropagation(); }
-      // Ferme la fenêtre sans désélectionner → reclic liste peut la rouvrir
-      hideMapDetailPanel();
+      // ✕ = retour vue d’ensemble (désélection + recadrage). Reclic client = rouvre la fenêtre.
+      restoreSelectionOverview({ animate: true });
     };
     var open = $('map-open-fiche');
     if (open) open.onclick = function (e) {
@@ -4458,6 +4644,10 @@
       var t = e.target;
       if (!t) return;
       if (t.id === 'map-btn-recenter' || (t.closest && t.closest('#map-btn-recenter'))) locateOnce(true);
+      else if (t.id === 'map-voir-selection' || (t.closest && t.closest('#map-voir-selection'))) {
+        e.preventDefault();
+        restoreSelectionOverview({ animate: true });
+      }
       else if (t.id === 'map-btn-follow' || (t.closest && t.closest('#map-btn-follow'))) toggleFollow();
       else if (t.id === 'map-btn-geocode' || (t.closest && t.closest('#map-btn-geocode'))) runGeocodeBatch(true);
       else if (t.id === 'map-btn-clear-search' || (t.closest && t.closest('#map-btn-clear-search'))) clearSearchFocus(true);
@@ -4944,6 +5134,11 @@
   window.v2MapApplyRadiusKm = applyRadiusKm;
   window.v2MapRadiusOpts = function () { return RADIUS_KM_OPTS.slice(); };
   window.v2MapIsHors13Mode = isHors13Mode;
+  window.v2MapSelectionMapPoints = selectionMapPoints;
+  window.v2MapCaptureSelectionOverview = captureSelectionOverview;
+  window.v2MapRestoreSelectionOverview = restoreSelectionOverview;
+  window.v2MapFitCurrentSelectionBounds = fitCurrentSelectionBounds;
+  window.v2MapSyncVoirSelectionBtn = syncVoirSelectionBtn;
   window.v2MapRadiusChipLabel = radiusChipLabel;
   window.v2MapDistMatchesRadius = distMatchesRadius;
   window.v2MapRadiusExtentMetaLabel = radiusExtentMetaLabel;
@@ -4962,6 +5157,7 @@
     publishSheetCssVar();
     try { syncQualityAlertsUi(); } catch (eFails) {}
     try { positionMapDetailPanel(); } catch (ePos) {}
+    try { syncVoirSelectionBtn(); } catch (eVs) {}
     try { syncContourFromSheet(); } catch (eC) {}
     // Finalise révélation ligne après rebuild liste
     try {
@@ -4977,6 +5173,7 @@
         setTimeout(function () {
           if (!MAP_STATE.selectedKey) return;
           try { positionMapDetailPanel(); } catch (eP) {}
+          try { syncVoirSelectionBtn(); } catch (eV2) {}
           ensureLatLngInVisibleMap(MAP_STATE._lastMapFocus.latlng, { maxTries: 2 });
         }, 120);
       }

@@ -406,6 +406,11 @@ input[type=file]{display:none}
 .map-pin-barred .map-pin-wrap:after{content:'';position:absolute;left:18%;right:18%;top:28%;height:2px;background:#fff;transform:rotate(-32deg);opacity:.92;border-radius:1px;box-shadow:0 0 0 1px rgba(0,0,0,.25);}
 /* Petite fenêtre client — au-dessus du volet (z 30) et du picker (45) */
 #map-detail{position:absolute;left:10px;right:10px;bottom:calc(var(--map-sheet-h,92px) + 10px);z-index:55;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:12px;box-shadow:0 8px 28px rgba(0,0,0,.45);max-height:36%;overflow-y:auto;display:none;-webkit-transform:translateZ(0);transform:translateZ(0);}
+/* Retour vue d’ensemble après zoom client (au-dessus du volet / sous la petite fenêtre) */
+#map-voir-selection{display:none;position:absolute;left:50%;transform:translateX(-50%);z-index:54;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:1px solid var(--border2);background:rgba(26,34,44,.94);color:var(--text);font-size:11px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.4);cursor:pointer;white-space:nowrap;max-width:calc(100% - 24px);-webkit-tap-highlight-color:transparent;}
+#map-voir-selection.show{display:inline-flex;}
+#map-voir-selection .map-voir-ico{font-size:13px;line-height:1;opacity:.95;}
+#map-voir-selection:active{transform:translateX(-50%) scale(.98);}
 #map-offline-note{display:none;position:absolute;top:8px;left:8px;right:8px;z-index:35;background:var(--orange-bg);border:1px solid rgba(224,120,48,.4);color:var(--text);font-size:11px;padding:8px 10px;border-radius:var(--radius-sm);line-height:1.4;}
 #map-search-dd{display:none;position:absolute;left:0;right:0;top:100%;z-index:60;background:var(--bg2);border-bottom:1px solid var(--border2);max-height:220px;overflow-y:auto;box-shadow:0 10px 24px rgba(0,0,0,.45);}
 #map-search-wrap{position:relative;z-index:55;}
@@ -437,6 +442,7 @@ input[type=file]{display:none}
   #map-lists{position:relative;width:min(400px,40vw);max-height:none!important;min-height:0;height:auto;border-top:none;border-left:1px solid var(--border);border-radius:0;box-shadow:none;flex-shrink:0;}
   #map-lists .map-sheet-handle{display:none;}
   #map-detail{left:10px;right:calc(min(400px,40vw) + 16px);bottom:10px;max-height:42%;}
+  #map-voir-selection{left:calc((100% - min(400px,40vw)) / 2);right:auto;}
 }
 </style>
 <!-- HTML BODY -->
@@ -560,6 +566,10 @@ input[type=file]{display:none}
   <div class="map-body">
     <div id="map-canvas" role="application" aria-label="Carte des clients"></div>
     <div id="map-offline-note"></div>
+    <button type="button" id="map-voir-selection" title="Recadrer la carte sur toute la sélection" aria-label="Voir toute la sélection">
+      <span class="map-voir-ico" aria-hidden="true">↩</span>
+      <span>Toute la sélection</span>
+    </button>
     <div id="map-detail"></div>
     <div id="map-same-point-pick" role="listbox" aria-label="Plusieurs clients ici"></div>
     <div id="map-lists" class="sheet-low">
@@ -779,7 +789,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-hors-13-001';
+const APP_BUILD='2026-12-06-v2-voir-selection-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
