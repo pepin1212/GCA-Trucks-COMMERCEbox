@@ -718,11 +718,17 @@
       for (var i = 0; i < clients.length; i++) {
         var c = clients[i];
         if (!c || cantonOfClient(c) !== name) continue;
-        var ville = String(c.ville || '').trim();
-        if (!ville || ville === 'Sans ville') continue;
+        var villeRaw = String(c.ville || '').trim();
+        if (!villeRaw || villeRaw === 'Sans ville') continue;
+        var ville = (typeof window.villeDisplayOf === 'function')
+          ? window.villeDisplayOf(villeRaw)
+          : villeRaw;
+        var vKey = (typeof window.villeNormKey === 'function')
+          ? (window.villeNormKey(villeRaw) || villeRaw.toLowerCase())
+          : villeRaw.toLowerCase();
         var cp = String(c.cp || c.codePostal || '').replace(/\s/g, '').slice(0, 5);
         var dept = deptCodeFromClient(c);
-        var key = ville.toLowerCase() + '|' + cp;
+        var key = vKey + '|' + cp;
         if (!byKey[key]) {
           byKey[key] = { ville: ville, cp: cp, dept: dept, n: 0, code: null };
         }
@@ -1223,11 +1229,18 @@
     var p = findPoint('site:' + sk) || findPoint(sk);
     var c = p && p.client;
     var canton = (c && cantonOfClient(c)) || 'Sans canton';
-    var ville = String((c && c.ville) || '').trim() || 'Sans ville';
+    var villeRaw = String((c && c.ville) || '').trim() || 'Sans ville';
+    var ville = (typeof window.villeDisplayOf === 'function')
+      ? window.villeDisplayOf(villeRaw)
+      : villeRaw;
     try {
       if (typeof toursExp !== 'undefined') {
         toursExp['c_' + canton] = true;
-        toursExp['v_' + canton + '_' + ville] = true;
+        if (typeof window.villeExpKey === 'function') {
+          toursExp[window.villeExpKey(canton, villeRaw)] = true;
+        } else {
+          toursExp['v_' + canton + '_' + ville] = true;
+        }
       }
     } catch (eE) {}
     MAP_STATE.sheetTab = 'list';
@@ -1435,9 +1448,16 @@
       try {
         var clients = (DB && DB.getClients) ? (DB.getClients() || []) : [];
         var counts = {};
+        var openKey = (typeof window.villeNormKey === 'function')
+          ? window.villeNormKey(openVille)
+          : String(openVille).toLowerCase();
         for (var i = 0; i < clients.length; i++) {
           var c = clients[i];
-          if (!c || String(c.ville || '').trim() !== openVille) continue;
+          var cv = String(c && c.ville || '').trim();
+          if (!c || !cv) continue;
+          var same = cv === openVille
+            || (openKey && typeof window.villeNormKey === 'function' && window.villeNormKey(cv) === openKey);
+          if (!same) continue;
           var cp = String(c.cp || c.codePostal || '').replace(/\s/g, '').slice(0, 5);
           if (cp.length === 5) counts[cp] = (counts[cp] || 0) + 1;
         }

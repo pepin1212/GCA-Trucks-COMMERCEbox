@@ -686,7 +686,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-05-v2-fusion-012';
+const APP_BUILD='2026-12-06-v2-ville-norm-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -719,6 +719,164 @@ function parseDate(d){
   const dt=new Date(s); return isNaN(dt)?null:dt.toISOString().split('T')[0];
 }
 function norm(s){return String(s||'').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+/** Clé de regroupement ville (GEMENOS === Gémenos). Cache par chaîne brute. */
+var _villeNormKeyCache=Object.create(null);
+function villeNormKey(ville){
+  var raw=String(ville==null?'':ville).trim();
+  if(!raw||raw==='Sans ville')return '';
+  if(_villeNormKeyCache[raw]!==undefined)return _villeNormKeyCache[raw];
+  var s=norm(raw)
+    .replace(/[''`´]/g,'')
+    .replace(/[-–—_/]/g,' ')
+    .replace(/\s+/g,' ')
+    .trim();
+  s=s.replace(/\bSAINTE\b/g,'SAINTE').replace(/\bSAINT\b/g,'SAINT');
+  s=s.replace(/\bSTE\b\.?/g,'SAINTE').replace(/\bST\b\.?/g,'SAINT');
+  s=s.replace(/\s+/g,' ').trim();
+  _villeNormKeyCache[raw]=s;
+  return s;
+}
+function _scoreVilleLabel(v){
+  var s=String(v||'').trim();
+  if(!s)return -99;
+  var score=0;
+  if(/[àâäéèêëïîôùûüçœæ]/i.test(s))score+=12;
+  if(s!==s.toUpperCase()&&s!==s.toLowerCase())score+=8;
+  else if(s===s.toLowerCase())score+=2;
+  else if(s===s.toUpperCase())score-=4;
+  if(/\b(Saint|Sainte|St|Ste)\b/i.test(s))score+=1;
+  score+=Math.min(6, Math.floor(s.length/8));
+  return score;
+}
+/** Map clé normalisée → libellé d’affichage (forme accentuée / plus fréquente). */
+var _villeDisplayState={sig:'', map:null, counts:null};
+function _villeClientsSig(clients){
+  var n=clients?clients.length:0;
+  // Signature légère : longueur + 1ère/dernière ville (invalide au prochain rendu si parc change)
+  var a=n&&clients[0]?String(clients[0].ville||''):'';
+  var b=n&&clients[n-1]?String(clients[n-1].ville||''):'';
+  return n+'|'+a+'|'+b;
+}
+function getVilleDisplayMap(clientsOpt){
+  var clients=clientsOpt||((typeof DB!=='undefined'&&DB.getClients)?(DB.getClients()||[]):[]);
+  var sig=_villeClientsSig(clients);
+  if(_villeDisplayState.map&&_villeDisplayState.sig===sig)return _villeDisplayState.map;
+  var best={}, counts={}, forms={}, i, c, raw, key, sc, prev;
+  for(i=0;i<clients.length;i++){
+    c=clients[i];
+    raw=String(c&&c.ville||'').trim();
+    if(!raw||raw==='Sans ville')continue;
+    key=villeNormKey(raw);
+    if(!key)continue;
+    counts[key]=(counts[key]||0)+1;
+    if(!forms[key])forms[key]={};
+    forms[key][raw]=(forms[key][raw]||0)+1;
+  }
+  Object.keys(forms).forEach(function(k){
+    var variants=forms[k], pick='', pickScore=-999, pickN=0, v, n, sc2;
+    for(v in variants){
+      if(!Object.prototype.hasOwnProperty.call(variants,v))continue;
+      n=variants[v];
+      sc2=_scoreVilleLabel(v)+n*3;
+      if(sc2>pickScore||(sc2===pickScore&&n>pickN)){pick=v;pickScore=sc2;pickN=n;}
+    }
+    best[k]=pick;
+  });
+  _villeDisplayState={sig:sig, map:best, counts:counts};
+  return best;
+}
+function villeDisplayOf(ville, clientsOpt){
+  var raw=String(ville==null?'':ville).trim();
+  if(!raw||raw==='Sans ville')return 'Sans ville';
+  var key=villeNormKey(raw);
+  if(!key)return raw;
+  var map=getVilleDisplayMap(clientsOpt);
+  return map[key]||raw;
+}
+function invalidateVilleDisplayCache(){
+  _villeDisplayState={sig:'', map:null, counts:null};
+  _villeNormKeyCache=Object.create(null);
+}
+/** Canonise une ville à l’enregistrement (forme connue du parc, sinon brute). */
+function canonicalizeVilleOnSave(ville, cp){
+  var raw=String(ville==null?'':ville).trim();
+  if(!raw)return '';
+  var key=villeNormKey(raw);
+  if(!key)return raw;
+  var map=getVilleDisplayMap();
+  if(map[key]&&map[key]!==raw){
+    // Ne remplace que si la forme connue est « meilleure » (accents / casse)
+    if(_scoreVilleLabel(map[key])>_scoreVilleLabel(raw))return map[key];
+  }
+  return raw;
+}
+/** BAN : libellé officiel commune (city / municipality). */
+function resolveVilleFromBan(ville, cp){
+  var raw=String(ville||'').trim();
+  var cp5=String(cp||'').replace(/\D/g,'').slice(0,5);
+  var q=[raw, cp5].filter(Boolean).join(' ');
+  if(!q)return Promise.resolve(raw);
+  var url='https://api-adresse.data.gouv.fr/search/?q='+encodeURIComponent(q)
+    +'&limit=1'+(cp5?'&postcode='+encodeURIComponent(cp5):'');
+  return fetch(url,{headers:{Accept:'application/json'}}).then(function(r){
+    if(!r.ok)throw new Error('BAN '+r.status);
+    return r.json();
+  }).then(function(data){
+    var f=data&&data.features&&data.features[0];
+    var p=f&&f.properties;
+    if(!p)return raw;
+    var city=String(p.city||p.municipality||p.name||'').trim();
+    if(!city)return raw;
+    // Accepte seulement si même clé normalisée (évite de remplacer par une autre commune)
+    if(villeNormKey(raw)&&villeNormKey(city)!==villeNormKey(raw))return raw;
+    return city;
+  }).catch(function(){return raw;});
+}
+/** Aperçu corrections sûres : ALL CAPS / sans accents → forme d’affichage unifiée. */
+function previewSafeVilleCorrections(clientsOpt){
+  var clients=clientsOpt||((typeof DB!=='undefined'&&DB.getClients)?(DB.getClients()||[]):[]);
+  var map=getVilleDisplayMap(clients);
+  var out=[], i, c, raw, key, target, sk;
+  for(i=0;i<clients.length;i++){
+    c=clients[i];
+    raw=String(c&&c.ville||'').trim();
+    if(!raw)continue;
+    key=villeNormKey(raw);
+    target=map[key];
+    if(!target||target===raw)continue;
+    // Sûr : source tout en majuscules OU score nettement inférieur
+    var safe=(raw===raw.toUpperCase())||(_scoreVilleLabel(target)>=_scoreVilleLabel(raw)+6);
+    if(!safe)continue;
+    sk=(typeof makeSiteKey==='function'?makeSiteKey(c):'')||c.manualKey||'';
+    out.push({sk:sk, from:raw, to:target, key:key, nom:c.nom||''});
+  }
+  return out;
+}
+function villeMatchesFilter(ville, selectedList){
+  if(!selectedList||!selectedList.length)return true;
+  var raw=String(ville==null?'':ville).trim()||'Sans ville';
+  var key=villeNormKey(raw);
+  for(var i=0;i<selectedList.length;i++){
+    var sel=selectedList[i];
+    if(sel===raw)return true;
+    if(key&&villeNormKey(sel)===key)return true;
+    if(villeDisplayOf(raw)===sel)return true;
+  }
+  return false;
+}
+function villeExpKey(canton,ville){
+  var nk=villeNormKey(ville);
+  return 'v_'+canton+'_'+(nk||'SANS_VILLE');
+}
+window.villeNormKey=villeNormKey;
+window.villeDisplayOf=villeDisplayOf;
+window.getVilleDisplayMap=getVilleDisplayMap;
+window.canonicalizeVilleOnSave=canonicalizeVilleOnSave;
+window.resolveVilleFromBan=resolveVilleFromBan;
+window.previewSafeVilleCorrections=previewSafeVilleCorrections;
+window.invalidateVilleDisplayCache=invalidateVilleDisplayCache;
+window.villeMatchesFilter=villeMatchesFilter;
+window.villeExpKey=villeExpKey;
 // Normalise un SIRET : supprime espaces, tirets, points, gere notation scientifique Excel
 function normSiret(s){
   if(!s&&s!==0)return '';
@@ -2031,10 +2189,7 @@ function passesMarcheGeo(c){
     var canton=String(c.canton||'').trim()||'Sans canton';
     if(cantons.indexOf(canton)<0)return false;
   }
-  if(villes.length){
-    var ville=String(c.ville||'').trim()||'Sans ville';
-    if(villes.indexOf(ville)<0)return false;
-  }
+  if(villes.length&&!villeMatchesFilter(c.ville, villes))return false;
   return true;
 }
 function _marcheGeoActive(){
@@ -5512,7 +5667,7 @@ function bindEvents(){
   safeOn('btn-tours-type-port','click',function(){GF.toursTypeFilter=GF.toursTypeFilter==='porteur'?'tous':'porteur';invalidateCache();renderTours();});
   safeOn('btn-expand','click',function(){
     const data=buildToursData().filter(passesToursExclusions);
-    data.forEach(function(c){toursExp['c_'+(c.canton||'Sans canton')]=true;toursExp['v_'+(c.canton||'Sans canton')+'_'+(c.ville||'Sans ville')]=true;});
+    data.forEach(function(c){var cant=c.canton||'Sans canton';toursExp['c_'+cant]=true;toursExp[villeExpKey(cant,c.ville||'')]=true;});
     renderTours();
   });
   safeOn('btn-create-client-tours','click',function(){openCreateClientFiche();});
@@ -6187,8 +6342,16 @@ function getDistinctCantons(){
   return Object.keys(s).sort(function(a,b){return a.localeCompare(b,'fr');});
 }
 function getDistinctVilles(){
-  var s={};
-  (DB.getClients()||[]).forEach(function(c){var v=String(c.ville||'').trim()||'Sans ville';s[v]=1;});
+  var clients=DB.getClients()||[];
+  var map=getVilleDisplayMap(clients);
+  var s={}, k, label;
+  clients.forEach(function(c){
+    var raw=String(c.ville||'').trim();
+    if(!raw){s['Sans ville']=1;return;}
+    k=villeNormKey(raw);
+    label=(k&&map[k])||villeDisplayOf(raw, clients);
+    s[label]=1;
+  });
   return Object.keys(s).sort(function(a,b){return a.localeCompare(b,'fr');});
 }
 function _geoFilterHtml(){
@@ -6606,7 +6769,7 @@ function _toursCantonCounters(villes){
   return {sites:sites,aVis:aVis,proj:proj};
 }
 function _renderToursVilleBlock(canton,ville,cls,toursSort){
-  const vk='v_'+canton+'_'+ville,isVOpen=toursExp[vk]===true;
+  const vk=villeExpKey(canton,ville),isVOpen=toursExp[vk]===true;
   var cpHint='';
   try{
     var counts={};
@@ -6638,10 +6801,11 @@ function _renderMapCantonsListHtml(shown,search,toursSort){
   }
   var byCV={};
   shown.forEach(function(c){
-    var canton=c.canton||'Sans canton',ville=c.ville||'Sans ville';
+    var canton=c.canton||'Sans canton';
+    var villeLabel=villeDisplayOf(c.ville||'');
     if(!byCV[canton])byCV[canton]={};
-    if(!byCV[canton][ville])byCV[canton][ville]=[];
-    byCV[canton][ville].push(c);
+    if(!byCV[canton][villeLabel])byCV[canton][villeLabel]=[];
+    byCV[canton][villeLabel].push(c);
   });
   var myCanton=null;
   try{myCanton=(typeof window.v2MapMyCanton==='function'?window.v2MapMyCanton():null)||(window.v2MapState&&window.v2MapState.myCanton)||null;}catch(e){myCanton=null;}
@@ -6727,7 +6891,7 @@ function _renderToursListHtml(shown,search,toursSort){
     window._toursExpBeforeSearch=null;
   }
   const byCV={};
-  shown.forEach(function(c){const canton=c.canton||'Sans canton',ville=c.ville||'Sans ville';if(!byCV[canton])byCV[canton]={};if(!byCV[canton][ville])byCV[canton][ville]=[];byCV[canton][ville].push(c);});
+  shown.forEach(function(c){const canton=c.canton||'Sans canton',ville=villeDisplayOf(c.ville||'');if(!byCV[canton])byCV[canton]={};if(!byCV[canton][ville])byCV[canton][ville]=[];byCV[canton][ville].push(c);});
   var cantonKeys=Object.keys(byCV).sort();
   let html='';
   cantonKeys.forEach(function(canton){
@@ -8006,8 +8170,10 @@ function _persistClientFiche(c, matchKey){
     var ck=cur.manualKey||cur.ficheMatchKey||makeSiteKey(cur);
     if(ck===sk||ck===matchKey||makeSiteKey(cur)===matchKey){idx=i;old=cur;break;}
   }
+  if(c&&c.ville)c.ville=canonicalizeVilleOnSave(c.ville, c.cp);
   if(idx>=0)clients[idx]=c; else clients.push(c);
   DB.saveClients(clients);
+  try{invalidateVilleDisplayCache();}catch(eInv){}
   var store=_ficheStore();
   var rec={};
   FICHE_EDIT_FIELDS.forEach(function(k){ rec[k]=c[k]||''; });
@@ -8288,6 +8454,14 @@ function bindFicheAutoFillButtons(opts){
     setStatus('Interrogation du registre…');
     btnR.disabled=true;
     fetchAutoFillFromSiret(siret).then(function(data){
+      if(!data){btnR.disabled=false;setStatus('Aucune donnée',true);return;}
+      // Ville officielle BAN (accents/casse) si même commune
+      return resolveVilleFromBan(data.ville||'', data.cp||'').then(function(banVille){
+        if(banVille)data.ville=banVille;
+        else if(data.ville)data.ville=canonicalizeVilleOnSave(data.ville, data.cp);
+        return data;
+      });
+    }).then(function(data){
       btnR.disabled=false;
       if(!data){setStatus('Aucune donnée',true);return;}
       var apply={
@@ -8362,6 +8536,7 @@ function openEditClientFiche(sk){
       if(!next.manualKey && !normSiret(next.siret)) next.manualKey=match;
       next.ficheMatchKey=match;
       FICHE_EDIT_FIELDS.forEach(function(k){ next[k]=f[k]; });
+      next.ville=canonicalizeVilleOnSave(next.ville, next.cp);
       var renamed=_persistClientFiche(next, match)||0;
       var contactAdded=_saveContactFromFicheForm(next.manualKey||match);
       closeModal();
@@ -8931,6 +9106,7 @@ function _renderQualiteBody(){
   html+='</div>';
   html+=_splitBlock('🏷 Groupement', 'Sites avec groupement', avecGroupement, 'Sites sans groupement', sansGroupement, _qualitySiteItem);
   html+=_splitBlock('📞 Statut visite', 'Sites avec statut visite', avecEtat, 'Sites sans statut visite', sansEtat, _qualitySiteItem);
+  html+=renderVilleNormQualityCard();
   html+='<div class="card quality-section"><div class="card-title">📚 Valeurs détectées</div>';
   html+='<div class="diag-row"><span class="diag-lbl">Profils commerciaux</span><span class="diag-val d-ok">'+escH(profils.slice(0,20).join(' · ')||'—')+(profils.length>20?' …':'')+'</span></div>';
   html+='<div class="diag-row"><span class="diag-lbl">Groupements</span><span class="diag-val d-ok">'+escH(groupements.slice(0,20).join(' · ')||'—')+(groupements.length>20?' …':'')+'</span></div>';
@@ -8956,10 +9132,92 @@ function _renderQualiteBody(){
   $('more-content').innerHTML=html;
   _purgeLegacyQualityAccessibleDom();
   _bindQualityInteractions();
+  _bindVilleNormQuality();
   _syncAccessibleOffQualityCount();
   setTimeout(function(){_purgeLegacyQualityAccessibleDom();_syncAccessibleOffQualityCount();},0);
   setTimeout(function(){_purgeLegacyQualityAccessibleDom();_syncAccessibleOffQualityCount();},300);
 };
+
+function renderVilleNormQualityCard(){
+  var corr=[];
+  try{corr=previewSafeVilleCorrections();}catch(e){corr=[];}
+  var n=corr.length;
+  var samples={}, i, k;
+  for(i=0;i<corr.length;i++){
+    k=corr[i].from+' → '+corr[i].to;
+    samples[k]=(samples[k]||0)+1;
+  }
+  var sampleHtml=Object.keys(samples).slice(0,8).map(function(lab){
+    return '<div style="font-size:10px;color:var(--text2);padding:2px 0;">'+escH(lab)+' · <strong>'+samples[lab]+'</strong></div>';
+  }).join('');
+  var html='<div class="card quality-section" id="qualite-ville-norm-card">'
+    +'<div class="card-title">🏙 Doublons de villes (casse / accents)</div>'
+    +'<div style="font-size:11px;color:var(--text2);line-height:1.45;margin-bottom:8px;">MAP / Tournées / filtres regroupent déjà <em>GEMENOS</em> et <em>Gémenos</em> à l’affichage. Correction optionnelle des fiches (forme officielle) — confirmation obligatoire, sync avec révision (cloud-first).</div>'
+    +'<div class="diag-row"><span class="diag-lbl">Fiches corrigeables en sécurité</span><span class="diag-val '+(n?'d-warn':'d-ok')+'">'+n+'</span></div>'
+    +sampleHtml
+    +(n
+      ?'<button type="button" class="btn btn-secondary btn-sm" id="btn-ville-norm-preview" style="width:100%;margin-top:8px;">Aperçu &amp; corriger '+n+' fiche(s)</button>'
+      :'<div style="font-size:10px;color:var(--text3);margin-top:6px;">Rien à corriger en sécurité (affichage déjà unifié, ou cas ambigus laissés tels quels).</div>')
+    +'</div>';
+  return html;
+}
+function applySafeVilleCorrections(corr){
+  corr=corr||previewSafeVilleCorrections();
+  if(!corr.length)return 0;
+  var bySk={};
+  corr.forEach(function(x){if(x&&x.sk)bySk[x.sk]=x.to;});
+  var clients=DB.getClients()||[];
+  var n=0, i, c, sk;
+  for(i=0;i<clients.length;i++){
+    c=clients[i];
+    sk=(typeof makeSiteKey==='function'?makeSiteKey(c):'')||c.manualKey||'';
+    if(!bySk[sk])continue;
+    if(String(c.ville||'')===bySk[sk])continue;
+    c.ville=bySk[sk];
+    n++;
+  }
+  if(!n)return 0;
+  DB.saveClients(clients);
+  try{invalidateVilleDisplayCache();}catch(e1){}
+  try{buildIndex();}catch(e2){}
+  try{autoSave();}catch(e3){}
+  try{
+    if(typeof window.v2NotifyDataChanged==='function'){
+      window.v2NotifyDataChanged({source:'ville-norm',kinds:['client','address'],regeocode:false,buildIndex:false});
+    }
+  }catch(e4){}
+  return n;
+}
+function openVilleNormCorrectionModal(){
+  var corr=previewSafeVilleCorrections();
+  if(!corr.length){toast('Aucune correction sûre');return;}
+  var byPair={};
+  corr.forEach(function(x){
+    var k=x.from+' → '+x.to;
+    byPair[k]=(byPair[k]||0)+1;
+  });
+  var rows=Object.keys(byPair).map(function(k){
+    return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;"><span>'+escH(k)+'</span><strong>'+byPair[k]+'</strong></div>';
+  }).join('');
+  openModal('Corriger les villes (sûr)',
+    '<div style="font-size:12px;color:var(--text2);line-height:1.45;margin-bottom:10px;">'+corr.length+' fiche(s) passeront à la forme d’affichage unifiée (ex. GEMENOS → Gémenos). Les cas ambigus ne sont pas inclus. Écriture locale + sync cloud avec révision.</div>'
+    +'<div style="max-height:240px;overflow:auto;">'+rows+'</div>',
+    [
+      {label:'Annuler',cls:'btn-ghost'},
+      {label:'Corriger '+corr.length,cls:'btn-primary',close:false,action:function(){
+        var n=applySafeVilleCorrections(corr);
+        closeModal();
+        toast(n?('Villes corrigées · '+n+' fiche(s)'):'Aucune fiche modifiée');
+        try{renderQualite();}catch(e){}
+        try{if(typeof renderTours==='function')renderTours();}catch(e2){}
+      }}
+    ]
+  );
+}
+function _bindVilleNormQuality(){
+  var btn=$('btn-ville-norm-preview');
+  if(btn)btn.onclick=function(e){e.preventDefault();openVilleNormCorrectionModal();};
+}
 
 renderQualite = function(){
   var mc=$('more-content');
@@ -16587,7 +16845,7 @@ document.addEventListener('DOMContentLoaded',function(){
     if(!passesTriMask(GF.immatMaskAccessible, !isClientAccessible(c)))return false;
     var cantons=GF.immatCantons||[], villes=GF.immatVilles||[];
     if(cantons.length&&cantons.indexOf(String(c.canton||'').trim()||'Sans canton')<0)return false;
-    if(villes.length&&villes.indexOf(String(c.ville||'').trim()||'Sans ville')<0)return false;
+    if(villes.length&&!villeMatchesFilter(c.ville,villes))return false;
     var sec=isSecondary(c), ss=GF.immatMaskSitesSec||'exclude';
     if(ss==='only'&&!sec)return false;
     if(ss==='exclude'&&sec)return false;
@@ -16734,7 +16992,7 @@ document.addEventListener('DOMContentLoaded',function(){
     if(!passesTriMask(GF.immatMaskAccessible, !r.acc))return false;
     var cantons=GF.immatCantons||[], villes=GF.immatVilles||[];
     if(cantons.length&&cantons.indexOf(String(c.canton||'').trim()||'Sans canton')<0)return false;
-    if(villes.length&&villes.indexOf(String(c.ville||'').trim()||'Sans ville')<0)return false;
+    if(villes.length&&!villeMatchesFilter(c.ville,villes))return false;
     var ss=GF.immatMaskSitesSec||'exclude';
     if(ss==='only'&&!r.sec)return false;
     if(ss==='exclude'&&r.sec)return false;
@@ -19170,7 +19428,7 @@ document.addEventListener('DOMContentLoaded',function(){
     }
     var cantons=GF.planCantons||[], villes=GF.planVilles||[];
     if(cantons.length&&cantons.indexOf(String(ent.canton||'').trim()||'Sans canton')<0)return false;
-    if(villes.length&&villes.indexOf(String(ent.ville||'').trim()||'Sans ville')<0)return false;
+    if(villes.length&&!villeMatchesFilter(ent.ville,villes))return false;
     var f=GF.planF||'all';
     if(f==='daf_with'&&!(model.dafCount>0))return false;
     if(f==='no_daf'&&!(model.parc>0&&model.dafCount===0))return false;
@@ -20399,7 +20657,7 @@ document.addEventListener('DOMContentLoaded',function(){
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-05-v2-fusion-012"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-ville-norm-001"></script>
 
 </body>
 </html>
