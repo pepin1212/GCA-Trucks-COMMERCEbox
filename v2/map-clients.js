@@ -1615,15 +1615,16 @@
       var extras = extrasRoot
         ? (extrasRoot[sk] || [])
         : extrasFor(sk);
-      // Adresse de prospection : absence = OUI ; seules les OUI vont sur la MAP
+      // Adresse de prospection : absence = OUI ; seules les OUI vont sur la MAP.
+      // Lecture locale sur `st` (déjà chargé) — fail-open, pas d’appel getAppSettings/N.
       var mainProspectOui = true;
       try {
-        if (typeof window.getSiteAdresseProspection === 'function') {
-          mainProspectOui = !!window.getSiteAdresseProspection(sk);
-        } else {
-          var prospMap = (st && st.siteAdresseProspection && typeof st.siteAdresseProspection === 'object')
-            ? st.siteAdresseProspection : null;
-          if (prospMap && Object.prototype.hasOwnProperty.call(prospMap, sk)) {
+        var prospMap = (st && st.siteAdresseProspection && typeof st.siteAdresseProspection === 'object'
+          && !Array.isArray(st.siteAdresseProspection)) ? st.siteAdresseProspection : null;
+        if (prospMap && Object.prototype.hasOwnProperty.call(prospMap, sk)) {
+          if (typeof window.isAdresseProspectionOui === 'function') {
+            mainProspectOui = !!window.isAdresseProspectionOui(prospMap[sk]);
+          } else {
             var pv = prospMap[sk];
             if (pv === false || pv === 0) mainProspectOui = false;
             else {
@@ -2344,8 +2345,9 @@
         maxClusterRadius: 48,
         spiderfyOnMaxZoom: true,
         zoomToBoundsOnClick: true,
-        // Rue / sélection : épingles individuelles (pas de pastilles cluster)
-        disableClusteringAtZoom: 15,
+        // Aligné sur maxZoom des cadrages canton/ville (14) : sinon les gouttes
+        // restent en pastilles cluster après « Voir carte » / contours.
+        disableClusteringAtZoom: 14,
         // Gros parcs : découpe l’ajout des marqueurs pour ne pas bloquer le thread
         chunkedLoading: true,
         chunkInterval: 200,
@@ -2403,11 +2405,13 @@
     if (p && p.status && p.status.key === 'inactif') return '#606880';
     return '#3ab87a';
   }
-  function pinSvgHtml(color) {
+  function pinSvgHtml(color, w, h) {
     // Goutte + pastille blanche (pointe = ancrage adresse). Halo orange = paintSelHalo.
-    return '<div class="map-pin-wrap">'
-      + '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 26 38" aria-hidden="true">'
-      + '<path d="M13 0C5.8 0 0 5.8 0 13c0 9.8 13 25 13 25S26 22.8 26 13C26 5.8 20.2 0 13 0z" fill="' + color + '"/>'
+    // Tailles explicites (px) — évite SVG 100% invisible sur certains WebKit.
+    var fill = /^#[0-9a-fA-F]{3,8}$/.test(String(color || '')) ? color : '#3ab87a';
+    return '<div class="map-pin-wrap" style="width:' + w + 'px;height:' + h + 'px;">'
+      + '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 26 38" aria-hidden="true" focusable="false">'
+      + '<path d="M13 0C5.8 0 0 5.8 0 13c0 9.8 13 25 13 25S26 22.8 26 13C26 5.8 20.2 0 13 0z" fill="' + fill + '"/>'
       + '<circle cx="13" cy="13" r="5.2" fill="#fff"/>'
       + '</svg></div>';
   }
@@ -2421,7 +2425,8 @@
     var cacheKey = [mode, color, selected ? 1 : 0, extra ? 1 : 0, barred ? 1 : 0, p && p.kind === 'extra' ? 'x' : 's'].join('|');
     if (_clientIconCache[cacheKey]) return _clientIconCache[cacheKey];
 
-    var cls = 'map-pin'
+    // Garder leaflet-div-icon pour les styles de taille Leaflet + map-pin (fond transparent)
+    var cls = 'leaflet-div-icon map-pin'
       + (selected ? ' map-pin-selected' : '')
       + (extra ? ' map-pin-extra' : '')
       + (barred ? ' map-pin-barred' : '');
@@ -2440,7 +2445,7 @@
       var h = selected ? PIN_H_SEL : PIN_H;
       icon = L.divIcon({
         className: cls,
-        html: pinSvgHtml(color),
+        html: pinSvgHtml(color, w, h),
         iconSize: [w, h],
         iconAnchor: [Math.round(w / 2), h] // pointe sur l’adresse
       });
@@ -3507,13 +3512,21 @@
     }
     refreshAll();
     try { if (typeof renderTours === 'function') renderTours(); } catch (eSheet) {}
-    var needGeo = !!detail.regeocode
-      || (detail.kinds && (
-        detail.kinds.indexOf('address') >= 0
-        || detail.kinds.indexOf('extra') >= 0
-        || detail.kinds.indexOf('client') >= 0
-        || detail.kinds.indexOf('cloud') >= 0
-      ));
+    // Ne pas relancer le géocodage pour un simple drapeau (ex. prospection OUI/NON)
+    // ni quand regeocode est explicitement false.
+    var kinds = detail.kinds || [];
+    var isFlagOnly = kinds.length && kinds.every(function (k) {
+      return k === 'prospection' || k === 'visit';
+    });
+    var needGeo = !isFlagOnly && (
+      detail.regeocode === true
+      || (detail.regeocode !== false && kinds && (
+        kinds.indexOf('address') >= 0
+        || kinds.indexOf('extra') >= 0
+        || kinds.indexOf('client') >= 0
+        || kinds.indexOf('cloud') >= 0
+      ))
+    );
     if (needGeo && !isReadOnly() && navigator.onLine) {
       setTimeout(function () { runGeocodeBatch(false); }, 200);
     }
@@ -3664,6 +3677,28 @@
   };
   window.v2MapState = MAP_STATE;
   window.v2MapCollectPoints = collectMapPoints;
+  /** Garde runtime : au moins une épingle SVG si des points géocodés OUI existent. */
+  window.v2MapPinsGuard = function () {
+    var pts = withCoords(collectMapPoints());
+    var inExtent = pts.filter(pointInMapExtent);
+    var icons = 0, clusters = 0, pinSvg = 0;
+    try { icons = document.querySelectorAll('.leaflet-marker-icon.map-pin, .map-pin').length; } catch (e1) {}
+    try { clusters = document.querySelectorAll('.marker-cluster').length; } catch (e2) {}
+    try { pinSvg = document.querySelectorAll('.map-pin-wrap svg path').length; } catch (e3) {}
+    var ok = inExtent.length === 0 || icons > 0 || clusters > 0;
+    return {
+      ok: ok,
+      pointsWithCoords: pts.length,
+      inExtent: inExtent.length,
+      markers: icons,
+      clusters: clusters,
+      pinSvgPaths: pinSvg,
+      disableClusteringAtZoom: 14,
+      message: ok
+        ? 'OK — marqueurs ou clusters présents'
+        : 'ALERTE — points géocodés sans marqueur DOM (filtre prospection / geo / icône)'
+    };
+  };
   window.v2MapRunGeocode = runGeocodeBatch;
   window.v2MapHaversineKm = haversineKm;
   window.v2MapWazeUrl = wazeUrlForAddress;
