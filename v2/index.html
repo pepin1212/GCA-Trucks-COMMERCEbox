@@ -126,9 +126,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .c-name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .c-sub{font-size:10px;color:var(--text3);margin-top:1px}
 .c-badges{display:flex;gap:3px;flex-wrap:wrap;margin-top:3px}
-.c-score{display:flex;flex-direction:column;align-items:flex-end;min-width:40px}
-.score-val{font-size:17px;font-weight:800;color:var(--daf)}
-.score-lbl{font-size:8px;color:var(--text3)}
+.c-score{display:flex;flex-direction:column;align-items:flex-end;flex-shrink:0;min-width:44px;max-width:78px;padding-left:4px}
+.score-val{font-size:17px;font-weight:800;color:var(--daf);line-height:1.1}
+.score-lbl{font-size:8px;color:var(--text3);white-space:nowrap;text-align:right}
+.score-dist{font-size:8px;font-weight:700;color:var(--text2);white-space:nowrap;text-align:right;margin-top:1px;letter-spacing:0}
 .sec-hdr{padding:8px 13px;background:var(--bg3);border-bottom:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:space-between}
 .sec-hdr-title{font-size:13px;font-weight:700}
 .sec-chevron{font-size:10px;color:var(--text3);transition:transform .2s}
@@ -802,7 +803,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-map-fermer-liste-001';
+const APP_BUILD='2026-12-06-v2-map-dist-score-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -7060,11 +7061,25 @@ function _toursClientDistKm(c){
   if(typeof window.v2MapHaversineKm==='function')return window.v2MapHaversineKm(ref.lat,ref.lng,+lat,+lng);
   return Infinity;
 }
+/** Format distance liste MAP (FR) — aligné petite fenêtre / cantons-villes. */
 function _toursFmtKm(km){
   if(km==null||!isFinite(km))return '';
+  if(km<0.05)return '< 50 m';
+  if(km<1)return Math.round(km*1000)+' m';
   var n=km<10?km.toFixed(1).replace('.',','):String(Math.round(km));
   return n+' km';
 }
+/** Distance à afficher à côté du score (ref = recherche active sinon GPS, comme tri Proximité). */
+function _toursClientDistLabel(c){
+  if(!_toursRefLatLng())return '';
+  var dKm=_toursClientDistKm(c);
+  if(!isFinite(dKm))return ''; // non géocodé : rien (pas d’erreur)
+  return _toursFmtKm(dKm);
+}
+window._toursFmtKm=_toursFmtKm;
+window._toursClientDistKm=_toursClientDistKm;
+window._toursClientDistLabel=_toursClientDistLabel;
+window._toursRefLatLng=_toursRefLatLng;
 function _toursMinDist(arr){
   var m=Infinity;
   (arr||[]).forEach(function(c){var d=_toursClientDistKm(c);if(d<m)m=d;});
@@ -7159,7 +7174,8 @@ function _renderToursVilleBlock(canton,ville,cls,toursSort){
   var html='<div class="subsec-hdr '+(isVOpen?'sec-open':'')+'" data-ck="'+escH(vk)+'" data-map-ville="'+escH(ville)+'" data-map-canton-parent="'+escH(canton)+'"'+(cpHint?' data-map-cp="'+escH(cpHint)+'"':'')+'><div><div style="font-size:11px;font-weight:600;color:var(--text2);">🏙 '+escH(ville)+(villeDistLbl?' <span style="color:var(--text3);font-weight:600;">· '+escH(villeDistLbl)+'</span>':'')+'</div></div><div style="display:flex;align-items:center;gap:5px;"><span style="font-size:10px;color:var(--text3);">'+cls.length+'</span><span class="sec-chevron" style="font-size:9px;">▶</span></div></div>';
   if(!isVOpen)return html;
   var sortedCls=_toursSortClients(cls,toursSort);
-  sortedCls.forEach(function(c){html+=renderClientRow(c,true,toursSort==='proximite');});
+  // Distance km toujours à côté du score (tous tris), si position connue — pas seulement en tri Proximité
+  sortedCls.forEach(function(c){html+=renderClientRow(c,true,true);});
   return html;
 }
 /** Volet MAP : cantons triés selon l'option Score/…, rendu paresseux des villes/lignes. */
@@ -7664,14 +7680,14 @@ function renderClientRow(c, quick, showDist){
     if(c.isAccessibleOff)badges.push('<span class="badge" style="background:var(--orange-bg);color:var(--orange);border:1px solid rgba(224,120,48,.3);">ACC. OFF</span>');
     if(c.isInactif)badges.push('<span class="badge" style="background:var(--bg3);color:var(--text3);border:1px solid var(--border);">INACTIF</span>');
   }
-  var distTxt='';
-  if(showDist){
-    var dKm=_toursClientDistKm(c);
-    distTxt=isFinite(dKm)?(' · '+_toursFmtKm(dKm)):' · —';
+  // Distance à côté du score (MAP) — même ref que tri Proximité (recherche active sinon GPS)
+  var distLbl='';
+  if(showDist || (quick && typeof currentScreen!=='undefined' && currentScreen==='map')){
+    try{distLbl=typeof _toursClientDistLabel==='function'?_toursClientDistLabel(c):'';}catch(eD){distLbl='';}
   }
   const sub=isSecondary
-    ? `Site secondaire · infos locales · Parc local:${c.parc} · DAF:${c.dafCount}${distTxt}`
-    : `Parc:${c.parc} · DAF:${c.dafCount} · Renouv.:${c.dafRenew+c.horsRenew}${c._isGroupPrincipal?' · consolidé groupe':''}${distTxt}`;
+    ? `Site secondaire · infos locales · Parc local:${c.parc} · DAF:${c.dafCount}`
+    : `Parc:${c.parc} · DAF:${c.dafCount} · Renouv.:${c.dafRenew+c.horsRenew}${c._isGroupPrincipal?' · consolidé groupe':''}`;
   var sk=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
   var pvMark=quick?_toursPvMarkHtml(sk):'';
   var quickBtn=quick?_toursProjectQuickHtml(c):'';
@@ -7680,7 +7696,9 @@ function renderClientRow(c, quick, showDist){
   var nameHtml=quick
     ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+escH(c._siteKey)+'" title="Aperçu client">'+escH(c.nom)+'</button>')
     :('<div class="c-name">'+escH(c.nom)+'</div>');
-  return`<div class="client-row" data-sk="${escH(c._siteKey)}" data-canton="${escH(c.canton||'Sans canton')}" data-ville="${escH(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div>${waze}</div></div>`;
+  var scoreLbl=isSecondary?'info':'pts';
+  var distHtml=distLbl?('<div class="score-dist" data-dist-km="1">'+escH(distLbl)+'</div>'):'';
+  return`<div class="client-row" data-sk="${escH(c._siteKey)}" data-canton="${escH(c.canton||'Sans canton')}" data-ville="${escH(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${scoreLbl}</div>${distHtml}${waze}</div></div>`;
 }
 function renderSiteGroupInfoBox(info){
   if(!info||!info.hasGroup||!info.group)return '';
@@ -11076,7 +11094,12 @@ document.addEventListener('DOMContentLoaded',function(){
     var nameHtml=quick
       ?('<button type="button" class="c-name map-open-fiche" data-open-sk="'+esc(c._siteKey)+'" title="Aperçu client">'+esc(c.nom)+'</button>')
       :('<div class="c-name">'+esc(c.nom)+'</div>');
-    return`<div class="client-row" data-sk="${esc(c._siteKey)}" data-canton="${esc(c.canton||'Sans canton')}" data-ville="${esc(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div></div></div>`;
+    var distLbl='';
+    try{
+      if(quick&&typeof currentScreen!=='undefined'&&currentScreen==='map'&&typeof _toursClientDistLabel==='function')distLbl=_toursClientDistLabel(c)||'';
+    }catch(eD){distLbl='';}
+    var distHtml=distLbl?('<div class="score-dist" data-dist-km="1">'+esc(distLbl)+'</div>'):'';
+    return`<div class="client-row" data-sk="${esc(c._siteKey)}" data-canton="${esc(c.canton||'Sans canton')}" data-ville="${esc(c.ville||'Sans ville')}">${pvMark}${quickBtn}<div class="c-info">${nameHtml}<div class="c-badges">${badges.join('')}</div><div class="c-sub">${sub}</div></div><div class="c-score"><div class="score-val">${isSecondary?'—':c.score}</div><div class="score-lbl">${isSecondary?'info':'pts'}</div>${distHtml}</div></div>`;
   };
 
   // renderTours : implémentation canonique dans le script principal (function renderTours).

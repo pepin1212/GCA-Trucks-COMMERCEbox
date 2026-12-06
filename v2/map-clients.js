@@ -467,7 +467,16 @@
   }
   function formatDist(km) {
     if (km == null || !isFinite(km)) return '—';
-    return km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km';
+    // Aligné liste MAP (_toursFmtKm) : mètres si < 1 km, virgule FR sinon
+    try {
+      if (typeof window._toursFmtKm === 'function') {
+        var f = window._toursFmtKm(km);
+        if (f) return f;
+      }
+    } catch (eF) {}
+    if (km < 0.05) return '< 50 m';
+    if (km < 1) return Math.round(km * 1000) + ' m';
+    return km < 10 ? (km.toFixed(1).replace('.', ',') + ' km') : (Math.round(km) + ' km');
   }
 
   function passesFilters(c) {
@@ -3370,12 +3379,24 @@
       due = true;
     }
     if (due && typeof renderTours === 'function' && isMapScreenActive()) {
-      MAP_STATE._lastProxListAt = now;
-      MAP_STATE._distCacheGen = (MAP_STATE._distCacheGen || 0) + 1;
-      var sortEl = $('tours-sort-sel');
-      // Recalcule distances / tri Proximité sans boucler à chaque tick Suivi
-      if (!followOn || (sortEl && sortEl.value === 'proximite') || prevCant !== MAP_STATE.myCanton) {
+      // Invalide le cache distances seulement si la position a bougé d’assez (≥ 40 m)
+      // ou premier tick / changement de canton — évite re-renders inutiles en Suivi ON.
+      var movedM = Infinity;
+      try {
+        if (MAP_STATE._lastDistRefLat != null && MAP_STATE._lastDistRefLng != null) {
+          movedM = haversineKm(MAP_STATE._lastDistRefLat, MAP_STATE._lastDistRefLng, MAP_STATE.myLat, MAP_STATE.myLng) * 1000;
+        }
+      } catch (eMv) { movedM = Infinity; }
+      var needDistRefresh = !isFinite(movedM) || movedM >= 40 || prevCant !== MAP_STATE.myCanton;
+      if (needDistRefresh) {
+        MAP_STATE._lastProxListAt = now;
+        MAP_STATE._lastDistRefLat = MAP_STATE.myLat;
+        MAP_STATE._lastDistRefLng = MAP_STATE.myLng;
+        MAP_STATE._distCacheGen = (MAP_STATE._distCacheGen || 0) + 1;
+        // Distances affichées pour tous les tris → refresh liste (pas seulement Proximité)
         try { renderTours(); } catch (eT) {}
+      } else {
+        MAP_STATE._lastProxListAt = now;
       }
     }
     // Ouverture MAP : recentrer une seule fois dès que la position arrive (PR #66)
