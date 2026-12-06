@@ -318,13 +318,19 @@ input[type=file]{display:none}
 #map-geo-progress.collapsed.no-fails{display:none!important;}
 .map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
 .map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
-/* Ligne Proximité « À proximité de moi » : titre | rayon | compteur */
-.map-acc-row{display:flex;width:100%;align-items:center;gap:8px;background:var(--bg3);border-bottom:1px solid var(--border);padding:6px 10px 6px 0;min-height:42px;box-sizing:border-box;}
-.map-acc-row > .map-acc-btn{flex:1;min-width:0;width:auto;border:none;border-bottom:none;padding:8px 4px 8px 12px;justify-content:flex-start;background:transparent;}
-.map-acc-row .map-near-radius{flex-shrink:0;width:auto;min-width:72px;max-width:92px;padding:6px 8px;font-size:12px;font-weight:700;line-height:1.2;border-radius:8px;min-height:32px;}
-.map-acc-row > .map-acc-meta{flex-shrink:0;padding-right:10px;font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;white-space:nowrap;}
 .map-acc-panel{display:none;border-bottom:1px solid var(--border);}
 .map-acc-panel.open{display:block;}
+/* Popover distance au clic chip « Rayon » */
+#map-radius-popover-ov{display:none;position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;}
+#map-radius-popover-ov.open{display:block;}
+#map-radius-popover{position:absolute;left:12px;right:12px;top:120px;max-width:320px;margin:0 auto;background:var(--bg2);border:1px solid var(--border2);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.5);padding:12px;z-index:121;}
+#map-radius-popover .map-radius-pop-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;}
+#map-radius-popover .map-radius-pop-title{font-size:13px;font-weight:800;color:var(--text);}
+#map-radius-popover .map-radius-pop-sub{font-size:10px;color:var(--text3);margin-top:2px;font-weight:600;}
+#map-radius-popover .map-radius-opts{display:flex;flex-wrap:wrap;gap:8px;}
+#map-radius-popover .map-radius-opt{flex:1 1 calc(50% - 8px);min-width:110px;padding:12px 10px;border-radius:10px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-size:14px;font-weight:800;cursor:pointer;text-align:center;}
+#map-radius-popover .map-radius-opt.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
+#map-radius-popover .map-radius-opt:active{transform:scale(.98);}
 .sec-hdr.map-canton-me{border-left:3px solid var(--daf);background:rgba(232,160,32,.06);}
 .sec-hdr .map-canton-meta{font-size:9px;color:var(--text3);margin-top:2px;font-weight:600;letter-spacing:0;text-transform:none;}
 .sec-hdr .map-canton-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;}
@@ -497,11 +503,23 @@ input[type=file]{display:none}
       <button type="button" class="gf-chip map-extent-keep" id="map-filters-toggle" title="Afficher / masquer tous les filtres (carte + liste)" aria-expanded="false">Filtres</button>
       <span class="map-extent-keep" style="font-size:9px;color:var(--text3);">Carte :</span>
       <button type="button" class="gf-chip on map-extent-keep" id="map-extent-canton" data-extent="canton" title="Marqueurs du canton où je suis">Mon canton</button>
-      <button type="button" class="gf-chip map-extent-keep" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon">Rayon</button>
+      <button type="button" class="gf-chip map-extent-keep" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon — choisir la distance">Rayon</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-extent-all" data-extent="all" title="Tous les clients géocodés (plus lourd)">Tout</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-filter-ne-pas" data-visit="ne_pas" title="Afficher Ne pas visiter">Ne pas visiter</button>
+    </div>
+    <div id="map-radius-popover-ov" aria-hidden="true">
+      <div id="map-radius-popover" role="dialog" aria-label="Choisir le rayon">
+        <div class="map-radius-pop-hdr">
+          <div>
+            <div class="map-radius-pop-title">Distance du rayon</div>
+            <div class="map-radius-pop-sub">Carte · proximité · compteurs</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="map-radius-popover-close" title="Fermer" style="min-width:30px;height:30px;padding:0;border-radius:50%;font-size:13px;line-height:1;">✕</button>
+        </div>
+        <div class="map-radius-opts" id="map-radius-opts"></div>
+      </div>
     </div>
   </div>
   <div class="map-body">
@@ -573,18 +591,10 @@ input[type=file]{display:none}
         </div>
         <div id="map-sheet-list"></div>
         <div id="map-near-wrap" style="display:none;">
-          <div class="map-acc-row" id="map-acc-me-row">
-            <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
-              <span>À proximité de moi</span>
-            </button>
-            <select id="map-filter-radius" class="form-input map-near-radius" title="Rayon de proximité" aria-label="Rayon de proximité">
-              <option value="5">5 km</option>
-              <option value="10" selected>10 km</option>
-              <option value="25">25 km</option>
-              <option value="50">50 km</option>
-            </select>
+          <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
+            <span>À proximité de moi</span>
             <span class="map-acc-meta" id="map-acc-me-meta">—</span>
-          </div>
+          </button>
           <div class="map-acc-panel open" id="map-panel-me"></div>
           <button type="button" class="map-acc-btn" id="map-acc-search" style="display:none;" aria-expanded="false">
             <span>À proximité de la recherche</span>
@@ -693,7 +703,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-filters-one-001';
+const APP_BUILD='2026-12-06-v2-radius-pop-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -20857,7 +20867,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-filters-one-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-radius-pop-001"></script>
 
 </body>
 </html>
