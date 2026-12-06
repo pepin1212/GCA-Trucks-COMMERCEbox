@@ -306,12 +306,24 @@ input[type=file]{display:none}
 #map-extent-bar .gf-chip,#map-extent-bar .form-input,#map-extent-bar .gf-btn{flex-shrink:0;}
 #map-extent-bar .gf-chip.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
 #map-extent-bar.map-extent-collapsed > :not(#map-filters-toggle):not(.map-extent-keep){display:none;}
-#map-tours-filters{display:none;border-bottom:1px solid var(--border);}
-#map-tours-filters.open{display:block;}
 /* Bouton Filtres unique (haut) : actif / compteur */
 #map-filters-toggle.on{background:var(--daf-bg);border-color:var(--daf);color:var(--daf);}
 #map-filters-toggle .map-filters-count{display:inline-block;min-width:14px;margin-left:4px;padding:0 5px;border-radius:8px;background:var(--daf);color:#111;font-size:9px;font-weight:800;line-height:16px;vertical-align:middle;}
 #map-filters-toggle.on .map-filters-count{background:#111;color:var(--daf);}
+/* Feuille modale filtres (comme Rayon : ouverture au clic, pas permanente dans le volet) */
+/* Au-dessus du nav (z-index:500) — sinon Fermer / bas de feuille masqués */
+#map-filters-popover-ov{display:none;position:fixed;inset:0;z-index:620;background:rgba(0,0,0,.42);align-items:flex-end;justify-content:center;-webkit-tap-highlight-color:transparent;}
+#map-filters-popover-ov.open{display:flex;}
+#map-filters-popover{width:100%;max-width:520px;max-height:min(78vh,calc(100vh - var(--safe-t,0px) - 24px));background:var(--bg2);border:1px solid var(--border2);border-bottom:none;border-radius:16px 16px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden;}
+#map-filters-popover .map-filters-pop-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px;border-bottom:1px solid var(--border);flex-shrink:0;}
+#map-filters-popover .map-filters-pop-title{font-size:15px;font-weight:800;color:var(--text);}
+#map-filters-popover .map-filters-pop-sub{font-size:10px;color:var(--text3);margin-top:2px;font-weight:600;}
+#map-filters-popover .map-filters-pop-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+#map-filters-popover-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;}
+#map-tours-filters{display:block;border:none;}
+#map-filters-popover #tours-fpills{position:sticky;top:0;z-index:2;}
+#map-filters-popover-foot{flex-shrink:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);background:var(--bg2);}
+#map-filters-popover-foot .btn{width:100%;font-weight:800;}
 #map-geo-progress.collapsed{margin:0 12px 4px;padding:4px 8px;}
 #map-geo-progress.collapsed .map-geo-top,#map-geo-progress.collapsed #map-geo-count,#map-geo-progress.collapsed #map-geo-eta,#map-geo-progress.collapsed #map-geo-track{display:none!important;}
 #map-geo-progress.collapsed #map-geo-fails-link{margin-top:0;display:inline-block;}
@@ -542,53 +554,6 @@ input[type=file]{display:none}
       <div id="map-sheet-scroll">
         <div id="map-sheet-kpi"></div>
         <div id="map-sel-filter-banner" role="status"></div>
-        <div id="map-tours-filters">
-        <div class="filter-row" id="tours-fpills" style="background:var(--bg2);">
-          <div class="fpill active" data-f="all">Tous</div>
-          <div class="fpill" data-f="daf_with">Avec DAF</div>
-          <div class="fpill" data-f="no_daf">Sans DAF</div>
-          <div class="fpill" data-f="urgent" data-tri="1">Urgents</div>
-          <div class="fpill" data-f="protocole" data-tri="1">Protocole</div>
-        </div>
-        <div id="tours-mask-bar" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--border);overflow:visible;">
-          <button class="gf-chip mask-exclude" id="btn-mask-exclus">EXCLUS OFF</button>
-          <button class="gf-chip mask-exclude" id="btn-mask-accessible-off">ACCESSIBLES OFF</button>
-          <button class="gf-chip mask-exclude" id="btn-mask-inactifs">INACTIFS OFF</button>
-          <button class="gf-chip" id="btn-mask-projets" title="OFF retire les projets de l’année en cours, les projets futurs, et les pas de projet.">Projets</button>
-          <button class="gf-chip mask-exclude" id="btn-mask-sites-sec">Sites sec. OFF</button>
-          <button class="gf-chip" id="btn-mask-sans-fiche">Sans fiche</button>
-          <button class="gf-chip" id="btn-mask-flotte-nat">Hors Flotte NAT.</button>
-          <button class="gf-btn" id="btn-tours-type-tous" style="font-size:10px;padding:4px 10px;">Tous types</button>
-          <button class="gf-btn" id="btn-tours-type-trac" style="font-size:10px;padding:4px 10px;">Tracteurs</button>
-          <button class="gf-btn" id="btn-tours-type-port" style="font-size:10px;padding:4px 10px;">Porteurs</button>
-          <button class="btn btn-sm" id="btn-mask-plan-pv" title="ON = Plan de ventes · OFF = hors Plan · neutre = tous">Plan</button>
-          <button type="button" class="btn btn-sm" id="map-filter-plan" title="Filtre carte Plan">Plan carte</button>
-          <button type="button" class="btn btn-sm" id="map-filter-projet" title="Filtre carte Projet">Projet</button>
-          <select id="map-filter-actifs" class="form-input" style="width:auto;min-width:96px;padding:4px 7px;font-size:10px;">
-            <option value="all">Actifs + inactifs</option>
-            <option value="actifs">Actifs</option>
-            <option value="inactifs">Inactifs</option>
-          </select>
-          <select id="map-filter-profil" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
-            <option value="">Tous types</option>
-          </select>
-          <select id="map-filter-vendeur" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
-            <option value="">Tous vendeurs</option>
-          </select>
-          <select class="form-input" id="tours-sort-sel" style="font-size:10px;padding:4px 7px;min-width:100px;">
-            <option value="score">Score &#9660;</option>
-            <option value="parc_desc">Parc &#9660;</option>
-            <option value="parc_asc">Parc &#9650;</option>
-            <option value="nom_asc">Nom A&#8594;Z</option>
-            <option value="renew_desc">Renouv. &#9660;</option>
-          </select>
-          <button class="btn btn-sm" id="btn-create-client-tours" style="background:var(--daf);color:#fff;font-weight:800;">Créer client</button>
-          <button class="btn btn-sm" id="btn-create-group-tours" style="background:#ffe600;color:#111;font-weight:800;">+ Groupe</button>
-          <button class="btn btn-secondary btn-sm" id="btn-expand">Ouvrir</button>
-          <button class="btn btn-secondary btn-sm" id="btn-collapse">Fermer</button>
-          <button class="btn btn-ghost btn-sm" id="btn-tours-reset">Tous</button>
-        </div>
-        </div>
         <div id="map-sheet-list"></div>
         <div id="map-near-wrap" style="display:none;">
           <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
@@ -650,6 +615,74 @@ input[type=file]{display:none}
   <div class="nav-item" data-screen="more"><span class="nav-icon">&#9881;&#65039;</span><span class="nav-label">Plus</span></div>
 </nav>
 
+<!-- Feuille Filtres hors #screen-map : au-dessus du nav (z-index 620), comme #sheet-ov -->
+<div id="map-filters-popover-ov" aria-hidden="true">
+  <div id="map-filters-popover" role="dialog" aria-label="Filtres carte et liste">
+    <div class="map-filters-pop-hdr">
+      <div>
+        <div class="map-filters-pop-title">Filtres</div>
+        <div class="map-filters-pop-sub">Carte · liste · KPI — application immédiate</div>
+      </div>
+      <div class="map-filters-pop-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="map-filters-reset" title="Réinitialiser les filtres">Réinit.</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="map-filters-popover-close" title="Fermer" style="min-width:30px;height:30px;padding:0;border-radius:50%;font-size:13px;line-height:1;">✕</button>
+      </div>
+    </div>
+    <div id="map-filters-popover-body">
+      <div id="map-tours-filters">
+        <div class="filter-row" id="tours-fpills" style="background:var(--bg2);">
+          <div class="fpill active" data-f="all">Tous</div>
+          <div class="fpill" data-f="daf_with">Avec DAF</div>
+          <div class="fpill" data-f="no_daf">Sans DAF</div>
+          <div class="fpill" data-f="urgent" data-tri="1">Urgents</div>
+          <div class="fpill" data-f="protocole" data-tri="1">Protocole</div>
+        </div>
+        <div id="tours-mask-bar" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--border);overflow:visible;">
+          <button class="gf-chip mask-exclude" id="btn-mask-exclus">EXCLUS OFF</button>
+          <button class="gf-chip mask-exclude" id="btn-mask-accessible-off">ACCESSIBLES OFF</button>
+          <button class="gf-chip mask-exclude" id="btn-mask-inactifs">INACTIFS OFF</button>
+          <button class="gf-chip" id="btn-mask-projets" title="OFF retire les projets de l’année en cours, les projets futurs, et les pas de projet.">Projets</button>
+          <button class="gf-chip mask-exclude" id="btn-mask-sites-sec">Sites sec. OFF</button>
+          <button class="gf-chip" id="btn-mask-sans-fiche">Sans fiche</button>
+          <button class="gf-chip" id="btn-mask-flotte-nat">Hors Flotte NAT.</button>
+          <button class="gf-btn" id="btn-tours-type-tous" style="font-size:10px;padding:4px 10px;">Tous types</button>
+          <button class="gf-btn" id="btn-tours-type-trac" style="font-size:10px;padding:4px 10px;">Tracteurs</button>
+          <button class="gf-btn" id="btn-tours-type-port" style="font-size:10px;padding:4px 10px;">Porteurs</button>
+          <button class="btn btn-sm" id="btn-mask-plan-pv" title="ON = Plan de ventes · OFF = hors Plan · neutre = tous">Plan</button>
+          <button type="button" class="btn btn-sm" id="map-filter-plan" title="Filtre carte Plan">Plan carte</button>
+          <button type="button" class="btn btn-sm" id="map-filter-projet" title="Filtre carte Projet">Projet</button>
+          <select id="map-filter-actifs" class="form-input" style="width:auto;min-width:96px;padding:4px 7px;font-size:10px;">
+            <option value="all">Actifs + inactifs</option>
+            <option value="actifs">Actifs</option>
+            <option value="inactifs">Inactifs</option>
+          </select>
+          <select id="map-filter-profil" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
+            <option value="">Tous types</option>
+          </select>
+          <select id="map-filter-vendeur" class="form-input" style="width:auto;min-width:100px;padding:4px 7px;font-size:10px;">
+            <option value="">Tous vendeurs</option>
+          </select>
+          <select class="form-input" id="tours-sort-sel" style="font-size:10px;padding:4px 7px;min-width:100px;">
+            <option value="score">Score &#9660;</option>
+            <option value="parc_desc">Parc &#9660;</option>
+            <option value="parc_asc">Parc &#9650;</option>
+            <option value="nom_asc">Nom A&#8594;Z</option>
+            <option value="renew_desc">Renouv. &#9660;</option>
+          </select>
+          <button class="btn btn-sm" id="btn-create-client-tours" style="background:var(--daf);color:#fff;font-weight:800;">Créer client</button>
+          <button class="btn btn-sm" id="btn-create-group-tours" style="background:#ffe600;color:#111;font-weight:800;">+ Groupe</button>
+          <button class="btn btn-secondary btn-sm" id="btn-expand">Ouvrir</button>
+          <button class="btn btn-secondary btn-sm" id="btn-collapse">Fermer</button>
+          <button class="btn btn-ghost btn-sm" id="btn-tours-reset">Tous</button>
+        </div>
+      </div>
+    </div>
+    <div id="map-filters-popover-foot">
+      <button type="button" class="btn btn-primary" id="map-filters-done">Fermer</button>
+    </div>
+  </div>
+</div>
+
 <div id="sheet-ov"></div>
 <div id="sheet">
   <div class="sheet-handle"></div>
@@ -703,7 +736,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-radius-pop-001';
+const APP_BUILD='2026-12-06-v2-filters-pop-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -20867,7 +20900,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-radius-pop-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-filters-pop-001"></script>
 
 </body>
 </html>
