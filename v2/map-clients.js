@@ -1215,7 +1215,10 @@
       }
       if (typeof toursF !== 'undefined') toursF = 'all';
       if (typeof toursSearch !== 'undefined') toursSearch = '';
+      try { window.toursSearch = ''; } catch (eW) {}
       var inp = $('tours-search'); if (inp) inp.value = '';
+      var mapInp = $('map-search'); if (mapInp) mapInp.value = '';
+      MAP_STATE.searchQ = '';
     } catch (eT) {}
     try { fillFilterOptions(); } catch (eF) {}
     try { if (typeof renderTours === 'function') renderTours(); } catch (eR) {}
@@ -2627,14 +2630,36 @@
     ].join('|');
   }
   /** Diff incrémental : ajoute / retire / met à jour sans clearLayers total. */
+  function activeUnifiedSearchQ() {
+    var q = String(MAP_STATE.searchQ || '').trim();
+    if (q) return q;
+    try {
+      if (typeof toursSearch !== 'undefined' && String(toursSearch || '').trim()) return String(toursSearch).trim();
+    } catch (e) {}
+    return '';
+  }
+  function pointMatchesUnifiedSearch(p, q) {
+    if (!q) return true;
+    if (!p) return false;
+    if (MAP_STATE.selectedKey && p.key === MAP_STATE.selectedKey) return true;
+    if (p.client && typeof window.matchMapSearchQuery === 'function') {
+      try { return window.matchMapSearchQuery(p.client, q); } catch (eM) {}
+    }
+    // Adresse complémentaire : matcher label / address
+    var blob = foldSearch([p.label, p.address, p.ville, p.canton].filter(Boolean).join(' '));
+    return blob.indexOf(foldSearch(q)) >= 0;
+  }
   function refreshMapMarkers(pointsOpt) {
     if (!MAP_STATE.map || !window.L) return;
     var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     if (!MAP_STATE.myCanton && MAP_STATE.mapExtent === 'canton') resolveMyCanton(pointsOpt);
     var all = withCoords(pointsOpt || collectMapPoints());
+    var qText = activeUnifiedSearchQ();
     var points = [];
     for (var i = 0; i < all.length; i++) {
-      if (pointInMapExtent(all[i])) points.push(all[i]);
+      if (!pointInMapExtent(all[i])) continue;
+      if (!pointMatchesUnifiedSearch(all[i], qText)) continue;
+      points.push(all[i]);
     }
     var wanted = {};
     var cluster = MAP_STATE.cluster;
@@ -2821,10 +2846,17 @@
 
   /* ---------- Recherche ---------- */
   function digitsOnly(s) { return String(s || '').replace(/\D/g, ''); }
+  function foldSearch(s) {
+    try {
+      if (typeof norm === 'function') return norm(s);
+    } catch (eN) {}
+    return String(s || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
   function buildSearchHits(q) {
     q = String(q || '').trim();
     if (q.length < 2) return [];
     var ql = q.toLowerCase();
+    var qn = foldSearch(q);
     var qd = digitsOnly(q);
     var clients = [];
     try { clients = DB.getClients() || []; } catch (e) { clients = []; }
@@ -2837,18 +2869,34 @@
       try {
         if (typeof window.clientHasMapProspectionAddress === 'function' && !window.clientHasMapProspectionAddress(c, sk)) continue;
       } catch (eProsp) {}
+      // Union des capacités ancienne barre haute + volet
+      try {
+        if (typeof window.matchMapSearchQuery === 'function' && !window.matchMapSearchQuery(c, q)) continue;
+      } catch (eMatch) {}
       var nom = String(c.nom || '');
       var siret = String(c.siret || '');
       var tva = String(c.tva || '');
       var key = String(c.key || c.manualKey || '');
       var addr = clientMainAddress(c).line;
+      var ville = String(c.ville || '');
+      var villeDisp = (typeof window.villeDisplayOf === 'function') ? window.villeDisplayOf(ville) : ville;
+      var canton = String(c.canton || '');
+      var vendeur = String(c.vendeur || '');
       var score = 0, kind = '';
       if (qd.length >= 6 && (digitsOnly(siret).indexOf(qd) >= 0 || digitsOnly(tva).indexOf(qd) >= 0 || digitsOnly(key).indexOf(qd) >= 0 || digitsOnly(sk).indexOf(qd) >= 0)) {
         score = 100; kind = 'id';
-      } else if (nom.toLowerCase().indexOf(ql) >= 0) {
-        score = nom.toLowerCase().indexOf(ql) === 0 ? 90 : 70; kind = 'client';
-      } else if (addr.toLowerCase().indexOf(ql) >= 0 || String(c.ville || '').toLowerCase().indexOf(ql) >= 0) {
+      } else if (foldSearch(nom).indexOf(qn) === 0 || nom.toLowerCase().indexOf(ql) === 0) {
+        score = 90; kind = 'client';
+      } else if (foldSearch(nom).indexOf(qn) >= 0 || nom.toLowerCase().indexOf(ql) >= 0) {
+        score = 70; kind = 'client';
+      } else if (foldSearch(canton).indexOf(qn) >= 0) {
+        score = 60; kind = 'canton';
+      } else if (foldSearch(vendeur).indexOf(qn) >= 0) {
+        score = 55; kind = 'vendeur';
+      } else if (foldSearch(addr).indexOf(qn) >= 0 || foldSearch(ville).indexOf(qn) >= 0 || foldSearch(villeDisp).indexOf(qn) >= 0) {
         score = 50; kind = 'address';
+      } else {
+        score = 40; kind = 'client';
       }
       if (!score) continue;
       var cache = getGeoCache();
@@ -2856,7 +2904,7 @@
       hits.push({
         type: 'client', kind: kind, score: score, sk: sk, client: c,
         label: nom || 'Client',
-        detail: (siret ? 'SIRET ' + siret + ' · ' : '') + (addr || c.ville || ''),
+        detail: (siret ? 'SIRET ' + siret + ' · ' : '') + (addr || villeDisp || ville || ''),
         lat: geo && geo.status === 'ok' ? +geo.lat : null,
         lng: geo && geo.status === 'ok' ? +geo.lng : null,
         address: addr,
@@ -2915,6 +2963,17 @@
     if (clearBtn) clearBtn.style.display = active ? '' : 'none';
     if (accSearch) accSearch.style.display = active ? '' : 'none';
   }
+  function syncUnifiedSearchToSheet(q) {
+    q = String(q == null ? '' : q);
+    try {
+      if (typeof toursSearch !== 'undefined') toursSearch = q;
+      window.toursSearch = q;
+    } catch (eT) {
+      try { window.toursSearch = q; } catch (eW) {}
+    }
+    var legacy = $('tours-search');
+    if (legacy) legacy.value = q;
+  }
   function clearSearchFocus(recenterMe) {
     MAP_STATE.searchActive = false;
     MAP_STATE.searchLat = null;
@@ -2926,9 +2985,15 @@
     if (inp) inp.value = '';
     var dd = $('map-search-dd');
     if (dd) { dd.style.display = 'none'; dd.innerHTML = ''; }
+    syncUnifiedSearchToSheet('');
     setSearchChrome(false);
     updateSearchMarker();
+    try { refreshMapMarkers(); } catch (eM) {}
     renderNearLists();
+    try {
+      if (typeof renderTours === 'function') renderTours();
+      else if (typeof debouncedTours === 'function') debouncedTours();
+    } catch (eR) {}
     if (recenterMe && MAP_STATE.map && MAP_STATE.myLat != null) {
       setMapViewProgrammatic(
         [MAP_STATE.myLat, MAP_STATE.myLng],
@@ -2964,6 +3029,10 @@
     var inp = $('map-search');
     if (inp) inp.value = hit.label;
     MAP_STATE.searchQ = hit.label;
+    syncUnifiedSearchToSheet(hit.label);
+    try {
+      if (typeof renderTours === 'function') renderTours();
+    } catch (eRT) {}
 
     function go(lat, lng) {
       focusSearchPoint(lat, lng, hit.label, hit.kind || 'client');
@@ -2994,11 +3063,16 @@
     var dd = $('map-search-dd');
     if (dd) dd.style.display = 'none';
     MAP_STATE.searchQ = q;
+    syncUnifiedSearchToSheet(q);
+    try {
+      if (typeof renderTours === 'function') renderTours();
+    } catch (eRT) {}
     toastSafe('Recherche d’adresse…');
     geocodeQuery(q).then(function (res) {
       if (!res) { toastSafe('Adresse introuvable'); return; }
       focusSearchPoint(res.lat, res.lng, res.label || q, 'address');
       setGeoMsg('Recherche : ' + (res.label || q), false);
+      try { refreshMapMarkers(); } catch (eM) {}
     }).catch(function () { toastSafe('Recherche d’adresse impossible'); });
   }
 
@@ -3560,9 +3634,7 @@
       if (!showListChrome) toursBox.classList.remove('open');
       else toursBox.classList.toggle('open', !!MAP_STATE.toursFiltersOpen);
     }
-    // Recherche liste : visible seulement en mode liste (et hors position réduite via CSS)
-    var searchBar = document.querySelector('#map-sheet-scroll > .search-bar');
-    if (searchBar) searchBar.style.display = showListChrome ? '' : 'none';
+    // Ancienne barre #tours-search retirée — recherche unifiée = #map-search (haut)
     syncExtentFiltersUi();
   }
   function syncExtentFiltersUi() {
@@ -3695,10 +3767,17 @@
       if (!t || t.id !== 'map-search') return;
       var q = t.value || '';
       MAP_STATE.searchQ = q;
+      syncUnifiedSearchToSheet(q);
       clearTimeout(MAP_STATE._searchT);
       MAP_STATE._searchT = setTimeout(function () {
         renderSearchDropdown(buildSearchHits(q), q);
-      }, 160);
+        // Liste + KPI (debounce existant) + pins — union des deux barres
+        try {
+          if (typeof debouncedTours === 'function') debouncedTours();
+          else if (typeof renderTours === 'function') renderTours();
+        } catch (eT) {}
+        try { refreshMapMarkers(); } catch (eM) {}
+      }, 180);
     });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
@@ -3825,6 +3904,20 @@
 
   function renderMapScreen() {
     restoreMapWorkView();
+    // Persistance liste (toursSearch) → barre haute unique
+    try {
+      var persistedQ = '';
+      if (typeof toursSearch !== 'undefined' && String(toursSearch || '').trim()) persistedQ = String(toursSearch).trim();
+      if (persistedQ) {
+        MAP_STATE.searchQ = persistedQ;
+        var inpOpen = $('map-search');
+        if (inpOpen && !String(inpOpen.value || '').trim()) inpOpen.value = persistedQ;
+      } else if (MAP_STATE.searchQ) {
+        syncUnifiedSearchToSheet(MAP_STATE.searchQ);
+        var inp2 = $('map-search');
+        if (inp2 && !inp2.value) inp2.value = MAP_STATE.searchQ;
+      }
+    } catch (eSync) {}
     bindMapUi();
     fillFilterOptions();
     setSearchChrome(MAP_STATE.searchActive);
