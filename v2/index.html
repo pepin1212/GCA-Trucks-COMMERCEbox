@@ -324,10 +324,21 @@ input[type=file]{display:none}
 #map-filters-popover #tours-fpills{position:sticky;top:0;z-index:2;}
 #map-filters-popover-foot{flex-shrink:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);background:var(--bg2);}
 #map-filters-popover-foot .btn{width:100%;font-weight:800;}
-#map-geo-progress.collapsed{margin:0 12px 4px;padding:4px 8px;}
-#map-geo-progress.collapsed .map-geo-top,#map-geo-progress.collapsed #map-geo-count,#map-geo-progress.collapsed #map-geo-eta,#map-geo-progress.collapsed #map-geo-track{display:none!important;}
-#map-geo-progress.collapsed #map-geo-fails-link{margin-top:0;display:inline-block;}
+/* Géocodage terminé : bandeau haut masqué (les « adresses introuvables » sont dans le volet) */
+#map-geo-progress.collapsed{display:none!important;}
 #map-geo-progress.collapsed.no-fails{display:none!important;}
+/* Ligne titre MAP + statut position à droite */
+#screen-map .map-hdr-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;}
+#screen-map .map-hdr-title-row .screen-title{flex-shrink:0;margin:0;}
+#map-geo-status{font-size:10px;font-weight:600;color:var(--text3);text-align:right;margin:0;line-height:1.25;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+#screen-map .map-hdr-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;}
+/* Alertes qualité données (volet liste) : introuvables puis immat. sans fiche */
+#map-quality-alerts{display:none;}
+#map-quality-alerts.has-fails{display:block;}
+#map-geo-fails-banner{display:none;width:calc(100% - 24px);margin:6px 12px 0;padding:10px 12px;border:2px solid var(--orange);border-radius:var(--radius);background:var(--orange-bg);color:var(--orange);font-size:11px;font-weight:800;text-align:left;cursor:pointer;line-height:1.35;-webkit-appearance:none;appearance:none;}
+#map-geo-fails-banner.show{display:block;}
+#map-geo-fails-banner .map-fails-sub{display:block;font-size:10px;font-weight:600;color:var(--text2);margin-top:3px;}
+#map-quality-alerts + #map-sheet-list .tours-orphan-banner:first-child{margin-top:6px;}
 .map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
 .map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
 .map-acc-panel{display:none;border-bottom:1px solid var(--border);}
@@ -393,8 +404,6 @@ input[type=file]{display:none}
 #map-geo-track{height:6px;background:var(--bg3);border-radius:4px;overflow:hidden;margin-top:6px;}
 #map-geo-bar{height:100%;width:0;background:linear-gradient(90deg,var(--daf),var(--daf2));transition:width .2s ease-out;border-radius:4px;}
 #map-geo-progress.done #map-geo-bar{background:var(--green);}
-#map-geo-fails-link{display:none;margin-top:6px;padding:0;border:none;background:none;color:var(--orange);font-size:11px;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
-#map-geo-fails-link.show{display:inline-block;}
 .map-pin{background:transparent!important;border:none!important;}
 .map-pin-wrap{position:relative;width:100%;height:100%;pointer-events:none;}
 .map-pin-wrap svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));}
@@ -480,17 +489,15 @@ input[type=file]{display:none}
 <div class="screen" id="screen-map">
   <div class="map-top">
     <div class="screen-header" style="padding-bottom:6px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <div>
-          <div class="screen-title">🗺️ MAP</div>
-          <div class="screen-sub" id="map-geo-status">Terrain · carte + tournée</div>
-        </div>
-        <div style="display:flex;gap:5px;flex-wrap:wrap;">
-          <button type="button" class="gf-btn" id="map-btn-recenter">Me recentrer</button>
-          <button type="button" class="gf-btn" id="map-btn-follow">Suivi OFF</button>
-          <button type="button" class="gf-btn" id="map-btn-clear-search" style="display:none;">↩ Ma position</button>
-          <button type="button" class="gf-btn" id="map-btn-geocode">Relancer le géocodage</button>
-        </div>
+      <div class="map-hdr-title-row">
+        <div class="screen-title">🗺️ MAP</div>
+        <div id="map-geo-status" title="Statut position">Terrain · carte + tournée</div>
+      </div>
+      <div class="map-hdr-actions">
+        <button type="button" class="gf-btn" id="map-btn-recenter">Me recentrer</button>
+        <button type="button" class="gf-btn" id="map-btn-follow">Suivi OFF</button>
+        <button type="button" class="gf-btn" id="map-btn-clear-search" style="display:none;">↩ Ma position</button>
+        <button type="button" class="gf-btn" id="map-btn-geocode">Relancer le géocodage</button>
       </div>
       <div id="map-geo-progress" class="idle" aria-live="polite">
         <div class="map-geo-top">
@@ -500,7 +507,6 @@ input[type=file]{display:none}
         <div id="map-geo-count">Géocodage des adresses : —</div>
         <div id="map-geo-eta"></div>
         <div id="map-geo-track"><div id="map-geo-bar"></div></div>
-        <button type="button" id="map-geo-fails-link">Voir les adresses introuvables</button>
       </div>
     </div>
     <div id="map-search-wrap">
@@ -554,6 +560,9 @@ input[type=file]{display:none}
       <div id="map-sheet-scroll">
         <div id="map-sheet-kpi"></div>
         <div id="map-sel-filter-banner" role="status"></div>
+        <div id="map-quality-alerts" aria-label="Alertes qualité données">
+          <button type="button" id="map-geo-fails-banner" aria-label="Adresses introuvables"></button>
+        </div>
         <div id="map-sheet-list"></div>
         <div id="map-near-wrap" style="display:none;">
           <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
@@ -736,7 +745,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-filters-pop-001';
+const APP_BUILD='2026-12-06-v2-map-hdr-alerts-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -7179,8 +7188,18 @@ function renderTours(){
   const toursSortSel=$('tours-sort-sel'); const toursSort=toursSortSel?toursSortSel.value:'score';
   if(!shown.length){
     var sub=data.length>0?'Tous les sites sont masqués par les filtres actifs (EXCLUS, INACTIFS, Projets, Sites sec., ACCESSIBLES…). Désactivez les masques concernés.':'Importez des données ou modifiez les filtres';
-    if(listEl)listEl.innerHTML=`<div class="empty-state"><div class="empty-icon">🗺</div><div class="empty-title">Aucun site</div><div class="empty-sub">${sub}</div></div>`;
+    var emptyHtml='<div class="empty-state"><div class="empty-icon">🗺</div><div class="empty-title">Aucun site</div><div class="empty-sub">'+sub+'</div></div>';
+    // Garder l’alerte immat. sans fiche même si aucun site visible (au-dessous du bandeau adresses introuvables)
+    var orphanNEmpty=0;
+    try{orphanNEmpty=getOrphanVehicles().length;}catch(eOr){orphanNEmpty=0;}
+    var sfEmpty=GF.toursMaskSansFiche||'neutral';
+    if(orphanNEmpty>0&&sfEmpty!=='exclude'){
+      emptyHtml='<div class="tours-orphan-banner" role="button" tabindex="0" id="tours-orphan-banner" style="cursor:pointer;"><div style="font-size:11px;font-weight:800;color:var(--red);">⚠ '+orphanNEmpty+' immat. sans fiche client rattachée</div><div style="font-size:10px;color:var(--text2);margin-top:3px;">Cible prioritaire qualité données — cliquez pour afficher la liste (Sans fiche ON)</div></div>'+emptyHtml;
+    }
+    if(listEl)listEl.innerHTML=emptyHtml;
+    try{_bindToursListEvents();}catch(eBind){}
     _restoreToursScroll(scrollSave);
+    if(onMap&&typeof window.v2MapAfterSheetRender==='function')try{window.v2MapAfterSheetRender();}catch(eAfter){}
     return;
   }
   var skipPlaceholder=listEl&&!!listEl.querySelector('.sec-hdr,.subsec-hdr,.client-row,.tours-orphan-banner,.empty-state');

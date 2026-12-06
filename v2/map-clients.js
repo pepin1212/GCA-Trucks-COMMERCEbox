@@ -1894,22 +1894,60 @@
     panel.classList.remove('busy', 'done', 'warn', 'idle');
     panel.classList.add(state || 'idle');
   }
-  /** Une fois le géocodage terminé à 100 % : masque le bandeau, garde un lien d’échecs. */
+  /** Une fois le géocodage terminé : masque le bandeau haut (échecs → volet #map-geo-fails-banner). */
   function collapseGeoProgressIfDone(opts) {
     opts = opts || {};
     var panel = $('map-geo-progress');
     if (!panel) return;
-    var prog = MAP_STATE.geocodeProgress || {};
-    var fails = Number(prog.fails) || 0;
     var done = !!opts.doneMsg && !MAP_STATE.geocodeBusy;
     if (!done) {
       panel.classList.remove('collapsed', 'no-fails');
       return;
     }
-    panel.classList.add('collapsed');
-    if (fails > 0) panel.classList.remove('no-fails');
-    else panel.classList.add('no-fails');
+    panel.classList.add('collapsed', 'no-fails');
+    try { syncMapFailsBanner(); } catch (eF) {}
     try { onMapChromeHeightChanged(); } catch (e) {}
+  }
+  /** Bandeau « N adresses introuvables » dans le volet, juste au-dessus de l’alerte immat. sans fiche. */
+  function syncMapFailsBanner() {
+    var btn = $('map-geo-fails-banner');
+    var wrap = $('map-quality-alerts');
+    if (!btn) return;
+    var fails = 0;
+    try { fails = failedAddresses().length; } catch (e0) { fails = 0; }
+    if (!fails) {
+      var progF = Number((MAP_STATE.geocodeProgress || {}).fails) || 0;
+      if (progF > 0) fails = progF;
+    }
+    var show = fails > 0 && !MAP_STATE.geocodeBusy;
+    if (show) {
+      btn.innerHTML = fails + ' adresse' + (fails > 1 ? 's' : '') + ' introuvable' + (fails > 1 ? 's' : '')
+        + '<span class="map-fails-sub">Cliquez pour afficher la liste · corriger les adresses</span>';
+      btn.classList.add('show');
+      if (wrap) wrap.classList.add('has-fails');
+      if (!btn._wired) {
+        btn._wired = true;
+        btn.onclick = function () {
+          if (MAP_STATE.sheetHeight === 'low') {
+            MAP_STATE.sheetHeight = 'mid';
+            syncSheetHeight();
+            persistMapWorkView();
+          }
+          if (MAP_STATE.sheetTab !== 'list') {
+            MAP_STATE.sheetTab = 'list';
+            syncSheetTabUi();
+            persistMapWorkView();
+            try { if (typeof renderTours === 'function') renderTours(); } catch (eT) {}
+          }
+          renderFailList();
+          scrollToFailList();
+        };
+      }
+    } else {
+      btn.classList.remove('show');
+      btn.innerHTML = '';
+      if (wrap) wrap.classList.remove('has-fails');
+    }
   }
   function scrollToFailList() {
     var box = $('map-fail-list');
@@ -2060,7 +2098,6 @@
     var pctEl = $('map-geo-pct');
     var countEl = $('map-geo-count');
     var etaEl = $('map-geo-eta');
-    var failBtn = $('map-geo-fails-link');
     var prog = MAP_STATE.geocodeProgress || {};
     var total = Number(prog.total) || 0;
     var done = Number(prog.done) || 0;
@@ -2128,27 +2165,8 @@
       }
     }
 
-    if (failBtn) {
-      if (fails > 0 && (opts.doneMsg || !MAP_STATE.geocodeBusy)) {
-        failBtn.textContent = fails + ' adresse' + (fails > 1 ? 's' : '') + ' introuvable' + (fails > 1 ? 's' : '');
-        failBtn.classList.add('show');
-        if (!failBtn._wired) {
-          failBtn._wired = true;
-          failBtn.onclick = function () {
-            // Ouvre le volet pour voir la liste d’échecs
-            if (MAP_STATE.sheetHeight === 'low') {
-              MAP_STATE.sheetHeight = 'mid';
-              syncSheetHeight();
-              persistMapWorkView();
-            }
-            renderFailList();
-            scrollToFailList();
-          };
-        }
-      } else {
-        failBtn.classList.remove('show');
-      }
-    }
+    // Bandeau échecs dans le volet (#map-geo-fails-banner), plus dans l’en-tête
+    try { syncMapFailsBanner(); } catch (eSyncF) {}
     collapseGeoProgressIfDone(opts);
   }
 
@@ -2768,6 +2786,7 @@
     var el = $('map-geo-status');
     if (el) {
       el.textContent = MAP_STATE.geoMsg;
+      el.title = MAP_STATE.geoMsg || 'Statut position';
       el.style.color = isErr ? 'var(--red)' : 'var(--text3)';
     }
   }
@@ -3828,11 +3847,14 @@
     var kpi = $('map-sheet-kpi');
     var showListChrome = tab === 'list';
     if (kpi) kpi.style.display = showListChrome ? '' : 'none';
+    var qa = $('map-quality-alerts');
+    if (qa) qa.style.display = showListChrome ? '' : 'none';
     // Filtres : feuille modale (plus dans le volet)
     var legacyToursBtn = $('map-tours-filters-toggle');
     if (legacyToursBtn) legacyToursBtn.style.display = 'none';
     syncExtentFiltersUi();
     syncFiltersPopoverUi();
+    try { if (showListChrome) syncMapFailsBanner(); } catch (eQa) {}
   }
   function syncExtentFiltersUi() {
     var bar = $('map-extent-bar');
@@ -4356,6 +4378,7 @@
     syncUnifiedFiltersButton();
     syncSheetHeight();
     publishSheetCssVar();
+    try { syncMapFailsBanner(); } catch (eFails) {}
     try { positionMapDetailPanel(); } catch (ePos) {}
     try { syncContourFromSheet(); } catch (eC) {}
     // Finalise révélation ligne après rebuild liste
@@ -4377,6 +4400,7 @@
       }
     } catch (eEns) {}
   };
+  window.v2MapSyncFailsBanner = syncMapFailsBanner;
   window.v2MapSheetPadPx = visibleSheetPadPx;
   window.v2MapCycleSheet = cycleSheetHeight;
   window.v2MapSyncSheet = syncSheetHeight;
