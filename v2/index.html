@@ -484,7 +484,7 @@ input[type=file]{display:none}
     <div id="map-search-wrap">
       <div class="search-bar" style="margin:0;border-radius:0;border-left:none;border-right:none;border-top:none;">
         <span>🔍</span>
-        <input type="text" id="map-search" placeholder="Nom, SIRET / n° id, ou adresse…" autocomplete="off">
+        <input type="text" id="map-search" placeholder="Client, SIRET, n° id, adresse, ville, canton, vendeur…" autocomplete="off">
         <button type="button" class="btn btn-ghost btn-sm" id="map-search-clear" title="Effacer" style="min-width:30px;height:30px;padding:0;border-radius:50%;font-size:13px;line-height:1;">✕</button>
       </div>
       <div id="map-search-dd"></div>
@@ -521,10 +521,6 @@ input[type=file]{display:none}
       <div id="map-sheet-scroll">
         <div id="map-sheet-kpi"></div>
         <div id="map-sel-filter-banner" role="status"></div>
-        <div class="search-bar" style="margin:0;border-radius:0;border-left:none;border-right:none;">
-          <span>🔍</span>
-          <input type="text" id="tours-search" placeholder="Client, ville, canton, vendeur, SIRET…">
-        </div>
         <div id="map-tours-filters">
         <div class="filter-row" id="tours-fpills" style="background:var(--bg2);">
           <div class="fpill active" data-f="all">Tous</div>
@@ -694,7 +690,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-radius-near-001';
+const APP_BUILD='2026-12-06-v2-search-one-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -727,6 +723,35 @@ function parseDate(d){
   const dt=new Date(s); return isNaN(dt)?null:dt.toISOString().split('T')[0];
 }
 function norm(s){return String(s||'').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+/**
+ * Recherche MAP unifiée (barre haute) : nom, SIRET/n° id, adresse, ville (Gémenos/GEMENOS),
+ * canton, vendeur, profil, groupement — accents/casse ignorés.
+ */
+function matchMapSearchQuery(c, qRaw){
+  if(!c)return false;
+  var q=String(qRaw||'').trim();
+  if(!q)return true;
+  var qn=norm(q);
+  if(!qn)return true;
+  var qd=String(q).replace(/\D/g,'');
+  if(qd.length>=3){
+    var dig=[c.siret,c.tva,c.key,c.manualKey,c.id,c._siteKey].map(function(x){return String(x||'').replace(/\D/g,'');}).join('|');
+    if(dig.indexOf(qd)>=0)return true;
+  }
+  var addr=[c.adresse,c.address,c.cp,c.codePostal,c.ville].filter(Boolean).join(' ');
+  var villeDisp=(typeof villeDisplayOf==='function')?villeDisplayOf(c.ville||''):(c.ville||'');
+  var fields=[c.nom,c.ville,villeDisp,c.canton,c.vendeur,c.profil,c.groupement,c.siret,c.tva,addr];
+  for(var i=0;i<fields.length;i++){
+    if(norm(fields[i]).indexOf(qn)>=0)return true;
+  }
+  var vk=villeNormKey(c.ville||'');
+  var qk=villeNormKey(q);
+  // Ville : égalité ou la saisie est un préfixe/fragment de la ville (ex. gemen → Gémenos).
+  // Ne pas inverser (qk contient vk) : « Transport Nantes Sud » ne doit pas matcher tous les Nantes.
+  if(vk&&qk&&(vk===qk||(qk.length>=3&&vk.indexOf(qk)>=0)))return true;
+  return false;
+}
+window.matchMapSearchQuery=matchMapSearchQuery;
 /** Clé de regroupement ville (GEMENOS === Gémenos). Cache par chaîne brute. */
 var _villeNormKeyCache=Object.create(null);
 function villeNormKey(ville){
@@ -5639,6 +5664,8 @@ function bindEvents(){
       }
     }catch(e){}
   });
+  // Barre volet #tours-search retirée (MAP) : la recherche unifiée est #map-search (haut).
+  // Conservé si un écran réintroduit #tours-search.
   safeOn('tours-search','input',function(){toursSearch=this.value;debouncedTours();});
   QA('#tours-fpills .fpill').forEach(function(el){
     el.onclick=function(){
@@ -5686,9 +5713,12 @@ function bindEvents(){
     GF.toursFUrgent='neutral';
     GF.toursFProtocole='neutral';
     if($('tours-search'))$('tours-search').value='';
+    if($('map-search'))$('map-search').value='';
+    try{if(window.v2MapState)window.v2MapState.searchQ='';}catch(eMS){}
     QA('#tours-fpills .fpill').forEach(function(p){p.classList.remove('active');});
     var _fpall=document.querySelector('#tours-fpills .fpill[data-f="all"]');if(_fpall)_fpall.classList.add('active');
     renderTours();
+    try{if(typeof window.v2MapSoftRefresh==='function')window.v2MapSoftRefresh();}catch(eR){}
   });
   safeOn('tours-sort-sel','change',function(){renderTours();});
   safeOn('btn-base-hdr','click',function(){showScreen('more');});
@@ -6982,18 +7012,27 @@ function renderTours(){
   window._toursRenderGen=(window._toursRenderGen||0)+1;
   var gen=window._toursRenderGen;
   const data=buildToursData();
-  const search=toursSearch.toLowerCase().trim();
+  // Source unique : toursSearch synchronisé depuis #map-search (MAP)
+  const searchRaw=String(toursSearch||'').trim();
+  const search=searchRaw.toLowerCase();
   // KPI / carte : filtrés par étendue (canton/rayon/tout). Liste MAP : TOUS les cantons.
   var extentFilter=null;
   if(onMap&&typeof window.v2MapPassesSheetExtent==='function')extentFilter=window.v2MapPassesSheetExtent;
+  function _rowMatchesUnifiedSearch(c){
+    if(!searchRaw)return true;
+    if(typeof matchMapSearchQuery==='function')return matchMapSearchQuery(c, searchRaw);
+    return [c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(search);
+  }
   var baseRowsSites=data.filter(function(c){
     if(!(passesToursExclusions(c)&&_toursSecondaryVisible(c,'')&&(!extentFilter||extentFilter(c))))return false;
     if(onMap&&typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
+    if(!_rowMatchesUnifiedSearch(c))return false;
     return true;
   });
   var baseRowsImmat=data.filter(function(c){
     if(!(passesToursExclusions(c)&&_toursRowForImmatKpi(c)&&(!extentFilter||extentFilter(c))))return false;
     if(onMap&&typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
+    if(!_rowMatchesUnifiedSearch(c))return false;
     return true;
   });
   var kpiBase=_toursKpiFromRows(baseRowsImmat);
@@ -7005,7 +7044,7 @@ function renderTours(){
     if(!onMap&&extentFilter&&!extentFilter(c))return false;
     // MAP : masquer les sites sans aucune adresse de prospection OUI
     if(onMap&&typeof clientHasMapProspectionAddress==='function'&&!clientHasMapProspectionAddress(c,c._siteKey||makeSiteKey(c)))return false;
-    if(search){const q=search;if(![c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(q))return false;}
+    if(!_rowMatchesUnifiedSearch(c))return false;
     return passesToursFpill(c,f);
   });
   updateToursMaskButtons();
@@ -8982,13 +9021,16 @@ function getMarcheParcVehicles(){
 }
 function getToursShownRowsForParc(){
   var data=buildToursData();
-  var search=String(typeof toursSearch!=='undefined'?toursSearch:(window.toursSearch||'')).toLowerCase().trim();
+  var searchRaw=String(typeof toursSearch!=='undefined'?toursSearch:(window.toursSearch||'')).trim();
   var f=typeof toursF!=='undefined'?toursF:(window.toursF||'all');
   if(f==='orphan_immat'||f==='non_possessed')f='all';
   return data.filter(function(c){
     if(typeof passesToursExclusions==='function'&&!passesToursExclusions(c))return false;
     if(typeof _toursRowForImmatKpi==='function'&&!_toursRowForImmatKpi(c))return false;
-    if(search&&![c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(search))return false;
+    if(searchRaw){
+      if(typeof matchMapSearchQuery==='function'){ if(!matchMapSearchQuery(c, searchRaw))return false; }
+      else if(![c.nom,c.ville,c.canton,c.vendeur,c.profil,c.tva,c.siret,c.groupement].join(' ').toLowerCase().includes(searchRaw.toLowerCase()))return false;
+    }
     return passesToursFpill(c,f);
   });
 }
@@ -20811,7 +20853,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-radius-near-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-search-one-001"></script>
 
 </body>
 </html>
