@@ -9,17 +9,18 @@
   var MAP_STATE = {
     radiusKm: 10,
     searchQ: '',
+    // profil / vendeur / planMask : retirés (Alain) — remplacés par multi GF + Plan bleu
     profil: '',
     vendeur: '',
-    actifs: 'all',
-    // Tri-états comme Tournées: neutral → exclude → only → neutral
-    planMask: 'neutral',
-    // Projet tri-état: ON = avec projet (en cours/futur), OFF = sans projet
+    // Défaut prospection : actifs seulement (ex-masque liste INACTIFS OFF)
+    actifs: 'actifs',
+    planMask: 'neutral', // legacy ignoré
+    // Projet tri-état global (#map-filter-projet) : hasProjetFilter (année/futur) + open
     projetMask: 'neutral',
     // Filtre visite cumulable: [] = tous ; sinon clés visite|a_visiter|ne_pas
     visitFilter: [],
-    // Étendue carte: canton (défaut) | radius | all
-    mapExtent: 'canton',
+    // Étendue carte: radius (défaut) | all — « canton » seulement via « Voir carte »
+    mapExtent: 'radius',
     myCanton: null,
     /** Canton affiché sur la carte (bouton « Voir sur la carte ») ; null = myCanton GPS. */
     mapFocusCanton: null,
@@ -29,10 +30,14 @@
     contourMask: null,
     contourBusy: false,
     contourToken: 0,
-    sheetTab: 'list', // list | near
+    sheetTab: 'list', // onglet Proximité retiré
     sheetHeight: 'low', // low (défaut terrain) | mid | full
     mapExtentFiltersOpen: false,
     toursFiltersOpen: false,
+    _distCacheGen: 0,
+    _clientDistCache: null,
+    _pinPassCache: null,
+    _lastProxListAt: 0,
     follow: false,
     myLat: null,
     myLng: null,
@@ -309,10 +314,52 @@
   function clientHasProjet(c, sk) {
     sk = sk || siteKeyOf(c);
     try {
-      if (typeof hasOpenProject === 'function' && hasOpenProject(c.tva, sk)) return true;
-      if (typeof hasProjetFilter === 'function' && hasProjetFilter(c.tva, sk)) return true;
+      // Règle la plus complète : filtre année / futur, puis projet ouvert
+      if (typeof hasProjetFilter === 'function' && hasProjetFilter(c && c.tva, sk)) return true;
+      if (typeof hasOpenProject === 'function' && hasOpenProject(c && c.tva, sk)) return true;
+      if (c && (c.hasProjetAnnee || c.hasProjet)) return true;
     } catch (e) {}
     return false;
+  }
+
+  /** Distance client → ref (km), cache par site + ref arrondie. */
+  function clientDistKm(c, ref) {
+    var lat0 = ref && ref.lat != null ? +ref.lat : null;
+    var lng0 = ref && ref.lng != null ? +ref.lng : null;
+    if (lat0 == null || lng0 == null) {
+      if (MAP_STATE.searchActive && MAP_STATE.searchLat != null && MAP_STATE.searchLng != null) {
+        lat0 = +MAP_STATE.searchLat; lng0 = +MAP_STATE.searchLng;
+      } else if (MAP_STATE.myLat != null && MAP_STATE.myLng != null) {
+        lat0 = +MAP_STATE.myLat; lng0 = +MAP_STATE.myLng;
+      }
+    }
+    if (lat0 == null || lng0 == null || !isFinite(lat0) || !isFinite(lng0)) return Infinity;
+    var sk = siteKeyOf(c) || '';
+    var ck = sk + '|' + lat0.toFixed(4) + '|' + lng0.toFixed(4) + '|' + (MAP_STATE._distCacheGen || 0);
+    if (!MAP_STATE._clientDistCache) MAP_STATE._clientDistCache = {};
+    if (MAP_STATE._clientDistCache[ck] != null) return MAP_STATE._clientDistCache[ck];
+    var lat = c && c.geoLat, lng = c && c.geoLng;
+    if (lat == null || lng == null) {
+      try {
+        var cache = getGeoCache();
+        var g = cache['site:' + sk] || cache[sk];
+        if (g && g.status === 'ok') { lat = +g.lat; lng = +g.lng; }
+      } catch (eG) {}
+    }
+    var d = Infinity;
+    if (lat != null && lng != null && isFinite(+lat) && isFinite(+lng)) {
+      d = haversineKm(lat0, lng0, +lat, +lng);
+    }
+    MAP_STATE._clientDistCache[ck] = d;
+    var keys = Object.keys(MAP_STATE._clientDistCache);
+    if (keys.length > 4000) {
+      for (var i = 0; i < 1000; i++) delete MAP_STATE._clientDistCache[keys[i]];
+    }
+    return d;
+  }
+
+  function invalidatePinPassCache() {
+    MAP_STATE._pinPassCache = null;
   }
 
   function clientPasProjet(c, sk) {
@@ -418,19 +465,67 @@
   }
 
   function passesFilters(c) {
-    if (MAP_STATE.profil && String(c.profil || '') !== String(MAP_STATE.profil)) return false;
-    if (MAP_STATE.vendeur && String(c.vendeur || '') !== String(MAP_STATE.vendeur)) return false;
+    // Un seul état : même pipeline que liste + KPI (passesUnifiedMapClient)
+    try {
+      if (typeof buildToursData === 'function' && typeof passesUnifiedMapClient === 'function') {
+        var vk = '';
+        try {
+          vk = (typeof _toursDataCacheKeyFn === 'function' ? _toursDataCacheKeyFn() : '')
+            + '|a:' + (MAP_STATE.actifs || 'actifs')
+            + '|p:' + (MAP_STATE.projetMask || 'neutral')
+            + '|v:' + (MAP_STATE.visitFilter || []).join(',');
+        } catch (eK) { vk = String(Date.now()); }
+        if (!MAP_STATE._pinPassCache || MAP_STATE._pinPassCache.key !== vk) {
+          var set = Object.create(null);
+          var rows = buildToursData() || [];
+          for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            if (!r) continue;
+            if (passesUnifiedMapClient(r)) {
+              var k = r._siteKey || siteKeyOf(r);
+              if (k) set[k] = 1;
+            }
+          }
+          MAP_STATE._pinPassCache = { key: vk, set: set };
+        }
+        var sk0 = siteKeyOf(c);
+        return !!(sk0 && MAP_STATE._pinPassCache.set[sk0]);
+      }
+    } catch (eU) {}
+    // Fallback local si tours pas encore prêt
     var st = statusOfClient(c);
-    if (MAP_STATE.actifs === 'actifs' && st.key === 'inactif') return false;
-    if (MAP_STATE.actifs === 'inactifs' && st.key !== 'inactif') return false;
+    var act = MAP_STATE.actifs || 'actifs';
+    if (act === 'actifs' && st.key === 'inactif') return false;
+    if (act === 'inactifs' && st.key !== 'inactif') return false;
     var sk = siteKeyOf(c);
-    if (!passesTriMask(MAP_STATE.planMask, clientInPlan(sk))) return false;
+    try {
+      var planSt = (typeof GF !== 'undefined' && GF.toursMaskPlanInclus) || 'neutral';
+      if (!passesTriMask(planSt, clientInPlan(sk))) return false;
+    } catch (eP) {}
     if (!passesTriMask(MAP_STATE.projetMask, clientHasProjet(c, sk))) return false;
     var vf = MAP_STATE.visitFilter || [];
     if (vf.length) {
       var v = visitOfClient(c, sk);
       if (vf.indexOf(v.key) < 0) return false;
     }
+    try {
+      if (typeof GF === 'object' && Array.isArray(GF.cbToursProfils) && GF.cbToursProfils.length) {
+        var pn = String(c.profil || '').trim();
+        var okP = GF.cbToursProfils.some(function (a) {
+          a = String(a || '').trim();
+          if (!a) return false;
+          try { return typeof norm === 'function' ? norm(a) === norm(pn) : a === pn; } catch (e) { return a === pn; }
+        });
+        if (!okP) return false;
+      }
+      if (typeof GF === 'object' && Array.isArray(GF.vendeursTours) && GF.vendeursTours.length) {
+        var vn = String(c.vendeur || '');
+        var okV = GF.vendeursTours.some(function (v2) {
+          try { return typeof nrm === 'function' ? nrm(v2) === nrm(vn) : String(v2) === vn; } catch (e) { return String(v2) === vn; }
+        });
+        if (!okV) return false;
+      }
+    } catch (eF) {}
     return true;
   }
 
@@ -1196,6 +1291,7 @@
       MAP_STATE.actifs = 'all';
       MAP_STATE.profil = '';
       MAP_STATE.vendeur = '';
+      invalidatePinPassCache();
       persistMapWorkView();
     } catch (eM) {}
     try {
@@ -1203,8 +1299,6 @@
         if (typeof ensureToursMaskTriState === 'function') ensureToursMaskTriState();
         GF.toursMaskExclus = 'neutral';
         GF.toursMaskAccessible = 'neutral';
-        GF.toursMaskInactifs = 'neutral';
-        GF.toursMaskProjets = 'neutral';
         GF.toursMaskSitesSec = 'neutral';
         GF.toursMaskSansFiche = 'neutral';
         GF.toursMaskPlanInclus = 'neutral';
@@ -1212,6 +1306,7 @@
         GF.toursFProtocole = 'neutral';
         GF.toursTypeFilter = 'tous';
         GF.masquerFlotteNationaleTours = false;
+        if (Array.isArray(GF.vendeursTours)) GF.vendeursTours = [];
       }
       if (typeof toursF !== 'undefined') toursF = 'all';
       if (typeof toursSearch !== 'undefined') toursSearch = '';
@@ -2799,10 +2894,21 @@
     var cantTxt = MAP_STATE.myCanton ? (' · ' + MAP_STATE.myCanton) : '';
     setGeoMsg('Position OK (±' + Math.round(MAP_STATE.myAcc) + ' m)' + cantTxt, false);
     updateMeMarker();
-    renderNearLists();
+    // Near tab retiré — pas de renderNearLists à chaque tick GPS
+    var now = Date.now();
+    var followOn = !!MAP_STATE.follow;
+    var minGap = followOn ? 8000 : 2500;
+    var due = !MAP_STATE._lastProxListAt || (now - MAP_STATE._lastProxListAt) >= minGap;
     if (prevCant !== MAP_STATE.myCanton) {
       refreshMapMarkers();
-      if (typeof renderTours === 'function' && isMapScreenActive()) {
+      due = true;
+    }
+    if (due && typeof renderTours === 'function' && isMapScreenActive()) {
+      MAP_STATE._lastProxListAt = now;
+      MAP_STATE._distCacheGen = (MAP_STATE._distCacheGen || 0) + 1;
+      var sortEl = $('tours-sort-sel');
+      // Recalcule distances / tri Proximité sans boucler à chaque tick Suivi
+      if (!followOn || (sortEl && sortEl.value === 'proximite') || prevCant !== MAP_STATE.myCanton) {
         try { renderTours(); } catch (eT) {}
       }
     }
@@ -3524,7 +3630,7 @@
     if (!el) return;
     var st = state || 'neutral';
     el.textContent = baseLabel + triMaskLabel(st);
-    el.className = (id === 'map-filter-plan' || id === 'map-filter-projet' ? 'btn btn-sm' : 'gf-chip')
+    el.className = (id === 'map-filter-projet' || id === 'btn-mask-plan-pv' ? 'btn btn-sm' : 'gf-chip')
       + (st === 'exclude' ? ' mask-exclude' : (st === 'only' ? ' mask-only' : ''));
   }
   function syncChipFilterBtns(pairs, selected) {
@@ -3545,24 +3651,8 @@
     ], MAP_STATE.visitFilter);
   }
   function fillFilterOptions() {
-    var profilSel = $('map-filter-profil'), vendSel = $('map-filter-vendeur');
-    if (profilSel) {
-      var cur = MAP_STATE.profil, profils = [];
-      try { profils = typeof getDistinctProfils === 'function' ? getDistinctProfils() : []; } catch (e) {}
-      profilSel.innerHTML = '<option value="">Tous types</option>' + profils.map(function (p) {
-        return '<option value="' + esc(p) + '"' + (p === cur ? ' selected' : '') + '>' + esc(p) + '</option>';
-      }).join('');
-    }
-    if (vendSel) {
-      var curV = MAP_STATE.vendeur, vs = [];
-      try { vs = typeof getDistinctVendeurs === 'function' ? getDistinctVendeurs() : []; } catch (e2) {}
-      vendSel.innerHTML = '<option value="">Tous vendeurs</option>' + vs.map(function (v) {
-        return '<option value="' + esc(v) + '"' + (v === curV ? ' selected' : '') + '>' + esc(v) + '</option>';
-      }).join('');
-    }
-    var act = $('map-filter-actifs'); if (act) act.value = MAP_STATE.actifs || 'all';
-    // Ancien <select id="map-filter-radius"> retiré (popover chip Rayon)
-    syncTriMaskBtn('map-filter-plan', MAP_STATE.planMask, 'Plan');
+    // Selects profil/vendeur/plan blanc retirés — multi GF + Plan bleu
+    var act = $('map-filter-actifs'); if (act) act.value = MAP_STATE.actifs || 'actifs';
     syncTriMaskBtn('map-filter-projet', MAP_STATE.projetMask, 'Projet');
     syncVisitFilterBtns();
     syncExtentButtons();
@@ -3571,18 +3661,19 @@
     try {
       var st = getSettings();
       if (!st.workViews) st.workViews = {};
+      // Ne plus écrire profil / vendeur / planMask / sheetTab near (filtres supprimés)
+      var extent = MAP_STATE.mapExtent === 'all' ? 'all' : 'radius';
+      // « Voir carte » (canton) : on persiste radius pour le prochain démarrage
+      if (MAP_STATE.mapExtent === 'canton') extent = 'radius';
       st.workViews.map = {
         radiusKm: MAP_STATE.radiusKm,
-        profil: MAP_STATE.profil,
-        vendeur: MAP_STATE.vendeur,
-        actifs: MAP_STATE.actifs,
-        planMask: MAP_STATE.planMask,
+        actifs: MAP_STATE.actifs || 'actifs',
         projetMask: MAP_STATE.projetMask,
         visitFilter: (MAP_STATE.visitFilter || []).slice(),
         panelMeOpen: MAP_STATE.panelMeOpen,
         panelSearchOpen: MAP_STATE.panelSearchOpen,
-        mapExtent: MAP_STATE.mapExtent || 'canton',
-        sheetTab: MAP_STATE.sheetTab || 'list',
+        mapExtent: extent,
+        sheetTab: 'list',
         sheetHeight: MAP_STATE.sheetHeight || 'low',
         mapExtentFiltersOpen: !!MAP_STATE.mapExtentFiltersOpen,
         toursFiltersOpen: !!MAP_STATE.toursFiltersOpen
@@ -3596,13 +3687,10 @@
       var v = st.workViews && st.workViews.map;
       if (!v) return;
       if (v.radiusKm) MAP_STATE.radiusKm = +v.radiusKm || 10;
-      if (v.profil != null) MAP_STATE.profil = String(v.profil);
-      if (v.vendeur != null) MAP_STATE.vendeur = String(v.vendeur);
-      if (v.actifs) MAP_STATE.actifs = String(v.actifs);
-      if (v.planMask) MAP_STATE.planMask = String(v.planMask);
+      // Ignorer anciennes valeurs profil / vendeur / planMask (pas de migration cloud)
+      if (v.actifs === 'actifs' || v.actifs === 'all' || v.actifs === 'inactifs') MAP_STATE.actifs = String(v.actifs);
       if (v.projetMask) MAP_STATE.projetMask = String(v.projetMask);
       else if (Array.isArray(v.projetFilter) && v.projetFilter.length) {
-        // Migration soft map-003 chips → tri-état
         var hasWith = v.projetFilter.indexOf('en_cours') >= 0 || v.projetFilter.indexOf('futur') >= 0;
         var hasSans = v.projetFilter.indexOf('sans') >= 0;
         if (hasWith && !hasSans) MAP_STATE.projetMask = 'only';
@@ -3612,13 +3700,13 @@
       if (Array.isArray(v.visitFilter)) MAP_STATE.visitFilter = v.visitFilter.slice();
       if (v.panelMeOpen != null) MAP_STATE.panelMeOpen = !!v.panelMeOpen;
       if (v.panelSearchOpen != null) MAP_STATE.panelSearchOpen = !!v.panelSearchOpen;
-      if (v.mapExtent === 'canton' || v.mapExtent === 'radius' || v.mapExtent === 'all') MAP_STATE.mapExtent = v.mapExtent;
-      if (v.sheetTab === 'list' || v.sheetTab === 'near') MAP_STATE.sheetTab = v.sheetTab;
-      // Mémorise la hauteur seulement si l'utilisateur l'a déjà changée (présente en storage)
+      // Migration : ancien « Mon canton » → Rayon (km déjà persisté)
+      if (v.mapExtent === 'all') MAP_STATE.mapExtent = 'all';
+      else MAP_STATE.mapExtent = 'radius';
+      MAP_STATE.sheetTab = 'list';
       if (v.sheetHeight === 'low' || v.sheetHeight === 'mid' || v.sheetHeight === 'full') MAP_STATE.sheetHeight = v.sheetHeight;
       if (v.toursFiltersOpen != null) MAP_STATE.toursFiltersOpen = !!v.toursFiltersOpen;
       else if (v.mapExtentFiltersOpen != null) MAP_STATE.toursFiltersOpen = !!v.mapExtentFiltersOpen;
-      // Un seul panneau : les deux flags restent alignés
       MAP_STATE.mapExtentFiltersOpen = !!MAP_STATE.toursFiltersOpen;
     } catch (e) {}
   }
@@ -3626,18 +3714,14 @@
   /** Options distance (mêmes valeurs que l’ancien <select> Proximité). */
   var RADIUS_KM_OPTS = [5, 10, 25, 50];
   function syncExtentButtons() {
-    ['canton', 'radius', 'all'].forEach(function (ext) {
+    ['radius', 'all'].forEach(function (ext) {
       var el = $('map-extent-' + ext);
       if (!el) return;
-      el.className = 'gf-chip map-extent-keep' + (MAP_STATE.mapExtent === ext ? ' on' : '');
+      var on = MAP_STATE.mapExtent === ext || (ext === 'radius' && MAP_STATE.mapExtent === 'canton');
+      el.className = 'gf-chip map-extent-keep' + (on ? ' on' : '');
     });
     var cantBtn = $('map-extent-canton');
-    if (cantBtn) {
-      var focus = MAP_STATE.mapFocusCanton;
-      var mine = MAP_STATE.myCanton;
-      if (focus && focus !== mine) cantBtn.textContent = 'Canton · ' + focus;
-      else cantBtn.textContent = 'Mon canton';
-    }
+    if (cantBtn) cantBtn.style.display = 'none';
     var radBtn = $('map-extent-radius');
     if (radBtn) {
       var km = MAP_STATE.radiusKm || 10;
@@ -3717,21 +3801,16 @@
     var n = 0;
     try {
       if ((MAP_STATE.visitFilter || []).length) n += MAP_STATE.visitFilter.length;
-      if (MAP_STATE.planMask && MAP_STATE.planMask !== 'neutral') n++;
       if (MAP_STATE.projetMask && MAP_STATE.projetMask !== 'neutral') n++;
-      if (MAP_STATE.profil) n++;
-      if (MAP_STATE.vendeur) n++;
-      if (MAP_STATE.actifs && MAP_STATE.actifs !== 'all') n++;
+      // Défaut prospection = actifs → compte si élargi / restreint autrement
+      if (MAP_STATE.actifs && MAP_STATE.actifs !== 'actifs') n++;
     } catch (eM) {}
     try {
-      // GF est un const lexical (pas window.GF) — ne pas écraser avec {}
       var GFref = (typeof GF !== 'undefined' && GF) ? GF : (window.GF || {});
       var defaults = {
         toursMaskExclus: 'exclude',
         toursMaskAccessible: 'exclude',
-        toursMaskInactifs: 'exclude',
         toursMaskSitesSec: 'exclude',
-        toursMaskProjets: 'neutral',
         toursMaskSansFiche: 'neutral',
         toursMaskPlanInclus: 'neutral',
         toursFUrgent: 'neutral',
@@ -3744,8 +3823,17 @@
       });
       if (GFref.masquerFlotteNationaleTours) n++;
       if (typeof toursF !== 'undefined' && toursF && toursF !== 'all') n++;
+      if (Array.isArray(GFref.vendeursTours) && GFref.vendeursTours.length) n++;
       if (Array.isArray(GFref.cbToursProfils) && GFref.cbToursProfils.length) {
-        // profils multi : compte comme actif seulement si restreint vs défaut résolu — ignore si null défaut
+        try {
+          var defP = (typeof resolveDefaultToursProfils === 'function') ? resolveDefaultToursProfils() : null;
+          if (!defP || defP.length !== GFref.cbToursProfils.length) n++;
+          else {
+            var a = GFref.cbToursProfils.slice().sort().join('|');
+            var b = defP.slice().sort().join('|');
+            if (a !== b) n++;
+          }
+        } catch (ePr) { n++; }
       }
     } catch (eG) {}
     return n;
@@ -3802,15 +3890,14 @@
       if (typeof GF !== 'undefined') {
         GF.toursMaskExclus = 'exclude';
         GF.toursMaskAccessible = 'exclude';
-        GF.toursMaskInactifs = 'exclude';
         GF.toursMaskSitesSec = 'exclude';
-        GF.toursMaskProjets = 'neutral';
         GF.toursMaskSansFiche = 'neutral';
         GF.toursMaskPlanInclus = 'neutral';
         GF.toursFUrgent = 'neutral';
         GF.toursFProtocole = 'neutral';
         GF.toursTypeFilter = 'tous';
         GF.masquerFlotteNationaleTours = false;
+        if (Array.isArray(GF.vendeursTours)) GF.vendeursTours = [];
       }
       if (typeof toursF !== 'undefined') toursF = 'all';
     } catch (eG) {}
@@ -3819,7 +3906,8 @@
     MAP_STATE.projetMask = 'neutral';
     MAP_STATE.profil = '';
     MAP_STATE.vendeur = '';
-    MAP_STATE.actifs = 'all';
+    MAP_STATE.actifs = 'actifs';
+    invalidatePinPassCache();
     try {
       Array.prototype.forEach.call(document.querySelectorAll('#tours-fpills .fpill'), function (p) {
         p.classList.toggle('active', (p.getAttribute('data-f') || '') === 'all');
@@ -3837,24 +3925,22 @@
     syncUnifiedFiltersButton();
   }
   function syncSheetTabUi() {
-    var listBtn = $('map-sheet-tab-list'), nearBtn = $('map-sheet-tab-near');
+    MAP_STATE.sheetTab = 'list';
     var listWrap = $('map-sheet-list'), nearWrap = $('map-near-wrap');
-    var tab = MAP_STATE.sheetTab || 'list';
-    if (listBtn) listBtn.className = 'gf-chip' + (tab === 'list' ? ' on' : '');
-    if (nearBtn) nearBtn.className = 'gf-chip' + (tab === 'near' ? ' on' : '');
-    if (listWrap) listWrap.style.display = tab === 'list' ? '' : 'none';
-    if (nearWrap) nearWrap.style.display = tab === 'near' ? '' : 'none';
+    if (listWrap) listWrap.style.display = '';
+    if (nearWrap) {
+      nearWrap.style.display = 'none';
+      nearWrap.setAttribute('aria-hidden', 'true');
+    }
     var kpi = $('map-sheet-kpi');
-    var showListChrome = tab === 'list';
-    if (kpi) kpi.style.display = showListChrome ? '' : 'none';
+    if (kpi) kpi.style.display = '';
     var qa = $('map-quality-alerts');
-    if (qa) qa.style.display = showListChrome ? '' : 'none';
-    // Filtres : feuille modale (plus dans le volet)
+    if (qa) qa.style.display = '';
     var legacyToursBtn = $('map-tours-filters-toggle');
     if (legacyToursBtn) legacyToursBtn.style.display = 'none';
     syncExtentFiltersUi();
     syncFiltersPopoverUi();
-    try { if (showListChrome) syncMapFailsBanner(); } catch (eQa) {}
+    try { syncMapFailsBanner(); } catch (eQa) {}
   }
   function syncExtentFiltersUi() {
     var bar = $('map-extent-bar');
@@ -3895,14 +3981,12 @@
       else if (t.id === 'map-btn-geocode' || (t.closest && t.closest('#map-btn-geocode'))) runGeocodeBatch(true);
       else if (t.id === 'map-btn-clear-search' || (t.closest && t.closest('#map-btn-clear-search'))) clearSearchFocus(true);
       else if (t.id === 'map-search-clear' || (t.closest && t.closest('#map-search-clear'))) clearSearchFocus(true);
-      else if (t.id === 'map-filter-plan' || (t.closest && t.closest('#map-filter-plan'))) {
-        MAP_STATE.planMask = cycleTriMask(MAP_STATE.planMask || 'neutral');
-        persistMapWorkView();
-        refreshAll();
-      } else if (t.id === 'map-filter-projet' || (t.closest && t.closest('#map-filter-projet'))) {
+      else if (t.id === 'map-filter-projet' || (t.closest && t.closest('#map-filter-projet'))) {
         MAP_STATE.projetMask = cycleTriMask(MAP_STATE.projetMask || 'neutral');
+        invalidatePinPassCache();
         persistMapWorkView();
         refreshAll();
+        try { if (typeof renderTours === 'function') renderTours(); } catch (ePr) {}
       } else if (t.id === 'map-filter-visite' || t.id === 'map-filter-a-visiter' || t.id === 'map-filter-ne-pas'
         || (t.closest && (t.closest('#map-filter-visite') || t.closest('#map-filter-a-visiter') || t.closest('#map-filter-ne-pas')))) {
         var btn = t.id && t.dataset && t.dataset.visit ? t : (t.closest && t.closest('[data-visit]'));
@@ -3912,27 +3996,19 @@
           var ix = vf.indexOf(key);
           if (ix >= 0) vf.splice(ix, 1); else vf.push(key);
           MAP_STATE.visitFilter = vf;
+          invalidatePinPassCache();
           persistMapWorkView();
           refreshAll();
+          try { if (typeof renderTours === 'function') renderTours(); } catch (eVf) {}
         }
-      } else if (t.id === 'map-acc-me' || (t.closest && t.closest('#map-acc-me'))) {
-        MAP_STATE.panelMeOpen = !MAP_STATE.panelMeOpen;
-        syncAccordionUi();
-        persistMapWorkView();
-      } else if (t.id === 'map-acc-search' || (t.closest && t.closest('#map-acc-search'))) {
-        MAP_STATE.panelSearchOpen = !MAP_STATE.panelSearchOpen;
-        syncAccordionUi();
-        persistMapWorkView();
       } else if (t.id === 'map-radius-popover-close' || (t.closest && t.closest('#map-radius-popover-close'))) {
         closeRadiusPopover();
       } else if (t.closest && t.closest('#map-radius-opts') && t.closest('[data-radius-km]')) {
         var opt = t.closest('[data-radius-km]');
         applyRadiusKm(opt.getAttribute('data-radius-km'));
       } else if (t.id === 'map-radius-popover-ov') {
-        // Tap extérieur (overlay) — pas le contenu popover
         closeRadiusPopover();
       } else if (t.id === 'map-extent-radius' || (t.closest && t.closest('#map-extent-radius'))) {
-        // Active mode Rayon + ouvre (ou rouvre) le choix de distance
         MAP_STATE.mapExtent = 'radius';
         clearMapFocusCanton();
         clearMapContour();
@@ -3941,42 +4017,16 @@
         refreshAll();
         if (typeof renderTours === 'function') try { renderTours(); } catch (eExtR) {}
         openRadiusPopover();
-      } else if (t.id === 'map-extent-canton' || t.id === 'map-extent-all'
-        || (t.closest && (t.closest('#map-extent-canton') || t.closest('#map-extent-all')))) {
+      } else if (t.id === 'map-extent-all'
+        || (t.closest && t.closest('#map-extent-all'))) {
         closeRadiusPopover();
-        var extBtn = (t.dataset && t.dataset.extent) ? t : (t.closest && t.closest('[data-extent]'));
-        var ext = extBtn && extBtn.getAttribute('data-extent');
-        if (ext) {
-          MAP_STATE.mapExtent = ext;
-          if (ext === 'canton') {
-            clearMapFocusCanton();
-            resolveMyCanton();
-          } else if (ext === 'all') {
-            clearMapFocusCanton();
-            clearMapContour();
-          }
-          persistMapWorkView();
-          syncExtentButtons();
-          refreshAll();
-          if (typeof renderTours === 'function') try { renderTours(); } catch (eExt) {}
-        }
-      } else if (t.id === 'map-sheet-tab-list' || t.id === 'map-sheet-tab-near'
-        || (t.closest && (t.closest('#map-sheet-tab-list') || t.closest('#map-sheet-tab-near')))) {
-        var tabBtn = (t.dataset && t.dataset.sheetTab) ? t : (t.closest && t.closest('[data-sheet-tab]'));
-        var tab = tabBtn && tabBtn.getAttribute('data-sheet-tab');
-        if (tab) {
-          MAP_STATE.sheetTab = tab;
-          // Onglet Proximité : volet ≥ mid pour voir les listes
-          if (tab === 'near' && MAP_STATE.sheetHeight === 'low') {
-            MAP_STATE.sheetHeight = 'mid';
-            syncSheetHeight();
-            onMapChromeHeightChanged();
-          }
-          syncSheetTabUi();
-          persistMapWorkView();
-          if (tab === 'near') renderNearLists();
-          else if (typeof renderTours === 'function') try { renderTours(); } catch (eTab) {}
-        }
+        MAP_STATE.mapExtent = 'all';
+        clearMapFocusCanton();
+        clearMapContour();
+        persistMapWorkView();
+        syncExtentButtons();
+        refreshAll();
+        if (typeof renderTours === 'function') try { renderTours(); } catch (eExt) {}
       } else if (t.id === 'map-sheet-handle' || (t.closest && t.closest('#map-sheet-handle'))) {
         cycleSheetHeight();
       } else if (t.id === 'map-filters-popover-close' || t.id === 'map-filters-done'
@@ -4029,18 +4079,19 @@
     document.addEventListener('change', function (e) {
       var t = e.target;
       if (!t || !t.id) return;
-      if (t.id === 'map-filter-profil') {
-        MAP_STATE.profil = t.value || '';
+      if (t.id === 'map-filter-actifs') {
+        MAP_STATE.actifs = t.value || 'actifs';
+        invalidatePinPassCache();
         persistMapWorkView();
         refreshAll();
-      } else if (t.id === 'map-filter-vendeur') {
-        MAP_STATE.vendeur = t.value || '';
-        persistMapWorkView();
-        refreshAll();
-      } else if (t.id === 'map-filter-actifs') {
-        MAP_STATE.actifs = t.value || 'all';
-        persistMapWorkView();
-        refreshAll();
+        try { if (typeof renderTours === 'function') renderTours(); } catch (eA) {}
+        syncUnifiedFiltersButton();
+      } else if (t.id === 'tours-sort-sel') {
+        try {
+          if (typeof window.v2PersistToursWorkView === 'function') window.v2PersistToursWorkView();
+          else if (typeof persistToursWorkView === 'function') persistToursWorkView();
+        } catch (eS) {}
+        try { if (typeof renderTours === 'function') renderTours(); } catch (eR) {}
       }
     });
 
@@ -4090,6 +4141,7 @@
       renderMapScreen();
       return;
     }
+    invalidatePinPassCache();
     refreshAll();
     try { if (typeof renderTours === 'function') renderTours(); } catch (eSheet) {}
     // Ne pas relancer le géocodage pour un simple drapeau (ex. prospection OUI/NON)
@@ -4231,16 +4283,13 @@
     out = out || {};
     out.map = {
       radiusKm: MAP_STATE.radiusKm,
-      profil: MAP_STATE.profil,
-      vendeur: MAP_STATE.vendeur,
-      actifs: MAP_STATE.actifs,
-      planMask: MAP_STATE.planMask,
+      actifs: MAP_STATE.actifs || 'actifs',
       projetMask: MAP_STATE.projetMask,
       visitFilter: (MAP_STATE.visitFilter || []).slice(),
       panelMeOpen: MAP_STATE.panelMeOpen,
       panelSearchOpen: MAP_STATE.panelSearchOpen,
-      mapExtent: MAP_STATE.mapExtent,
-      sheetTab: MAP_STATE.sheetTab,
+      mapExtent: MAP_STATE.mapExtent === 'all' ? 'all' : 'radius',
+      sheetTab: 'list',
       sheetHeight: MAP_STATE.sheetHeight
     };
     return out;
@@ -4343,6 +4392,9 @@
   window.v2MapEnsureLatLngVisible = ensureLatLngInVisibleMap;
   window.v2MapRunGeocode = runGeocodeBatch;
   window.v2MapHaversineKm = haversineKm;
+  window.v2MapClientDistKm = clientDistKm;
+  window.v2MapClientHasProjet = clientHasProjet;
+  window.v2MapInvalidatePinPassCache = invalidatePinPassCache;
   window.v2MapWazeUrl = wazeUrlForAddress;
   window.v2MapPassesSheetExtent = passesSheetExtent;
   window.v2MapCantonDistanceKm = cantonDistanceKm;
