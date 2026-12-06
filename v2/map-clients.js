@@ -576,19 +576,76 @@
     return haversineKm(MAP_STATE.myLat, MAP_STATE.myLng, c.lat, c.lng);
   }
 
+  /** Annule les retries ensureLatLng / zoom client qui combattraient un recadrage canton. */
+  function cancelPinEnsureRetries() {
+    try { MAP_STATE._pinEnsureToken = (MAP_STATE._pinEnsureToken || 0) + 1; } catch (eT) {}
+    try {
+      if (MAP_STATE._lastMapFocus && MAP_STATE._lastMapFocus.kind === 'point') {
+        MAP_STATE._lastMapFocus = null;
+      }
+    } catch (eF) {}
+  }
+
+  /**
+   * Recadre immédiatement sur les pins géocodés du canton (sans attendre le contour API).
+   * Nécessaire si contour lent/échoué, Hors 13, ou après zoom client.
+   */
+  function fitCantonPinBounds(canton, opts) {
+    opts = opts || {};
+    if (!MAP_STATE.map || !window.L) return false;
+    var name = String(canton || '').trim();
+    if (!name) return false;
+    var latlngs = [];
+    try {
+      withCoords(collectMapPoints()).forEach(function (p) {
+        if (p && p.client && cantonOfClient(p.client) === name) {
+          latlngs.push([+p.geo.lat, +p.geo.lng]);
+        }
+      });
+    } catch (eP) {}
+    // Repli : geoLat/geoLng client si cache geo pas encore status=ok (seed / hors rayon)
+    if (!latlngs.length) {
+      try {
+        var clients = (DB && DB.getClients) ? (DB.getClients() || []) : [];
+        clients.forEach(function (c) {
+          if (cantonOfClient(c) !== name) return;
+          var lat = +c.geoLat, lng = +c.geoLng;
+          if (isFinite(lat) && isFinite(lng)) latlngs.push([lat, lng]);
+        });
+      } catch (eC) {}
+    }
+    if (!latlngs.length) return false;
+    var b = null;
+    try { b = window.L.latLngBounds(latlngs); } catch (eB) { b = null; }
+    if (!(b && b.isValid())) return false;
+    var pad = latlngs.length === 1 ? 0.35 : 0.12;
+    fitMapBounds(b.pad(pad), {
+      animate: opts.animate !== false,
+      maxZoom: opts.maxZoom != null ? opts.maxZoom : 14,
+      allowDuringSelect: true,
+      includeDetail: false
+    });
+    return true;
+  }
+
   /**
    * Focus « Voir carte » : contour + pins du canton, SANS filtrer la liste.
    * Re-clic sur le même canton = désélection (retour portée Rayon/Tout).
    * N’écrit plus mapExtent='canton' (cause du bug « un seul canton dans la liste »).
+   * Les pins du canton s’affichent même hors rayon (pointInMapExtent priorise mapFocusCanton).
    */
   function focusMapOnCanton(canton) {
     var name = String(canton || '').trim();
     if (!name) return false;
     if (MAP_STATE.mapFocusCanton === name) {
+      cancelPinEnsureRetries();
       clearMapFocusCanton({ refresh: true, clearContour: true });
       toastSafe('Carte : portée rétablie');
       return false;
     }
+    // Stopper zoom client / ensureLatLng en cours (sinon la carte « ne réagit pas »)
+    cancelPinEnsureRetries();
+    clearClientMapSelection({ hideDetail: true });
     MAP_STATE.mapFocusCanton = name;
     // Garder mapExtent = radius|all (portée voulue) — ne pas passer en 'canton'
     if (MAP_STATE.mapExtent === 'canton') MAP_STATE.mapExtent = 'radius';
@@ -599,7 +656,10 @@
     syncExtentButtons();
     refreshMapMarkers();
     _contourIntent = { kind: 'canton', key: name, open: true };
-    showCantonContour(name, { fit: true });
+    // 1) Fit immédiat sur pins (réactif hors rayon / Hors 13 / contour lent)
+    try { fitCantonPinBounds(name, { animate: true, maxZoom: 14 }); } catch (eFit) {}
+    // 2) Contour communes + refine fit (forceFit ignore le blocage Hors 13)
+    showCantonContour(name, { fit: true, forceFit: true });
     try { if (typeof renderTours === 'function') renderTours(); } catch (eR) {}
     toastSafe('Carte : ' + name);
     return true;
@@ -796,15 +856,18 @@
       } catch (eB) {}
     });
 
-    // Hors 13 : ne pas recentrer sur un canton/ville (cadrage France / points hors 13).
-    // forceFit = intent utilisateur explicite (« Voir carte » / clic contour).
+    // Hors 13 : ne pas recentrer sur un canton/ville (cadrage France / points hors 13),
+    // sauf forceFit = intent utilisateur explicite (« Voir carte » / clic contour).
     var allowFit = opts.fit !== false && (!isHors13Mode() || !!opts.forceFit);
     if (allowFit && bounds && MAP_STATE.map && bounds.isValid()) {
-      MAP_STATE._programmaticView = true;
       try {
-        fitMapBounds(bounds.pad(0.08), { animate: true, maxZoom: 14 });
+        fitMapBounds(bounds.pad(0.08), {
+          animate: true,
+          maxZoom: 14,
+          // Voir carte peut arriver juste après clear sélection — ne pas se faire bloquer
+          allowDuringSelect: !!opts.forceFit
+        });
       } catch (eFit) {}
-      setTimeout(function () { MAP_STATE._programmaticView = false; }, 450);
     }
     return bounds;
   }
@@ -1294,6 +1357,10 @@
     var prev = MAP_STATE.selectedKey;
     MAP_STATE.selectedKey = null;
     MAP_STATE._pendingListReveal = null;
+    // Couper les retries ensureLatLng du zoom client (sinon combat « Voir carte »)
+    if (prev || opts.cancelPinEnsure) {
+      try { MAP_STATE._pinEnsureToken = (MAP_STATE._pinEnsureToken || 0) + 1; } catch (eT) {}
+    }
     hideSamePointPick();
     hideSelFilterBanner();
     clearListRowHighlights();
@@ -5130,6 +5197,7 @@
   window.v2MapPassesSheetExtent = passesSheetExtent;
   window.v2MapCantonDistanceKm = cantonDistanceKm;
   window.v2MapFocusCanton = focusMapOnCanton;
+  window.v2MapFitCantonPinBounds = fitCantonPinBounds;
   window.v2MapClearFocusCanton = clearMapFocusCanton;
   window.v2MapActiveCanton = activeMapCanton;
   window.v2MapMyCanton = function () { return MAP_STATE.myCanton; };
