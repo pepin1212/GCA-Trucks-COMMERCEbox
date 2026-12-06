@@ -686,7 +686,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-prospection-addr-001';
+const APP_BUILD='2026-12-06-v2-pins-fix-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -7387,10 +7387,14 @@ function setSiteEtatProspection(sk,val){
 
 /** Adresse de prospection OUI/NON — absence de valeur = OUI (pas d’écriture massive). */
 function isAdresseProspectionOui(val){
+  if(val===true||val===1)return true;
   if(val===false||val===0)return false;
-  var s=String(val==null?'':val).trim().toLowerCase();
+  if(val==null)return true;
+  var s=String(val).trim().toLowerCase();
   if(!s)return true;
+  if(s==='oui'||s==='yes'||s==='true'||s==='on'||s==='1')return true;
   if(s==='non'||s==='no'||s==='0'||s==='false'||s==='off')return false;
+  // Valeur inconnue → OUI (fail-open, ne jamais masquer la MAP par erreur)
   return true;
 }
 function getSiteAdresseProspection(sk){
@@ -7398,25 +7402,31 @@ function getSiteAdresseProspection(sk){
   try{
     var st=getAppSettings();
     var map=st&&st.siteAdresseProspection;
-    if(!map||typeof map!=='object')return true;
+    // Pas de map, tableau, ou non-objet → tout est OUI
+    if(!map||typeof map!=='object'||Array.isArray(map))return true;
+    if(!Object.prototype.hasOwnProperty.call(map,sk))return true;
     return isAdresseProspectionOui(map[sk]);
   }catch(e){return true;}
 }
 function setSiteAdresseProspection(sk,oui){
   if(!sk)return;
   var st=getAppSettings();
-  if(!st.siteAdresseProspection||typeof st.siteAdresseProspection!=='object')st.siteAdresseProspection={};
+  if(!st.siteAdresseProspection||typeof st.siteAdresseProspection!=='object'||Array.isArray(st.siteAdresseProspection))st.siteAdresseProspection={};
   // OUI = supprimer la clé (défaut lecture) ; NON = false explicite
   if(oui)delete st.siteAdresseProspection[sk];
   else st.siteAdresseProspection[sk]=false;
   saveAppSettings(st);
   try{
     if(typeof window.v2NotifyDataChanged==='function'){
+      // kinds « prospection » uniquement : NE PAS invalider geoCache ni re-géocoder
+      // (un ancien kinds:['client','address'] effaçait les coords → épingles absentes)
       window.v2NotifyDataChanged({
         source: window._v2NotifySource || 'addr-prospection',
-        kinds: ['client','address'],
+        kinds: ['prospection'],
         sk: sk,
-        regeocode: false
+        regeocode: false,
+        buildIndex: false,
+        refreshSheet: false
       });
     }
   }catch(e){}
@@ -20787,7 +20797,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-prospection-addr-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-pins-fix-001"></script>
 
 </body>
 </html>
