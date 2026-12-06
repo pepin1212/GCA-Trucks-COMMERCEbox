@@ -8,8 +8,10 @@
 
   var MAP_STATE = {
     radiusKm: 10,
-    /** 'within' = ≤ radiusKm ; 'beyond' = ≥ radiusKm (anneau « 50 km et + ») */
+    /** 'within' = ≤ radiusKm ; 'hors_13' = hors département Bouches-du-Rhône (13) */
     radiusMode: 'within',
+    /** Compteur session : clients exclus du mode Hors 13 faute de localisation. */
+    hors13Unlocalized: 0,
     searchQ: '',
     // profil / vendeur / planMask : retirés (Alain) — remplacés par multi GF + Plan bleu
     profil: '',
@@ -785,7 +787,10 @@
       } catch (eB) {}
     });
 
-    if (opts.fit !== false && bounds && MAP_STATE.map && bounds.isValid()) {
+    // Hors 13 : ne pas recentrer sur un canton/ville (cadrage France / points hors 13).
+    // forceFit = intent utilisateur explicite (« Voir carte » / clic contour).
+    var allowFit = opts.fit !== false && (!isHors13Mode() || !!opts.forceFit);
+    if (allowFit && bounds && MAP_STATE.map && bounds.isValid()) {
       MAP_STATE._programmaticView = true;
       try {
         fitMapBounds(bounds.pad(0.08), { animate: true, maxZoom: 14 });
@@ -1438,7 +1443,7 @@
         return;
       }
       MAP_STATE.contourSel = { kind: 'ville', key: nom, label: nom, approx: false };
-      paintContour(gj, { approx: false, sector: false, fit: opts.fit !== false });
+      paintContour(gj, { approx: false, sector: false, fit: opts.fit !== false, forceFit: !!opts.forceFit });
       setContourStatus(null);
       MAP_STATE._lastContourMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
     });
@@ -1481,7 +1486,8 @@
       paintContour(fc, {
         sector: true,
         approx: false,
-        fit: !!done && opts.fit !== false
+        fit: !!done && opts.fit !== false,
+        forceFit: !!opts.forceFit
       });
       if (!done) return;
       MAP_STATE.contourBusy = false;
@@ -1509,7 +1515,7 @@
         kind: 'canton', key: name, label: name, sector: true,
         communes: fc.features.length
       };
-      paintContour(fc, { sector: true, approx: false, fit: opts.fit !== false });
+      paintContour(fc, { sector: true, approx: false, fit: opts.fit !== false, forceFit: !!opts.forceFit });
       setContourStatus(null);
       MAP_STATE._lastContourMs = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
       MAP_STATE._lastContourCommunes = fc.features.length;
@@ -1536,11 +1542,11 @@
     // Nouvelle sélection contour → remplace client + tracés précédents
     clearClientMapSelection({ hideDetail: true });
     if (intent.kind === 'ville') {
-      showVilleContour(intent.key, intent.cp || null, { fit: true });
+      showVilleContour(intent.key, intent.cp || null, { fit: true, forceFit: true });
       return;
     }
     if (intent.kind === 'canton') {
-      showCantonContour(intent.key, { fit: true });
+      showCantonContour(intent.key, { fit: true, forceFit: true });
     }
   }
 
@@ -1645,30 +1651,133 @@
     return best;
   }
 
-  function isRadiusBeyond() {
-    return MAP_STATE.radiusMode === 'beyond';
+  var HORS13_DEPT_CODE = '13';
+  var _dept13Geom = null;
+  var _dept13Load = null;
+
+  function isHors13Mode() {
+    return MAP_STATE.radiusMode === 'hors_13';
   }
   function radiusThresholdKm() {
-    var km = +MAP_STATE.radiusKm || 10;
-    if (isRadiusBeyond() && km < 50) return 50;
-    return km;
+    return +MAP_STATE.radiusKm || 10;
   }
-  /** Distance vs rayon actif : within ≤ km, beyond ≥ km. Sans coords → false. */
+  /** Distance vs rayon actif (mode within uniquement). Sans coords → false. */
   function distMatchesRadius(dKm, kmOpt) {
     var km = kmOpt != null ? +kmOpt : radiusThresholdKm();
     if (!isFinite(dKm) || dKm < 0 || !isFinite(km) || km <= 0) return false;
-    if (isRadiusBeyond()) return dKm >= km;
     return dKm <= km;
   }
   function radiusChipLabel() {
-    var km = radiusThresholdKm();
-    if (isRadiusBeyond()) return 'Rayon · ' + km + ' km et +';
-    return 'Rayon · ' + km + ' km';
+    if (isHors13Mode()) return 'Rayon · Hors 13';
+    return 'Rayon · ' + radiusThresholdKm() + ' km';
+  }
+  function recountHors13Unlocalized() {
+    MAP_STATE.hors13Unlocalized = 0;
+    if (!isHors13Mode()) return 0;
+    try {
+      var clients = (DB && DB.getClients) ? (DB.getClients() || []) : [];
+      var n = 0;
+      for (var i = 0; i < clients.length; i++) {
+        if (clientInDept13Sync(clients[i], null) === null) n++;
+      }
+      MAP_STATE.hors13Unlocalized = n;
+    } catch (eU) {}
+    return MAP_STATE.hors13Unlocalized;
   }
   function radiusExtentMetaLabel() {
-    var km = radiusThresholdKm();
-    if (isRadiusBeyond()) return km + ' km et +';
-    return km + ' km';
+    if (isHors13Mode()) {
+      var u = MAP_STATE.hors13Unlocalized || 0;
+      return u > 0 ? ('Hors 13 · ' + u + ' sans loc.') : 'Hors 13';
+    }
+    return radiusThresholdKm() + ' km';
+  }
+  function deptIs13(code) {
+    return !!(code && String(code) === HORS13_DEPT_CODE);
+  }
+  function pointInLngLatRing(lng, lat, ring) {
+    if (!ring || ring.length < 3) return false;
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var xi = +ring[i][0], yi = +ring[i][1];
+      var xj = +ring[j][0], yj = +ring[j][1];
+      var intersect = ((yi > lat) !== (yj > lat))
+        && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+  function pointInDeptGeometry(lng, lat, geom) {
+    if (!geom || lat == null || lng == null) return false;
+    var polys = geom.type === 'Polygon' ? [geom.coordinates]
+      : (geom.type === 'MultiPolygon' ? geom.coordinates : []);
+    for (var p = 0; p < polys.length; p++) {
+      var rings = polys[p];
+      if (!rings || !rings.length) continue;
+      if (!pointInLngLatRing(lng, lat, rings[0])) continue;
+      var inHole = false;
+      for (var h = 1; h < rings.length; h++) {
+        if (pointInLngLatRing(lng, lat, rings[h])) { inHole = true; break; }
+      }
+      if (!inHole) return true;
+    }
+    return false;
+  }
+  function ensureDept13Geom() {
+    if (_dept13Geom) return Promise.resolve(_dept13Geom);
+    if (_dept13Load) return _dept13Load;
+    _dept13Load = fetch('./data/departements-1000m.geojson', { cache: 'force-cache' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('dept geojson ' + r.status);
+        return r.json();
+      })
+      .then(function (fc) {
+        var out = [];
+        (fc.features || []).forEach(function (f) {
+          var code = f && f.properties && f.properties.code;
+          if (deptIs13(code) && f.geometry) out.push(f.geometry);
+        });
+        _dept13Geom = out;
+        return out;
+      })
+      .catch(function () {
+        _dept13Geom = [];
+        return _dept13Geom;
+      });
+    return _dept13Load;
+  }
+  function geoLatLngOfClient(c, geoOpt) {
+    if (geoOpt && geoOpt.status === 'ok' && isFinite(+geoOpt.lat) && isFinite(+geoOpt.lng)) {
+      return { lat: +geoOpt.lat, lng: +geoOpt.lng };
+    }
+    if (c && c.geoLat != null && c.geoLng != null && isFinite(+c.geoLat) && isFinite(+c.geoLng)) {
+      return { lat: +c.geoLat, lng: +c.geoLng };
+    }
+    try {
+      var sk = siteKeyOf(c);
+      var g = getGeoCache()['site:' + sk];
+      if (g && g.status === 'ok' && isFinite(+g.lat) && isFinite(+g.lng)) {
+        return { lat: +g.lat, lng: +g.lng };
+      }
+    } catch (e) {}
+    return null;
+  }
+  /**
+   * true = dans le 13 ; false = hors 13 ; null = non localisé (CP + coords absents / poly pas prêt).
+   */
+  function clientInDept13Sync(c, geoOpt) {
+    var dept = deptCodeFromClient(c);
+    if (dept) return deptIs13(dept);
+    var ll = geoLatLngOfClient(c, geoOpt);
+    if (!ll || !_dept13Geom || !_dept13Geom.length) return null;
+    for (var i = 0; i < _dept13Geom.length; i++) {
+      if (pointInDeptGeometry(ll.lng, ll.lat, _dept13Geom[i])) return true;
+    }
+    return false;
+  }
+  /** Hors 13 affichable : localisé et hors département 13. Non localisés exclus. */
+  function clientIsHors13(c, geoOpt) {
+    var inn = clientInDept13Sync(c, geoOpt);
+    return inn === false;
   }
   function pointInRadius(p, lat, lng, km) {
     if (lat == null || lng == null || !p || !p.geo || p.geo.status !== 'ok') return false;
@@ -1687,6 +1796,9 @@
     if (mode === 'canton') mode = 'radius';
     if (mode === 'all') return true;
     if (mode === 'radius') {
+      if (isHors13Mode()) {
+        return !!(p.client && clientIsHors13(p.client, p.geo));
+      }
       var lat = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
       var lng = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
       if (lat == null) return true; // pas encore de GPS → ne rien masquer
@@ -1696,7 +1808,7 @@
   }
 
   /**
-   * Filtre liste + KPI sur la portée voulue (Rayon / Tout / 50 km et +).
+   * Filtre liste + KPI sur la portée voulue (Rayon / Tout / Hors 13).
    * Jamais sur le focus canton (« Voir carte ») — la liste garde TOUS les cantons.
    */
   function passesSheetExtent(c) {
@@ -1704,7 +1816,10 @@
     // Ignore focus / ancien mapExtent='canton' pour la liste
     if (mode === 'canton') mode = 'radius';
     if (mode === 'all') return true;
-    // radius: sites avec coords dans le rayon (ou anneau ≥ km), sans coords → exclus
+    if (isHors13Mode()) {
+      return clientIsHors13(c, null);
+    }
+    // radius: sites avec coords dans le rayon, sans coords → exclus
     // Ne considère que les adresses de prospection OUI (principale et/ou compl.)
     if (MAP_STATE.myLat == null && !(MAP_STATE.searchActive && MAP_STATE.searchLat != null)) return true;
     var sk = siteKeyOf(c);
@@ -1886,13 +2001,17 @@
   }
   function nearFrom(lat, lng, points) {
     if (lat == null || lng == null) return [];
-    var r = radiusThresholdKm(), beyond = isRadiusBeyond(), out = [];
+    var r = radiusThresholdKm(), hors = isHors13Mode(), out = [];
     for (var i = 0; i < points.length; i++) {
       var p = points[i];
       if (!p.geo || p.geo.status !== 'ok') continue;
+      if (hors) {
+        if (!(p.client && clientIsHors13(p.client, p.geo))) continue;
+      } else {
+        var d0 = haversineKm(lat, lng, +p.geo.lat, +p.geo.lng);
+        if (d0 > r) continue;
+      }
       var d = haversineKm(lat, lng, +p.geo.lat, +p.geo.lng);
-      if (beyond) { if (d < r) continue; }
-      else if (d > r) continue;
       out.push(Object.assign({}, p, { distanceKm: d }));
     }
     out.sort(function (a, b) { return a.distanceKm - b.distanceKm; });
@@ -2480,8 +2599,8 @@
   }
   /** Zoom Leaflet adapté au rayon actif (≈ diamètre visible ~2,5× le rayon). */
   function zoomForRadiusKm(km) {
-    // Anneau ≥ 50 km : vue large (perf type « Tout »)
-    if (isRadiusBeyond()) return 8;
+    // Hors 13 : vue France large (perf type « Tout »)
+    if (isHors13Mode()) return 6;
     var r = +km || 10;
     if (r <= 5) return 13;
     if (r <= 10) return 12;
@@ -2835,10 +2954,10 @@
   var PIN_W = 26, PIN_H = 38;
   var PIN_W_SEL = 30, PIN_H_SEL = 44;
   function currentIconMode() {
-    // Vue « Tout » / anneau ≥50 km très dézoomée : points légers ; sinon épingles
+    // Vue « Tout » / Hors 13 très dézoomée : points légers ; sinon épingles
     try {
       var wide = (MAP_STATE.mapExtent || 'canton') === 'all'
-        || ((MAP_STATE.mapExtent || '') === 'radius' && isRadiusBeyond());
+        || ((MAP_STATE.mapExtent || '') === 'radius' && isHors13Mode());
       if (wide && MAP_STATE.map && MAP_STATE.map.getZoom() < 9) {
         return 'dot';
       }
@@ -3478,8 +3597,8 @@
       'map-panel-me', 'map-acc-me-meta', nearMe,
       MAP_STATE.myLat == null
         ? 'Activez votre position pour voir les clients autour de vous.'
-        : (isRadiusBeyond()
-          ? ('Aucun client géocodé à ' + radiusThresholdKm() + ' km et plus.')
+        : (isHors13Mode()
+          ? 'Aucun client hors 13 géocodé.'
           : ('Aucun client géocodé dans ' + radiusThresholdKm() + ' km.'))
       );
     setSearchChrome(MAP_STATE.searchActive);
@@ -3952,7 +4071,7 @@
       if (MAP_STATE.mapExtent === 'canton') extent = 'radius';
       st.workViews.map = {
         radiusKm: MAP_STATE.radiusKm,
-        radiusMode: MAP_STATE.radiusMode === 'beyond' ? 'beyond' : 'within',
+        radiusMode: MAP_STATE.radiusMode === 'hors_13' ? 'hors_13' : 'within',
         actifs: MAP_STATE.actifs || 'actifs',
         projetMask: MAP_STATE.projetMask,
         visitFilter: (MAP_STATE.visitFilter || []).slice(),
@@ -3973,9 +4092,12 @@
       var v = st.workViews && st.workViews.map;
       if (!v) return;
       if (v.radiusKm) MAP_STATE.radiusKm = +v.radiusKm || 10;
-      if (v.radiusMode === 'beyond') {
-        MAP_STATE.radiusMode = 'beyond';
-        if (!(MAP_STATE.radiusKm >= 50)) MAP_STATE.radiusKm = 50;
+      // Migration douce : ancien « beyond / 50plus / hors_paca » → Rayon 10 ou Hors 13
+      if (v.radiusMode === 'beyond' || v.radiusMode === '50plus') {
+        MAP_STATE.radiusMode = 'within';
+        MAP_STATE.radiusKm = 10;
+      } else if (v.radiusMode === 'hors_13' || v.radiusMode === 'hors_paca') {
+        MAP_STATE.radiusMode = 'hors_13';
       } else {
         MAP_STATE.radiusMode = 'within';
       }
@@ -4006,13 +4128,13 @@
     } catch (e) {}
   }
 
-  /** Options distance (within ≤ km + anneau beyond ≥ 50). */
+  /** Options distance (within ≤ km) + Hors 13. */
   var RADIUS_KM_OPTS = [
     { km: 5, mode: 'within', label: '5 km' },
     { km: 10, mode: 'within', label: '10 km' },
     { km: 25, mode: 'within', label: '25 km' },
     { km: 50, mode: 'within', label: '50 km' },
-    { km: 50, mode: 'beyond', label: '50 km et +', wide: true }
+    { km: 0, mode: 'hors_13', label: 'Hors 13', wide: true }
   ];
   function syncExtentButtons() {
     // Normalise ancien mapExtent='canton' coincé
@@ -4028,8 +4150,8 @@
     var radBtn = $('map-extent-radius');
     if (radBtn) {
       radBtn.textContent = radiusChipLabel();
-      radBtn.title = isRadiusBeyond()
-        ? 'Mode anneau ≥ ' + radiusThresholdKm() + ' km — toucher pour changer'
+      radBtn.title = isHors13Mode()
+        ? 'Mode Hors 13 (hors Bouches-du-Rhône) — toucher pour changer'
         : 'Mode rayon ' + radiusThresholdKm() + ' km — toucher pour changer la distance';
     }
   }
@@ -4054,9 +4176,9 @@
     var box = $('map-radius-opts');
     if (!box) return;
     var curKm = radiusThresholdKm();
-    var curMode = isRadiusBeyond() ? 'beyond' : 'within';
+    var curMode = isHors13Mode() ? 'hors_13' : 'within';
     box.innerHTML = RADIUS_KM_OPTS.map(function (opt) {
-      var on = opt.km === curKm && opt.mode === curMode;
+      var on = opt.mode === curMode && (opt.mode === 'hors_13' || opt.km === curKm);
       var cls = 'map-radius-opt' + (on ? ' on' : '') + (opt.wide ? ' map-radius-opt-wide' : '');
       return '<button type="button" class="' + cls + '" data-radius-km="' + opt.km
         + '" data-radius-mode="' + opt.mode + '">' + opt.label + '</button>';
@@ -4076,39 +4198,75 @@
     ov.classList.add('open');
     ov.setAttribute('aria-hidden', 'false');
   }
+  function fitHors13Bounds() {
+    if (!MAP_STATE.map || !window.L) return;
+    // Ne pas écraser une sélection client active
+    if (MAP_STATE.selectedKey) return;
+    var pts = withCoords(collectMapPoints()).filter(function (p) {
+      return pointInMapExtent(p);
+    });
+    try {
+      if (pts.length >= 2) {
+        var b = window.L.latLngBounds(pts.map(function (p) {
+          return [+p.geo.lat, +p.geo.lng];
+        }));
+        if (b && b.isValid()) {
+          fitMapBounds(b.pad(0.15), { animate: true, maxZoom: 8 });
+          return;
+        }
+      }
+      // Peu de points / trop dispersés : vue France
+      setMapViewProgrammatic([46.6, 2.5], 6);
+    } catch (eF) {}
+  }
   function applyRadiusKm(km, mode) {
-    km = parseInt(km, 10) || 10;
-    mode = mode === 'beyond' ? 'beyond' : 'within';
-    var valid = RADIUS_KM_OPTS.some(function (o) { return o.km === km && o.mode === mode; });
-    if (!valid) {
-      if (mode === 'beyond') { km = 50; }
-      else if ([5, 10, 25, 50].indexOf(km) < 0) { km = 10; mode = 'within'; }
+    mode = mode === 'hors_13' ? 'hors_13' : 'within';
+    if (mode === 'hors_13') {
+      MAP_STATE.radiusMode = 'hors_13';
+      // conserver radiusKm pour un éventuel retour within
+      if ([5, 10, 25, 50].indexOf(+MAP_STATE.radiusKm) < 0) MAP_STATE.radiusKm = 10;
+    } else {
+      km = parseInt(km, 10) || 10;
+      if ([5, 10, 25, 50].indexOf(km) < 0) km = 10;
+      MAP_STATE.radiusKm = km;
+      MAP_STATE.radiusMode = 'within';
     }
-    if (mode === 'beyond') km = 50;
-    MAP_STATE.radiusKm = km;
-    MAP_STATE.radiusMode = mode;
     MAP_STATE.mapExtent = 'radius';
     clearMapFocusCanton({ clearContour: true });
     clearMapContour();
     persistMapWorkView();
     syncExtentButtons();
     closeRadiusPopover();
-    // Anneau large : forcer mode icône (dot) au prochain refresh
     try { MAP_STATE._iconMode = null; } catch (eI) {}
-    refreshMapMarkers();
-    renderNearLists();
-    if (typeof renderTours === 'function' && isMapScreenActive()) {
-      try { renderTours(); } catch (eR) {}
-    }
-    // Recadrage léger selon le rayon (beyond → zoom large type Tout)
-    try {
-      if (MAP_STATE.map && MAP_STATE.myLat != null && !MAP_STATE.selectedKey) {
-        setMapViewProgrammatic(
-          [MAP_STATE.myLat, MAP_STATE.myLng],
-          zoomForRadiusKm(MAP_STATE.radiusKm)
-        );
+
+    function refreshAfter() {
+      try { recountHors13Unlocalized(); } catch (eC) {}
+      refreshMapMarkers();
+      renderNearLists();
+      if (typeof renderTours === 'function' && isMapScreenActive()) {
+        try { renderTours(); } catch (eR) {}
       }
-    } catch (eZ) {}
+      try {
+        if (isHors13Mode()) {
+          fitHors13Bounds();
+          // Contour async / afterSheet peuvent peindre après : re-cadrer sans fit canton
+          setTimeout(function () {
+            if (isHors13Mode() && !MAP_STATE.selectedKey) fitHors13Bounds();
+          }, 700);
+        } else if (MAP_STATE.map && MAP_STATE.myLat != null && !MAP_STATE.selectedKey) {
+          setMapViewProgrammatic(
+            [MAP_STATE.myLat, MAP_STATE.myLng],
+            zoomForRadiusKm(MAP_STATE.radiusKm)
+          );
+        }
+      } catch (eZ) {}
+    }
+
+    if (mode === 'hors_13') {
+      ensureDept13Geom().then(function () { refreshAfter(); });
+    } else {
+      refreshAfter();
+    }
   }
   /**
    * Nombre de filtres « hors défaut » (carte + liste) pour badge du bouton unique.
@@ -4579,6 +4737,9 @@
     }
     // Volet liste (ex-Tournées) : canton/ville + filtres
     try { if (typeof renderTours === 'function') renderTours(); } catch (eSheet) {}
+    if (isHors13Mode()) {
+      try { ensureDept13Geom().then(function () { try { refreshMapMarkers(); if (typeof renderTours === 'function') renderTours(); } catch (eH) {} }); } catch (eP) {}
+    }
     ensureLeaflet().then(function () {
       initMap();
       refreshAll();
@@ -4641,7 +4802,7 @@
     out = out || {};
     out.map = {
       radiusKm: MAP_STATE.radiusKm,
-      radiusMode: MAP_STATE.radiusMode === 'beyond' ? 'beyond' : 'within',
+      radiusMode: MAP_STATE.radiusMode === 'hors_13' ? 'hors_13' : 'within',
       actifs: MAP_STATE.actifs || 'actifs',
       projetMask: MAP_STATE.projetMask,
       visitFilter: (MAP_STATE.visitFilter || []).slice(),
@@ -4782,10 +4943,16 @@
   window.v2MapCloseRadiusPopover = closeRadiusPopover;
   window.v2MapApplyRadiusKm = applyRadiusKm;
   window.v2MapRadiusOpts = function () { return RADIUS_KM_OPTS.slice(); };
-  window.v2MapIsRadiusBeyond = isRadiusBeyond;
+  window.v2MapIsHors13Mode = isHors13Mode;
   window.v2MapRadiusChipLabel = radiusChipLabel;
   window.v2MapDistMatchesRadius = distMatchesRadius;
   window.v2MapRadiusExtentMetaLabel = radiusExtentMetaLabel;
+  window.v2MapDeptIs13 = deptIs13;
+  window.v2MapClientInDept13 = clientInDept13Sync;
+  window.v2MapClientIsHors13 = clientIsHors13;
+  window.v2MapDeptCodeFromClient = deptCodeFromClient;
+  window.v2MapEnsureDept13Geom = ensureDept13Geom;
+  window.v2MapRecountHors13Unlocalized = recountHors13Unlocalized;
   window.v2MapAfterSheetRender = function () {
     syncSheetTabUi();
     syncExtentButtons();
