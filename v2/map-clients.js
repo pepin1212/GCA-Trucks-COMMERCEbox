@@ -8,6 +8,8 @@
 
   var MAP_STATE = {
     radiusKm: 10,
+    /** 'within' = ≤ radiusKm ; 'beyond' = ≥ radiusKm (anneau « 50 km et + ») */
+    radiusMode: 'within',
     searchQ: '',
     // profil / vendeur / planMask : retirés (Alain) — remplacés par multi GF + Plan bleu
     profil: '',
@@ -1618,9 +1620,35 @@
     return best;
   }
 
+  function isRadiusBeyond() {
+    return MAP_STATE.radiusMode === 'beyond';
+  }
+  function radiusThresholdKm() {
+    var km = +MAP_STATE.radiusKm || 10;
+    if (isRadiusBeyond() && km < 50) return 50;
+    return km;
+  }
+  /** Distance vs rayon actif : within ≤ km, beyond ≥ km. Sans coords → false. */
+  function distMatchesRadius(dKm, kmOpt) {
+    var km = kmOpt != null ? +kmOpt : radiusThresholdKm();
+    if (!isFinite(dKm) || dKm < 0 || !isFinite(km) || km <= 0) return false;
+    if (isRadiusBeyond()) return dKm >= km;
+    return dKm <= km;
+  }
+  function radiusChipLabel() {
+    var km = radiusThresholdKm();
+    if (isRadiusBeyond()) return 'Rayon · ' + km + ' km et +';
+    return 'Rayon · ' + km + ' km';
+  }
+  function radiusExtentMetaLabel() {
+    var km = radiusThresholdKm();
+    if (isRadiusBeyond()) return km + ' km et +';
+    return km + ' km';
+  }
   function pointInRadius(p, lat, lng, km) {
     if (lat == null || lng == null || !p || !p.geo || p.geo.status !== 'ok') return false;
-    return haversineKm(lat, lng, +p.geo.lat, +p.geo.lng) <= (km || MAP_STATE.radiusKm || 10);
+    var d = haversineKm(lat, lng, +p.geo.lat, +p.geo.lng);
+    return distMatchesRadius(d, km != null ? km : MAP_STATE.radiusKm);
   }
 
   function pointInMapExtent(p) {
@@ -1630,14 +1658,14 @@
       var lat = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
       var lng = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
       if (lat == null) return true; // pas encore de GPS → ne rien masquer
-      return pointInRadius(p, lat, lng, MAP_STATE.radiusKm);
+      return pointInRadius(p, lat, lng, radiusThresholdKm());
     }
     // canton (GPS ou focus « Voir sur la carte »)
     var cant = activeMapCanton();
     if (!cant) {
       // fallback rayon tant que le canton n'est pas connu
       if (MAP_STATE.myLat == null) return true;
-      return pointInRadius(p, MAP_STATE.myLat, MAP_STATE.myLng, MAP_STATE.radiusKm);
+      return pointInRadius(p, MAP_STATE.myLat, MAP_STATE.myLng, radiusThresholdKm());
     }
     if (p.client) return cantonOfClient(p.client) === cant;
     return false;
@@ -1656,17 +1684,18 @@
       if (!cant) return true;
       return cantonOfClient(c) === cant;
     }
-    // radius: sites avec coords dans le rayon, ou sans coords → exclus
+    // radius: sites avec coords dans le rayon (ou anneau ≥ km), sans coords → exclus
     // Ne considère que les adresses de prospection OUI (principale et/ou compl.)
     if (MAP_STATE.myLat == null && !(MAP_STATE.searchActive && MAP_STATE.searchLat != null)) return true;
     var sk = siteKeyOf(c);
     var cache = getGeoCache();
     var lat0 = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
     var lng0 = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
-    var rKm = MAP_STATE.radiusKm || 10;
+    var rKm = radiusThresholdKm();
     function within(geo) {
-      return !!(geo && geo.status === 'ok' && isFinite(+geo.lat) && isFinite(+geo.lng)
-        && haversineKm(lat0, lng0, +geo.lat, +geo.lng) <= rKm);
+      if (!(geo && geo.status === 'ok' && isFinite(+geo.lat) && isFinite(+geo.lng))) return false;
+      var d = haversineKm(lat0, lng0, +geo.lat, +geo.lng);
+      return distMatchesRadius(d, rKm);
     }
     var mainOui = true;
     try {
@@ -1837,12 +1866,13 @@
   }
   function nearFrom(lat, lng, points) {
     if (lat == null || lng == null) return [];
-    var r = MAP_STATE.radiusKm || 10, out = [];
+    var r = radiusThresholdKm(), beyond = isRadiusBeyond(), out = [];
     for (var i = 0; i < points.length; i++) {
       var p = points[i];
       if (!p.geo || p.geo.status !== 'ok') continue;
       var d = haversineKm(lat, lng, +p.geo.lat, +p.geo.lng);
-      if (d > r) continue;
+      if (beyond) { if (d < r) continue; }
+      else if (d > r) continue;
       out.push(Object.assign({}, p, { distanceKm: d }));
     }
     out.sort(function (a, b) { return a.distanceKm - b.distanceKm; });
@@ -2430,6 +2460,8 @@
   }
   /** Zoom Leaflet adapté au rayon actif (≈ diamètre visible ~2,5× le rayon). */
   function zoomForRadiusKm(km) {
+    // Anneau ≥ 50 km : vue large (perf type « Tout »)
+    if (isRadiusBeyond()) return 8;
     var r = +km || 10;
     if (r <= 5) return 13;
     if (r <= 10) return 12;
@@ -2783,9 +2815,11 @@
   var PIN_W = 26, PIN_H = 38;
   var PIN_W_SEL = 30, PIN_H_SEL = 44;
   function currentIconMode() {
-    // Vue « Tout » très dézoomée : points légers ; sinon épingles (canton/rayon/zoom OK)
+    // Vue « Tout » / anneau ≥50 km très dézoomée : points légers ; sinon épingles
     try {
-      if ((MAP_STATE.mapExtent || 'canton') === 'all' && MAP_STATE.map && MAP_STATE.map.getZoom() < 9) {
+      var wide = (MAP_STATE.mapExtent || 'canton') === 'all'
+        || ((MAP_STATE.mapExtent || '') === 'radius' && isRadiusBeyond());
+      if (wide && MAP_STATE.map && MAP_STATE.map.getZoom() < 9) {
         return 'dot';
       }
     } catch (e) {}
@@ -3402,7 +3436,7 @@
   }
   function fillNearPanel(panelId, metaId, near, emptyMsg) {
     var panel = $(panelId), meta = $(metaId);
-    if (meta) meta.textContent = near.length ? (near.length + ' · ' + (MAP_STATE.radiusKm || 10) + ' km') : '0';
+    if (meta) meta.textContent = near.length ? (near.length + ' · ' + radiusExtentMetaLabel()) : '0';
     if (!panel) return;
     if (!near.length) {
       panel.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--text3);">' + esc(emptyMsg) + '</div>';
@@ -3424,8 +3458,10 @@
       'map-panel-me', 'map-acc-me-meta', nearMe,
       MAP_STATE.myLat == null
         ? 'Activez votre position pour voir les clients autour de vous.'
-        : ('Aucun client géocodé dans ' + MAP_STATE.radiusKm + ' km.')
-    );
+        : (isRadiusBeyond()
+          ? ('Aucun client géocodé à ' + radiusThresholdKm() + ' km et plus.')
+          : ('Aucun client géocodé dans ' + radiusThresholdKm() + ' km.'))
+      );
     setSearchChrome(MAP_STATE.searchActive);
     if (MAP_STATE.searchActive && MAP_STATE.searchLat != null) {
       var nearSe = nearFrom(MAP_STATE.searchLat, MAP_STATE.searchLng, points);
@@ -3896,6 +3932,7 @@
       if (MAP_STATE.mapExtent === 'canton') extent = 'radius';
       st.workViews.map = {
         radiusKm: MAP_STATE.radiusKm,
+        radiusMode: MAP_STATE.radiusMode === 'beyond' ? 'beyond' : 'within',
         actifs: MAP_STATE.actifs || 'actifs',
         projetMask: MAP_STATE.projetMask,
         visitFilter: (MAP_STATE.visitFilter || []).slice(),
@@ -3916,6 +3953,12 @@
       var v = st.workViews && st.workViews.map;
       if (!v) return;
       if (v.radiusKm) MAP_STATE.radiusKm = +v.radiusKm || 10;
+      if (v.radiusMode === 'beyond') {
+        MAP_STATE.radiusMode = 'beyond';
+        if (!(MAP_STATE.radiusKm >= 50)) MAP_STATE.radiusKm = 50;
+      } else {
+        MAP_STATE.radiusMode = 'within';
+      }
       // Ignorer anciennes valeurs profil / vendeur / planMask (pas de migration cloud)
       if (v.actifs === 'actifs' || v.actifs === 'all' || v.actifs === 'inactifs') MAP_STATE.actifs = String(v.actifs);
       if (v.projetMask) MAP_STATE.projetMask = String(v.projetMask);
@@ -3941,8 +3984,14 @@
     } catch (e) {}
   }
 
-  /** Options distance (mêmes valeurs que l’ancien <select> Proximité). */
-  var RADIUS_KM_OPTS = [5, 10, 25, 50];
+  /** Options distance (within ≤ km + anneau beyond ≥ 50). */
+  var RADIUS_KM_OPTS = [
+    { km: 5, mode: 'within', label: '5 km' },
+    { km: 10, mode: 'within', label: '10 km' },
+    { km: 25, mode: 'within', label: '25 km' },
+    { km: 50, mode: 'within', label: '50 km' },
+    { km: 50, mode: 'beyond', label: '50 km et +', wide: true }
+  ];
   function syncExtentButtons() {
     ['radius', 'all'].forEach(function (ext) {
       var el = $('map-extent-' + ext);
@@ -3954,9 +4003,10 @@
     if (cantBtn) cantBtn.style.display = 'none';
     var radBtn = $('map-extent-radius');
     if (radBtn) {
-      var km = MAP_STATE.radiusKm || 10;
-      radBtn.textContent = 'Rayon · ' + km + ' km';
-      radBtn.title = 'Mode rayon ' + km + ' km — toucher pour changer la distance';
+      radBtn.textContent = radiusChipLabel();
+      radBtn.title = isRadiusBeyond()
+        ? 'Mode anneau ≥ ' + radiusThresholdKm() + ' km — toucher pour changer'
+        : 'Mode rayon ' + radiusThresholdKm() + ' km — toucher pour changer la distance';
     }
   }
   function positionRadiusPopover() {
@@ -3979,9 +4029,13 @@
   function renderRadiusPopoverOpts() {
     var box = $('map-radius-opts');
     if (!box) return;
-    var cur = MAP_STATE.radiusKm || 10;
-    box.innerHTML = RADIUS_KM_OPTS.map(function (km) {
-      return '<button type="button" class="map-radius-opt' + (km === cur ? ' on' : '') + '" data-radius-km="' + km + '">' + km + ' km</button>';
+    var curKm = radiusThresholdKm();
+    var curMode = isRadiusBeyond() ? 'beyond' : 'within';
+    box.innerHTML = RADIUS_KM_OPTS.map(function (opt) {
+      var on = opt.km === curKm && opt.mode === curMode;
+      var cls = 'map-radius-opt' + (on ? ' on' : '') + (opt.wide ? ' map-radius-opt-wide' : '');
+      return '<button type="button" class="' + cls + '" data-radius-km="' + opt.km
+        + '" data-radius-mode="' + opt.mode + '">' + opt.label + '</button>';
     }).join('');
   }
   function closeRadiusPopover() {
@@ -3998,22 +4052,31 @@
     ov.classList.add('open');
     ov.setAttribute('aria-hidden', 'false');
   }
-  function applyRadiusKm(km) {
+  function applyRadiusKm(km, mode) {
     km = parseInt(km, 10) || 10;
-    if (RADIUS_KM_OPTS.indexOf(km) < 0) km = 10;
+    mode = mode === 'beyond' ? 'beyond' : 'within';
+    var valid = RADIUS_KM_OPTS.some(function (o) { return o.km === km && o.mode === mode; });
+    if (!valid) {
+      if (mode === 'beyond') { km = 50; }
+      else if ([5, 10, 25, 50].indexOf(km) < 0) { km = 10; mode = 'within'; }
+    }
+    if (mode === 'beyond') km = 50;
     MAP_STATE.radiusKm = km;
+    MAP_STATE.radiusMode = mode;
     MAP_STATE.mapExtent = 'radius';
     clearMapFocusCanton();
     clearMapContour();
     persistMapWorkView();
     syncExtentButtons();
     closeRadiusPopover();
+    // Anneau large : forcer mode icône (dot) au prochain refresh
+    try { MAP_STATE._iconMode = null; } catch (eI) {}
     refreshMapMarkers();
     renderNearLists();
     if (typeof renderTours === 'function' && isMapScreenActive()) {
       try { renderTours(); } catch (eR) {}
     }
-    // Recadrage léger selon le rayon
+    // Recadrage léger selon le rayon (beyond → zoom large type Tout)
     try {
       if (MAP_STATE.map && MAP_STATE.myLat != null && !MAP_STATE.selectedKey) {
         setMapViewProgrammatic(
@@ -4251,7 +4314,7 @@
         closeRadiusPopover();
       } else if (t.closest && t.closest('#map-radius-opts') && t.closest('[data-radius-km]')) {
         var opt = t.closest('[data-radius-km]');
-        applyRadiusKm(opt.getAttribute('data-radius-km'));
+        applyRadiusKm(opt.getAttribute('data-radius-km'), opt.getAttribute('data-radius-mode'));
       } else if (t.id === 'map-radius-popover-ov') {
         closeRadiusPopover();
       } else if (t.id === 'map-extent-radius' || (t.closest && t.closest('#map-extent-radius'))) {
@@ -4551,6 +4614,7 @@
     out = out || {};
     out.map = {
       radiusKm: MAP_STATE.radiusKm,
+      radiusMode: MAP_STATE.radiusMode === 'beyond' ? 'beyond' : 'within',
       actifs: MAP_STATE.actifs || 'actifs',
       projetMask: MAP_STATE.projetMask,
       visitFilter: (MAP_STATE.visitFilter || []).slice(),
@@ -4691,6 +4755,10 @@
   window.v2MapCloseRadiusPopover = closeRadiusPopover;
   window.v2MapApplyRadiusKm = applyRadiusKm;
   window.v2MapRadiusOpts = function () { return RADIUS_KM_OPTS.slice(); };
+  window.v2MapIsRadiusBeyond = isRadiusBeyond;
+  window.v2MapRadiusChipLabel = radiusChipLabel;
+  window.v2MapDistMatchesRadius = distMatchesRadius;
+  window.v2MapRadiusExtentMetaLabel = radiusExtentMetaLabel;
   window.v2MapAfterSheetRender = function () {
     syncSheetTabUi();
     syncExtentButtons();
