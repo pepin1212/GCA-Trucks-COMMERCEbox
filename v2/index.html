@@ -314,6 +314,11 @@ input[type=file]{display:none}
 #map-geo-progress.collapsed.no-fails{display:none!important;}
 .map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
 .map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
+/* Ligne Proximité « À proximité de moi » : titre | rayon | compteur */
+.map-acc-row{display:flex;width:100%;align-items:center;gap:8px;background:var(--bg3);border-bottom:1px solid var(--border);padding:6px 10px 6px 0;min-height:42px;box-sizing:border-box;}
+.map-acc-row > .map-acc-btn{flex:1;min-width:0;width:auto;border:none;border-bottom:none;padding:8px 4px 8px 12px;justify-content:flex-start;background:transparent;}
+.map-acc-row .map-near-radius{flex-shrink:0;width:auto;min-width:72px;max-width:92px;padding:6px 8px;font-size:12px;font-weight:700;line-height:1.2;border-radius:8px;min-height:32px;}
+.map-acc-row > .map-acc-meta{flex-shrink:0;padding-right:10px;font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;white-space:nowrap;}
 .map-acc-panel{display:none;border-bottom:1px solid var(--border);}
 .map-acc-panel.open{display:block;}
 .sec-hdr.map-canton-me{border-left:3px solid var(--daf);background:rgba(232,160,32,.06);}
@@ -490,12 +495,6 @@ input[type=file]{display:none}
       <button type="button" class="gf-chip on map-extent-keep" id="map-extent-canton" data-extent="canton" title="Marqueurs du canton où je suis">Mon canton</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-extent-radius" data-extent="radius" title="Marqueurs dans le rayon">Rayon</button>
       <button type="button" class="gf-chip map-extent-keep" id="map-extent-all" data-extent="all" title="Tous les clients géocodés (plus lourd)">Tout</button>
-      <select id="map-filter-radius" class="form-input map-extent-keep" style="width:auto;min-width:78px;padding:4px 7px;font-size:10px;">
-        <option value="5">5 km</option>
-        <option value="10" selected>10 km</option>
-        <option value="25">25 km</option>
-        <option value="50">50 km</option>
-      </select>
       <button type="button" class="gf-chip" id="map-filter-visite" data-visit="visite" title="Afficher Visité">Visité</button>
       <button type="button" class="gf-chip" id="map-filter-a-visiter" data-visit="a_visiter" title="Afficher À visiter">À visiter</button>
       <button type="button" class="gf-chip" id="map-filter-ne-pas" data-visit="ne_pas" title="Afficher Ne pas visiter">Ne pas visiter</button>
@@ -575,10 +574,18 @@ input[type=file]{display:none}
         </div>
         <div id="map-sheet-list"></div>
         <div id="map-near-wrap" style="display:none;">
-          <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
-            <span>À proximité de moi</span>
+          <div class="map-acc-row" id="map-acc-me-row">
+            <button type="button" class="map-acc-btn" id="map-acc-me" aria-expanded="true">
+              <span>À proximité de moi</span>
+            </button>
+            <select id="map-filter-radius" class="form-input map-near-radius" title="Rayon de proximité" aria-label="Rayon de proximité">
+              <option value="5">5 km</option>
+              <option value="10" selected>10 km</option>
+              <option value="25">25 km</option>
+              <option value="50">50 km</option>
+            </select>
             <span class="map-acc-meta" id="map-acc-me-meta">—</span>
-          </button>
+          </div>
           <div class="map-acc-panel open" id="map-panel-me"></div>
           <button type="button" class="map-acc-btn" id="map-acc-search" style="display:none;" aria-expanded="false">
             <span>À proximité de la recherche</span>
@@ -687,7 +694,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-pin-ensure-001';
+const APP_BUILD='2026-12-06-v2-radius-near-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -20804,7 +20811,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-06-v2-pin-ensure-001"></script>
+<script src="./map-clients.js?v=2026-12-06-v2-radius-near-001"></script>
 
 </body>
 </html>

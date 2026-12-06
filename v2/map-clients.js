@@ -3656,6 +3656,12 @@
         var tab = tabBtn && tabBtn.getAttribute('data-sheet-tab');
         if (tab) {
           MAP_STATE.sheetTab = tab;
+          // Onglet Proximité : volet ≥ mid pour voir le sélecteur rayon + listes
+          if (tab === 'near' && MAP_STATE.sheetHeight === 'low') {
+            MAP_STATE.sheetHeight = 'mid';
+            syncSheetHeight();
+            onMapChromeHeightChanged();
+          }
           syncSheetTabUi();
           persistMapWorkView();
           if (tab === 'near') renderNearLists();
