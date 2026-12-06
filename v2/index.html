@@ -343,11 +343,23 @@ input[type=file]{display:none}
 #screen-map .map-hdr-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;}
 /* Alertes qualité données (volet liste) : introuvables puis immat. sans fiche */
 #map-quality-alerts{display:none;}
-#map-quality-alerts.has-fails{display:block;}
-#map-geo-fails-banner{display:none;width:calc(100% - 24px);margin:6px 12px 0;padding:10px 12px;border:2px solid var(--orange);border-radius:var(--radius);background:var(--orange-bg);color:var(--orange);font-size:11px;font-weight:800;text-align:left;cursor:pointer;line-height:1.35;-webkit-appearance:none;appearance:none;}
-#map-geo-fails-banner.show{display:block;}
-#map-geo-fails-banner .map-fails-sub{display:block;font-size:10px;font-weight:600;color:var(--text2);margin-top:3px;}
-#map-quality-alerts + #map-sheet-list .tours-orphan-banner:first-child{margin-top:6px;}
+#map-quality-alerts.has-alerts{display:block;}
+#map-geo-fails-banner,#map-orphan-banner{display:none;width:calc(100% - 24px);margin:6px 12px 0;padding:10px 12px;border:2px solid var(--orange);border-radius:var(--radius);background:var(--orange-bg);color:var(--orange);font-size:11px;font-weight:800;text-align:left;cursor:pointer;line-height:1.35;-webkit-appearance:none;appearance:none;}
+#map-orphan-banner{border-color:var(--red);background:rgba(204,51,51,.08);color:var(--red);}
+#map-geo-fails-banner.show,#map-orphan-banner.show{display:block;}
+#map-geo-fails-banner.on,#map-orphan-banner.on{box-shadow:inset 0 0 0 2px currentColor;filter:brightness(1.08);}
+#map-geo-fails-banner .map-fails-sub,#map-orphan-banner .map-fails-sub{display:block;font-size:10px;font-weight:600;color:var(--text2);margin-top:3px;}
+#map-fail-list{display:none;padding:8px 12px;border-top:1px solid var(--border);}
+#map-fail-list.open{display:block;}
+/* Sections pop-up Filtres */
+.map-filt-sec{padding:6px 0 8px;border-bottom:1px solid var(--border);}
+.map-filt-sec:last-child{border-bottom:none;}
+.map-filt-sec-title{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--text3);padding:4px 12px 6px;}
+.map-filt-sec-body{display:flex;flex-wrap:wrap;gap:5px;padding:0 12px 4px;align-items:center;overflow:visible;}
+#map-filt-clients-pills{padding:0 8px 6px;background:var(--bg2);}
+#map-filt-clients-pills .filter-row{margin:0;padding:4px 4px;border:none;background:transparent;}
+#tours-mask-bar{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:0;background:transparent;border:none;overflow:visible;}
+#map-filt-commercial{min-height:28px;}
 .map-acc-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;background:var(--bg3);border:none;border-bottom:1px solid var(--border);padding:10px 12px;cursor:pointer;color:var(--text);font-size:11px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;}
 .map-acc-btn .map-acc-meta{font-size:10px;font-weight:600;color:var(--text3);text-transform:none;letter-spacing:0;}
 .map-acc-panel{display:none;border-bottom:1px solid var(--border);}
@@ -571,6 +583,7 @@ input[type=file]{display:none}
         <div id="map-sel-filter-banner" role="status"></div>
         <div id="map-quality-alerts" aria-label="Alertes qualité données">
           <button type="button" id="map-geo-fails-banner" aria-label="Adresses introuvables"></button>
+          <button type="button" id="map-orphan-banner" aria-label="Immatriculations sans fiche"></button>
         </div>
         <div id="map-sheet-list"></div>
         <div id="map-near-wrap" style="display:none!important;" aria-hidden="true" data-removed="1">
@@ -585,7 +598,7 @@ input[type=file]{display:none}
           </button>
           <div class="map-acc-panel" id="map-panel-search"></div>
         </div>
-        <div id="map-fail-list" style="display:none;padding:8px 12px;border-top:1px solid var(--border);"></div>
+        <div id="map-fail-list" aria-label="Liste adresses introuvables"></div>
       </div>
     </div>
   </div>
@@ -648,44 +661,61 @@ input[type=file]{display:none}
     </div>
     <div id="map-filters-popover-body">
       <div id="map-tours-filters">
-        <div class="filter-row" id="tours-fpills" style="background:var(--bg2);">
-          <div class="fpill active" data-f="all">Tous</div>
-          <div class="fpill" data-f="daf_with">Avec DAF</div>
-          <div class="fpill" data-f="no_daf">Sans DAF</div>
-          <div class="fpill" data-f="urgent" data-tri="1">Urgents</div>
-          <div class="fpill" data-f="protocole" data-tri="1">Protocole</div>
-        </div>
-        <div id="tours-mask-bar" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:6px 12px;background:var(--bg2);border-bottom:1px solid var(--border);overflow:visible;">
-          <button class="gf-chip mask-exclude" id="btn-mask-exclus">EXCLUS OFF</button>
-          <button class="gf-chip mask-exclude" id="btn-mask-accessible-off">ACCESSIBLES OFF</button>
-          <button class="gf-chip mask-exclude" id="btn-mask-sites-sec">Sites sec. OFF</button>
-          <button class="gf-chip" id="btn-mask-sans-fiche">Sans fiche</button>
-          <button class="gf-chip" id="btn-mask-flotte-nat" style="display:none!important;" aria-hidden="true">Hors Flotte NAT.</button>
-          <button class="gf-btn" id="btn-tours-type-tous" style="font-size:10px;padding:4px 10px;">Tous types</button>
-          <button class="gf-btn" id="btn-tours-type-trac" style="font-size:10px;padding:4px 10px;">Tracteurs</button>
-          <button class="gf-btn" id="btn-tours-type-port" style="font-size:10px;padding:4px 10px;">Porteurs</button>
-          <button class="btn btn-sm" id="btn-mask-plan-pv" title="ON = Plan de ventes · OFF = hors Plan · neutre = tous · carte + liste">Plan</button>
-          <button type="button" class="btn btn-sm" id="map-filter-projet" title="Avec / sans projet · carte + liste">Projet</button>
-          <select id="map-filter-actifs" class="form-input" title="Actifs / inactifs · carte + liste" style="width:auto;min-width:96px;padding:4px 7px;font-size:10px;">
-            <option value="actifs">Actifs</option>
-            <option value="all">Actifs + inactifs</option>
-            <option value="inactifs">Inactifs</option>
-          </select>
-          <div class="visit-filter-visible" id="vf-visit-wrap">
-            <button type="button" class="gf-chip" id="vf-visit-btn" title="Filtrer par statut de visite (multi)" aria-haspopup="listbox" aria-expanded="false">Statut de visite &#9660;</button>
-            <div id="vf-visit-drop" role="listbox" aria-label="Statuts de visite" aria-hidden="true">
-              <div class="vf-visit-hdr">
-                <strong style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;">Statut de visite</strong>
-                <span style="display:flex;gap:8px;">
-                  <button type="button" id="vf-visit-all" style="background:none;border:none;color:var(--daf);font-size:10px;font-weight:800;cursor:pointer;">Tout</button>
-                  <button type="button" id="vf-visit-clear" style="background:none;border:none;color:var(--text3);font-size:10px;font-weight:800;cursor:pointer;">Effacer</button>
-                </span>
+        <!-- Portée / statut : le plus utilisé terrain -->
+        <div class="map-filt-sec" data-filt-sec="scope">
+          <div class="map-filt-sec-title">Portée / statut</div>
+          <div class="map-filt-sec-body" id="map-filt-scope">
+            <div class="visit-filter-visible" id="vf-visit-wrap">
+              <button type="button" class="gf-chip" id="vf-visit-btn" title="Filtrer par statut de visite (multi)" aria-haspopup="listbox" aria-expanded="false">Statut de visite &#9660;</button>
+              <div id="vf-visit-drop" role="listbox" aria-label="Statuts de visite" aria-hidden="true">
+                <div class="vf-visit-hdr">
+                  <strong style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;">Statut de visite</strong>
+                  <span style="display:flex;gap:8px;">
+                    <button type="button" id="vf-visit-all" style="background:none;border:none;color:var(--daf);font-size:10px;font-weight:800;cursor:pointer;">Tout</button>
+                    <button type="button" id="vf-visit-clear" style="background:none;border:none;color:var(--text3);font-size:10px;font-weight:800;cursor:pointer;">Effacer</button>
+                  </span>
+                </div>
+                <label><input type="checkbox" data-visit="visite"><span>Visité</span></label>
+                <label><input type="checkbox" data-visit="a_visiter"><span>À visiter</span></label>
+                <label><input type="checkbox" data-visit="ne_pas"><span>Ne pas visiter</span></label>
               </div>
-              <label><input type="checkbox" data-visit="visite"><span>Visité</span></label>
-              <label><input type="checkbox" data-visit="a_visiter"><span>À visiter</span></label>
-              <label><input type="checkbox" data-visit="ne_pas"><span>Ne pas visiter</span></label>
+            </div>
+            <select id="map-filter-actifs" class="form-input" title="Actifs / inactifs · carte + liste" style="width:auto;min-width:110px;padding:4px 7px;font-size:10px;">
+              <option value="actifs">Actifs</option>
+              <option value="all">Actifs + inactifs</option>
+              <option value="inactifs">Inactifs</option>
+            </select>
+          </div>
+        </div>
+        <!-- Clients : DAF, alertes, masques, type, plan/projet -->
+        <div class="map-filt-sec" data-filt-sec="clients">
+          <div class="map-filt-sec-title">Clients</div>
+          <div id="map-filt-clients-pills">
+            <div class="filter-row" id="tours-fpills">
+              <div class="fpill active" data-f="all">Tous</div>
+              <div class="fpill" data-f="daf_with">Avec DAF</div>
+              <div class="fpill" data-f="no_daf">Sans DAF</div>
+              <div class="fpill" data-f="urgent" data-tri="1">Urgents</div>
+              <div class="fpill" data-f="protocole" data-tri="1">Protocole</div>
             </div>
           </div>
+          <div class="map-filt-sec-body" id="tours-mask-bar">
+            <button type="button" class="btn btn-sm" id="map-filter-projet" title="Avec / sans projet · carte + liste">Projet</button>
+            <button class="btn btn-sm" id="btn-mask-plan-pv" title="ON = Plan de ventes · OFF = hors Plan · neutre = tous · carte + liste">Plan</button>
+            <button class="gf-chip mask-exclude" id="btn-mask-exclus">EXCLUS OFF</button>
+            <button class="gf-chip mask-exclude" id="btn-mask-accessible-off">ACCESSIBLES OFF</button>
+            <button class="gf-chip mask-exclude" id="btn-mask-sites-sec">Sites sec. OFF</button>
+            <button class="gf-chip" id="btn-mask-sans-fiche">Sans fiche</button>
+            <button class="gf-chip" id="btn-mask-flotte-nat" style="display:none!important;" aria-hidden="true">Hors Flotte NAT.</button>
+            <button class="gf-btn" id="btn-tours-type-tous" style="font-size:10px;padding:4px 10px;">Tous types</button>
+            <button class="gf-btn" id="btn-tours-type-trac" style="font-size:10px;padding:4px 10px;">Tracteurs</button>
+            <button class="gf-btn" id="btn-tours-type-port" style="font-size:10px;padding:4px 10px;">Porteurs</button>
+          </div>
+        </div>
+        <!-- Commercial : vendeur + profils (injectés) -->
+        <div class="map-filt-sec" data-filt-sec="commercial">
+          <div class="map-filt-sec-title">Commercial</div>
+          <div class="map-filt-sec-body" id="map-filt-commercial"></div>
         </div>
       </div>
     </div>
@@ -748,7 +778,7 @@ input[type=file]{display:none}
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-visit-modal-001';
+const APP_BUILD='2026-12-06-v2-filters-layout-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6788,7 +6818,11 @@ function _renderOrphanVehiclesList(search){
   return html;
 }
 function _bindOrphanListEvents(){
-  QA('#tours-list .q-open-site').forEach(function(b){b.onclick=function(){openSiteSheet(this.dataset.sk);};});
+  var root=_toursListRoot()||$('tours-list');
+  if(!root)return;
+  Array.prototype.forEach.call(root.querySelectorAll('.q-open-site'),function(b){
+    b.onclick=function(){openSiteSheet(this.dataset.sk);};
+  });
 }
 function _bindToursListEvents(){
   var root=_toursListRoot()||$('tours-list');
@@ -6869,7 +6903,15 @@ function _bindToursListEvents(){
     };
   });
   var ob=root.querySelector('#tours-orphan-banner')||root.querySelector('.tours-orphan-banner');
-  if(ob){ob.onclick=function(){ensureToursMaskTriState();GF.toursMaskSansFiche='only';if(toursF==='orphan_immat')toursF='all';renderTours();};}
+  if(ob){
+    ob.onclick=function(){
+      if(currentScreen==='map'&&typeof window.v2MapToggleQualityList==='function'){
+        window.v2MapToggleQualityList('orphan_immat');
+        return;
+      }
+      ensureToursMaskTriState();GF.toursMaskSansFiche='only';if(toursF==='orphan_immat')toursF='all';renderTours();
+    };
+  }
 }
 function _toursSiteIsAVisiter(c){
   try{
@@ -7110,11 +7152,8 @@ function _renderMapCantonsListHtml(shown,search,toursSort){
   }else if(shown.length&&!cantonKeys.some(function(c){return toursExp['c_'+c]===true;})){
     html+='<div class="card" style="margin:8px 12px;padding:10px;font-size:11px;color:var(--text3);text-align:center;">'+cantonKeys.length+' cantons · '+shown.length+' sites · cliquez un canton ▶</div>';
   }
-  var orphanN=getOrphanVehicles().length;
-  var sfMode=GF.toursMaskSansFiche||'neutral';
-  if(orphanN>0&&sfMode!=='exclude'){
-    html='<div class="tours-orphan-banner" role="button" tabindex="0" id="tours-orphan-banner" style="cursor:pointer;"><div style="font-size:11px;font-weight:800;color:var(--red);">⚠ '+orphanN+' immat. sans fiche client rattachée</div><div style="font-size:10px;color:var(--text2);margin-top:3px;">Cible prioritaire qualité données — cliquez pour afficher la liste (Sans fiche ON)</div></div>'+html;
-  }
+  // Alerte immat. sans fiche : bandeau dédié #map-orphan-banner (bascule), plus dans la liste
+  try{if(typeof window.v2MapSyncOrphanBanner==='function')window.v2MapSyncOrphanBanner();}catch(eOb){}
   return html;
 }
 function _renderToursListHtml(shown,search,toursSort){
@@ -7387,10 +7426,29 @@ function renderTours(){
   ensureToursMaskTriState();
   var listEl=_toursListRoot();
   var screenOk=onMap||currentScreen==='tours';
+  var qMode=null;
+  try{if(onMap&&window.v2MapState)qMode=window.v2MapState.qualityListMode||null;}catch(eQm){qMode=null;}
+  // MAP : mode alerte qualité (bascule) — sans toucher GF.toursMaskSansFiche (pas de fantôme)
+  if(onMap&&qMode==='geo_fails'){
+    if(listEl)listEl.style.display='none';
+    try{if(typeof window.v2MapRenderQualityLists==='function')window.v2MapRenderQualityLists();}catch(eG){}
+    _restoreToursScroll(scrollSave);
+    if(typeof window.v2MapAfterSheetRender==='function')try{window.v2MapAfterSheetRender();}catch(eAfterG){}
+    return;
+  }
+  if(onMap&&qMode==='orphan_immat'){
+    if(listEl){listEl.style.display='';listEl.innerHTML=_renderOrphanVehiclesList(search);_bindOrphanListEvents();}
+    try{if(typeof window.v2MapRenderQualityLists==='function')window.v2MapRenderQualityLists();}catch(eO){}
+    _restoreToursScroll(scrollSave);
+    if(typeof window.v2MapAfterSheetRender==='function')try{window.v2MapAfterSheetRender();}catch(eAfterO){}
+    return;
+  }
+  if(listEl&&onMap)listEl.style.display='';
   if(f==='orphan_immat'||(GF.toursMaskSansFiche||'neutral')==='only'){
     if(f==='orphan_immat'){GF.toursMaskSansFiche='only';toursF='all';}
     if(listEl){listEl.innerHTML=_renderOrphanVehiclesList(search);_bindOrphanListEvents();}
     _restoreToursScroll(scrollSave);
+    if(onMap&&typeof window.v2MapAfterSheetRender==='function')try{window.v2MapAfterSheetRender();}catch(eAfterSf){}
     return;
   }
   if(f==='non_possessed'){
@@ -7404,12 +7462,14 @@ function renderTours(){
   if(!shown.length){
     var sub=data.length>0?'Tous les sites sont masqués par les filtres actifs (EXCLUS, INACTIFS, Projets, Sites sec., ACCESSIBLES…). Désactivez les masques concernés.':'Importez des données ou modifiez les filtres';
     var emptyHtml='<div class="empty-state"><div class="empty-icon">🗺</div><div class="empty-title">Aucun site</div><div class="empty-sub">'+sub+'</div></div>';
-    // Garder l’alerte immat. sans fiche même si aucun site visible (au-dessous du bandeau adresses introuvables)
-    var orphanNEmpty=0;
-    try{orphanNEmpty=getOrphanVehicles().length;}catch(eOr){orphanNEmpty=0;}
-    var sfEmpty=GF.toursMaskSansFiche||'neutral';
-    if(orphanNEmpty>0&&sfEmpty!=='exclude'){
-      emptyHtml='<div class="tours-orphan-banner" role="button" tabindex="0" id="tours-orphan-banner" style="cursor:pointer;"><div style="font-size:11px;font-weight:800;color:var(--red);">⚠ '+orphanNEmpty+' immat. sans fiche client rattachée</div><div style="font-size:10px;color:var(--text2);margin-top:3px;">Cible prioritaire qualité données — cliquez pour afficher la liste (Sans fiche ON)</div></div>'+emptyHtml;
+    // Hors MAP : garder le bandeau cliquable immat. dans la liste. Sur MAP : #map-orphan-banner.
+    if(!onMap){
+      var orphanNEmpty=0;
+      try{orphanNEmpty=getOrphanVehicles().length;}catch(eOr){orphanNEmpty=0;}
+      var sfEmpty=GF.toursMaskSansFiche||'neutral';
+      if(orphanNEmpty>0&&sfEmpty!=='exclude'){
+        emptyHtml='<div class="tours-orphan-banner" role="button" tabindex="0" id="tours-orphan-banner" style="cursor:pointer;"><div style="font-size:11px;font-weight:800;color:var(--red);">⚠ '+orphanNEmpty+' immat. sans fiche client rattachée</div><div style="font-size:10px;color:var(--text2);margin-top:3px;">Cible prioritaire qualité données — cliquez pour afficher la liste (Sans fiche ON)</div></div>'+emptyHtml;
+      }
     }
     if(listEl)listEl.innerHTML=emptyHtml;
     try{_bindToursListEvents();}catch(eBind){}
@@ -13785,8 +13845,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     qsa('#tours-fpills .fpill[data-f="flotte"]').forEach(function(x){x.remove();});
     // MARCHÉ : place le filtre Profils dans la barre, à la place des anciens boutons flotte.
     var mb=$('marche-sticky-bar'); if(mb){placeButton('marche',mb,$('cb-marche-exclu')||$('btn-excl-marche')||null);}
-    // TOURNÉES : place le filtre Profils avant le tri, sans toucher aux boutons validés.
-    var ex=$('btn-mask-exclus'); if(ex&&ex.parentNode){placeButton('tours',ex.parentNode,$('tours-sort-sel')||null);}
+    // TOURNÉES : Profils dans la section Commercial du pop-up Filtres
+    var com=$('map-filt-commercial');
+    if(com)placeButton('tours',com,null);
+    else{var ex=$('btn-mask-exclus'); if(ex&&ex.parentNode){placeButton('tours',ex.parentNode,null);}}
   }
   function openSiteFromVehicle(v){
     try{
@@ -16148,7 +16210,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
 
   function injectTours(){
     ensureStates();
-    var bar=byId('tours-mask-bar');
+    var bar=byId('map-filt-commercial')||byId('tours-mask-bar');
     if(!bar)return;
     var old=byId('vf-wrap-tours'); if(old)old.remove();
     var tmp=document.createElement('div'); tmp.innerHTML=makeFilter('tours');
