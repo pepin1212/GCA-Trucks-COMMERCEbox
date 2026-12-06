@@ -2226,6 +2226,33 @@
     if (h < 56) h = (MAP_STATE.sheetHeight === 'full' ? 320 : (MAP_STATE.sheetHeight === 'mid' ? 220 : 92));
     return h + 14;
   }
+  /** Hauteur de la petite fenêtre #map-detail (0 si fermée). */
+  function visibleDetailPadPx() {
+    var panel = $('map-detail');
+    if (!panel || panel.style.display === 'none') return 0;
+    var h = panel.offsetHeight || 0;
+    if (h < 40) h = 168;
+    return h + 12;
+  }
+  /**
+   * Padding bas total : volet + petite fenêtre + dégagement pin/halo.
+   * Cause bug Alain : focusMapPoint ne comptait que le volet → pin sous #map-detail.
+   */
+  function visibleOverlayPadPx(opts) {
+    opts = opts || {};
+    var sheet = visibleSheetPadPx();
+    var detail = 0;
+    if (opts.includeDetail === false) detail = 0;
+    else if (opts.expectDetail) {
+      var measured = visibleDetailPadPx();
+      detail = measured > 0 ? measured : 168;
+    } else {
+      detail = visibleDetailPadPx();
+    }
+    // Goutte ~38px + halo ~18 → marge pour que le pin soit entièrement dans la zone libre
+    var pinClear = opts.pinClear != null ? opts.pinClear : 32;
+    return sheet + detail + pinClear;
+  }
   function publishSheetCssVar() {
     var sheet = $('map-lists');
     var h = sheet ? (sheet.offsetHeight || 92) : 92;
@@ -2239,49 +2266,73 @@
   function fitMapBounds(bounds, opts) {
     opts = opts || {};
     if (!MAP_STATE.map || !bounds) return;
-    var padB = visibleSheetPadPx();
-    MAP_STATE._lastMapFocus = { kind: 'bounds', bounds: bounds, maxZoom: opts.maxZoom || 14 };
+    var padB = opts.padBottom != null ? opts.padBottom : visibleOverlayPadPx({ includeDetail: !!opts.includeDetail });
+    MAP_STATE._lastMapFocus = { kind: 'bounds', bounds: bounds, maxZoom: opts.maxZoom || 14, includeDetail: !!opts.includeDetail };
     MAP_STATE._programmaticView = true;
     try {
       MAP_STATE.map.fitBounds(bounds, {
         animate: opts.animate !== false,
         maxZoom: opts.maxZoom || 14,
-        paddingTopLeft: [10, 10],
+        paddingTopLeft: [10, 12],
         paddingBottomRight: [10, padB]
       });
     } catch (e) {}
     setTimeout(function () { MAP_STATE._programmaticView = false; }, 450);
   }
+  /**
+   * Centre un latlng dans la zone de carte NON masquée (au-dessus volet + #map-detail).
+   * setView puis panBy : le point va au centre du rectangle visible, pas du canvas entier.
+   */
   function focusMapPoint(latlng, zoom, opts) {
     opts = opts || {};
     if (!MAP_STATE.map || !latlng) return;
     var z = zoom == null ? 17 : zoom;
-    MAP_STATE._lastMapFocus = { kind: 'point', latlng: latlng, zoom: z };
+    var includeDetail = opts.includeDetail !== false && (opts.expectDetail || visibleDetailPadPx() > 0 || !!MAP_STATE.selectedKey);
+    var padT = opts.padTop != null ? opts.padTop : 16;
+    var padB = opts.padBottom != null ? opts.padBottom : visibleOverlayPadPx({
+      includeDetail: includeDetail,
+      expectDetail: !!opts.expectDetail,
+      pinClear: opts.pinClear
+    });
+    MAP_STATE._lastMapFocus = {
+      kind: 'point', latlng: latlng, zoom: z,
+      includeDetail: includeDetail, expectDetail: !!opts.expectDetail
+    };
     MAP_STATE._programmaticView = true;
     try {
       MAP_STATE.map.setView(latlng, z, { animate: opts.animate !== false });
-      // Décale le centre vers le haut pour que le point reste au-dessus du volet
-      var padB = visibleSheetPadPx();
-      var shift = Math.round(padB * 0.38);
-      if (shift > 8) {
-        setTimeout(function () {
+      var size = MAP_STATE.map.getSize();
+      // Centre visible vs centre carte : décalage vertical (padB > padT → pan vers le haut)
+      var dy = Math.round((padT - padB) / 2);
+      // Bornes : ne pas trop pousser sur très petit écran
+      var maxShift = Math.max(40, Math.floor(size.y * 0.42));
+      if (dy < -maxShift) dy = -maxShift;
+      if (dy > maxShift) dy = maxShift;
+      if (Math.abs(dy) > 6) {
+        var doPan = function () {
           try {
             MAP_STATE._programmaticView = true;
-            MAP_STATE.map.panBy([0, -shift], { animate: false });
+            MAP_STATE.map.panBy([0, dy], { animate: false });
           } catch (eP) {}
-          setTimeout(function () { MAP_STATE._programmaticView = false; }, 80);
-        }, 40);
+          setTimeout(function () { MAP_STATE._programmaticView = false; }, 60);
+        };
+        if (opts.animate === false) doPan();
+        else setTimeout(doPan, 50);
       }
     } catch (e) {}
-    setTimeout(function () { MAP_STATE._programmaticView = false; }, 500);
+    setTimeout(function () { MAP_STATE._programmaticView = false; }, 520);
   }
   function reapplyMapFocusPadding() {
     if (!MAP_STATE.map || !MAP_STATE._lastMapFocus) return;
     var f = MAP_STATE._lastMapFocus;
     if (f.kind === 'bounds' && f.bounds) {
-      fitMapBounds(f.bounds, { animate: false, maxZoom: f.maxZoom || 14 });
+      fitMapBounds(f.bounds, { animate: false, maxZoom: f.maxZoom || 14, includeDetail: f.includeDetail });
     } else if (f.kind === 'point' && f.latlng) {
-      focusMapPoint(f.latlng, f.zoom || 17, { animate: false });
+      focusMapPoint(f.latlng, f.zoom || 17, {
+        animate: false,
+        includeDetail: f.includeDetail !== false,
+        expectDetail: !!f.expectDetail
+      });
     }
   }
   function onMapChromeHeightChanged() {
@@ -3087,29 +3138,54 @@
     try { refreshMapMarkers(); } catch (eM) {}
     try { renderNearLists(); } catch (eN) {}
 
-    if (p.geo && p.geo.status === 'ok' && MAP_STATE.map) {
-      var lat = +p.geo.lat, lng = +p.geo.lng;
-      paintSelHalo(lat, lng);
-      if (from === 'sheet') {
-        focusMapPoint([lat, lng], 17, { animate: true });
-      } else {
-        ensureSheetAtLeastMid();
-        var z = MAP_STATE.map.getZoom();
-        if (z < 14) focusMapPoint([lat, lng], 15, { animate: true });
-        else focusMapPoint([lat, lng], Math.max(z, 14), { animate: true });
-      }
-      try {
-        var selM = MAP_STATE.markersByKey && MAP_STATE.markersByKey[p.key];
-        if (selM && MAP_STATE.cluster && typeof MAP_STATE.cluster.zoomToShowLayer === 'function') {
-          MAP_STATE.cluster.zoomToShowLayer(selM);
-        }
-      } catch (eShow) {}
-    }
-
-    // Petite fenêtre toujours au premier plan (y compris reclic liste)
+    // Petite fenêtre d’abord (pour mesurer sa hauteur dans le padding)
     if (opts.detail !== false) {
       try { renderDetailPanel(p); } catch (eD) {}
       try { positionMapDetailPanel(); } catch (ePos) {}
+    }
+
+    if (p.geo && p.geo.status === 'ok' && MAP_STATE.map) {
+      var lat = +p.geo.lat, lng = +p.geo.lng;
+      paintSelHalo(lat, lng);
+      var targetZ = 17;
+      if (from === 'sheet') {
+        targetZ = 17;
+      } else {
+        ensureSheetAtLeastMid();
+        try { positionMapDetailPanel(); } catch (ePos2) {}
+        var z0 = MAP_STATE.map.getZoom();
+        targetZ = z0 < 14 ? 15 : Math.max(z0, 14);
+      }
+      // Zoom ≥ disableClusteringAtZoom (14) pour garantir l’épingle individuelle
+      if (targetZ < 14) targetZ = 14;
+      focusMapPoint([lat, lng], targetZ, {
+        animate: true,
+        expectDetail: opts.detail !== false,
+        includeDetail: opts.detail !== false
+      });
+      try {
+        var selM = MAP_STATE.markersByKey && MAP_STATE.markersByKey[p.key];
+        if (selM && MAP_STATE.cluster && typeof MAP_STATE.cluster.zoomToShowLayer === 'function') {
+          MAP_STATE.cluster.zoomToShowLayer(selM, function () {
+            // Après désagrégation cluster : recentrer avec padding réel (fenêtre mesurée)
+            focusMapPoint([lat, lng], Math.max(MAP_STATE.map.getZoom(), targetZ), {
+              animate: false,
+              expectDetail: opts.detail !== false,
+              includeDetail: opts.detail !== false
+            });
+          });
+        } else {
+          // Second passage après layout de #map-detail
+          setTimeout(function () {
+            try { positionMapDetailPanel(); } catch (e3) {}
+            focusMapPoint([lat, lng], Math.max(MAP_STATE.map.getZoom(), targetZ), {
+              animate: false,
+              expectDetail: opts.detail !== false,
+              includeDetail: opts.detail !== false
+            });
+          }, 120);
+        }
+      } catch (eShow) {}
     }
 
     revealSelectedInSheet(p.sk || String(p.key).replace(/^site:/, ''));
