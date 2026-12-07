@@ -773,6 +773,11 @@
   }
   function readContourCache() {
     if (_contourStore && _contourStore.entries) return _contourStore;
+    // Après migration IDB : ne plus recharger un blob LS vide qui écraserait la mem
+    if (_contourLsOff) {
+      _contourStore = { entries: {}, ver: 5 };
+      return _contourStore;
+    }
     purgeLegacyContourKeys();
     try {
       var raw = null;

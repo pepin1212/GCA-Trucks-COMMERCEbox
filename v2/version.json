@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-07-v2-map-audit-001",
-  "cache": "daf-commercebox-v2-map-audit-2026-12-07-001",
-  "label": "MAP audit — geoCache IDB pour les pins"
+  "build": "2026-12-07-v2-idb-audit-001",
+  "cache": "daf-commercebox-v2-idb-audit-2026-12-07-001",
+  "label": "Audit IDB — stubs LS, bases, export, boot"
 }
