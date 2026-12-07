@@ -731,10 +731,11 @@
   var _contourIdbGen = 0;
   var _contourAbort = null;
   var _contourPreloadDone = false;
-  var CONTOUR_CACHE_KEY = 'daf_v2_map_contours_v4';
-  var CONTOUR_CACHE_LEGACY = 'daf_v2_map_contours_v3';
-  var CONTOUR_CACHE_LEGACY2 = 'daf_v2_map_contours_v2';
-  var CONTOUR_CACHE_LEGACY3 = 'daf_v2_map_contours_v1';
+  var CONTOUR_CACHE_KEY = 'daf_v2_map_contours_v5';
+  var CONTOUR_CACHE_LEGACY = 'daf_v2_map_contours_v4';
+  var CONTOUR_CACHE_LEGACY2 = 'daf_v2_map_contours_v3';
+  var CONTOUR_CACHE_LEGACY3 = 'daf_v2_map_contours_v2';
+  var CONTOUR_CACHE_LEGACY4 = 'daf_v2_map_contours_v1';
   var CONTOUR_CACHE_MAX = 160;
   var CONTOUR_FETCH_CONCURRENCY = 4;
   var CONTOUR_WORLD = [[-85, -180], [-85, 180], [85, 180], [85, -180], [-85, -180]];
@@ -749,14 +750,15 @@
         try { localStorage.removeItem(CONTOUR_CACHE_LEGACY); } catch (eL) {}
         try { localStorage.removeItem(CONTOUR_CACHE_LEGACY2); } catch (eL2) {}
         try { localStorage.removeItem(CONTOUR_CACHE_LEGACY3); } catch (eL3) {}
-        _contourStore = { entries: {}, ver: 4 };
+        try { localStorage.removeItem(CONTOUR_CACHE_LEGACY4); } catch (eL4) {}
+        _contourStore = { entries: {}, ver: 5 };
         return _contourStore;
       }
       var o = JSON.parse(raw);
-      _contourStore = o && typeof o === 'object' && o.entries ? o : { entries: {}, ver: 4 };
+      _contourStore = o && typeof o === 'object' && o.entries ? o : { entries: {}, ver: 5 };
       return _contourStore;
     } catch (e) {
-      _contourStore = { entries: {}, ver: 4 };
+      _contourStore = { entries: {}, ver: 5 };
       return _contourStore;
     }
   }
@@ -1191,6 +1193,89 @@
     return t.replace(/[''`´]/g, '').replace(/[-–—_/]/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
   }
 
+  /** Département attendu depuis un CP/CEDEX (13xxx → 13, y compris CEDEX type 13741). */
+  function deptCodeFromCp(cp) {
+    var cp5 = String(cp || '').replace(/\s/g, '').slice(0, 5);
+    if (cp5.length < 2) return null;
+    if (/^97[1-8]/.test(cp5) || /^98\d/.test(cp5)) return cp5.slice(0, 3);
+    if (cp5.indexOf('20') === 0) {
+      var pref = cp5.slice(0, 3);
+      if (pref === '200' || pref === '201') return '2A';
+      if (pref === '202' || pref === '206') return '2B';
+      return '2A';
+    }
+    return cp5.slice(0, 2);
+  }
+
+  function communeDeptOf(c) {
+    if (!c) return null;
+    var d = String(c.codeDepartement || c.dept || '').trim().toUpperCase();
+    if (d) return d;
+    var code = String(c.code || '').trim();
+    if (/^(2A|2B)/i.test(code)) return code.slice(0, 2).toUpperCase();
+    if (/^97[1-8]/.test(code) || /^98\d/.test(code)) return code.slice(0, 3);
+    if (code.length >= 2) return code.slice(0, 2);
+    return null;
+  }
+
+  /**
+   * Choisit la bonne commune parmi des homonymes (Vitrolles 05 vs 13, etc.).
+   * Priorité : CP exact → même département → nom exact dans le dept → premier du dept.
+   */
+  function pickBestCommuneCandidate(arr, opts) {
+    opts = opts || {};
+    arr = Array.isArray(arr) ? arr.filter(Boolean) : [];
+    if (!arr.length) return null;
+    var want = contourNormName(opts.nom || '');
+    var cp5 = String(opts.cp || '').replace(/\s/g, '').slice(0, 5);
+    var dept = String(opts.dept || deptCodeFromCp(cp5) || '').toUpperCase() || null;
+
+    function inDept(c) {
+      if (!dept) return true;
+      var d = communeDeptOf(c);
+      if (d && d === dept) return true;
+      var cps = c.codesPostaux || [];
+      for (var i = 0; i < cps.length; i++) {
+        if (deptCodeFromCp(cps[i]) === dept) return true;
+      }
+      return false;
+    }
+    function exactName(c) {
+      return want && contourNormName(c.nom) === want;
+    }
+    function hasCp(c) {
+      if (!cp5 || cp5.length !== 5) return false;
+      return (c.codesPostaux || []).indexOf(cp5) >= 0;
+    }
+
+    var i, c;
+    if (cp5.length === 5) {
+      for (i = 0; i < arr.length; i++) if (hasCp(arr[i])) return arr[i];
+    }
+    var pool = dept ? arr.filter(inDept) : arr.slice();
+    if (!pool.length) pool = arr.slice();
+    for (i = 0; i < pool.length; i++) if (exactName(pool[i])) return pool[i];
+    if (dept) {
+      for (i = 0; i < arr.length; i++) if (exactName(arr[i]) && inDept(arr[i])) return arr[i];
+    }
+    return pool[0] || arr[0] || null;
+  }
+
+  function banFeatureMatchesDept(props, dept) {
+    if (!dept || !props) return true;
+    var d = String(dept).toUpperCase();
+    var pc = String(props.postcode || '').replace(/\s/g, '');
+    var cc = String(props.citycode || '').trim();
+    if (pc && deptCodeFromCp(pc) === d) return true;
+    if (cc) {
+      if (/^(2A|2B)/i.test(cc) && cc.slice(0, 2).toUpperCase() === d) return true;
+      if (cc.indexOf(d) === 0) return true;
+    }
+    var ctx = String(props.context || '');
+    if (ctx.indexOf(d + ',') === 0 || ctx.indexOf(d + ' ') === 0) return true;
+    return false;
+  }
+
   /**
    * Canonise ville/CP → INSEE local (arrondissements → commune).
    * Marseille 13055 (CP 13001-13016, codes 13201-13216),
@@ -1357,13 +1442,15 @@
     }, function () { return networkFetch(); });
   }
 
-  /** Résout code INSEE (+dept) pour une ville/CP — cache `resolve:ville|cp`. */
-  function resolveCommuneCode(ville, cp, signal) {
+  /** Résout code INSEE (+dept) pour une ville/CP — toujours contraint par CP/département. */
+  function resolveCommuneCode(ville, cp, signal, deptHint) {
     var canon = canonicalizeVilleForInsee(ville, cp);
+    var cp5 = String(canon.cp || cp || '').replace(/\s/g, '').slice(0, 5);
+    var dept = String(deptHint || canon.dept || deptCodeFromCp(cp5) || '').toUpperCase() || null;
     if (canon.code) {
-      var local = { code: canon.code, nom: canon.ville, dept: canon.dept || String(canon.code).slice(0, 2) };
+      var local = { code: canon.code, nom: canon.ville, dept: canon.dept || dept || String(canon.code).slice(0, 2) };
       try {
-        contourCacheSet('resolve:' + contourNormName(ville) + ':' + String(cp || '').slice(0, 5), local, {
+        contourCacheSet('resolve:' + contourNormName(ville) + ':' + cp5 + ':' + (local.dept || ''), local, {
           kind: 'resolve', label: canon.ville
         });
       } catch (eL) {}
@@ -1371,73 +1458,87 @@
     }
     var nom = String(canon.ville || ville || '').trim();
     if (!nom) return Promise.resolve(null);
-    var cp5 = String(canon.cp || cp || '').replace(/\s/g, '').slice(0, 5);
-    var cacheKey = 'resolve:' + nom.toLowerCase() + ':' + cp5;
+    var cacheKey = 'resolve:' + nom.toLowerCase() + ':' + cp5 + ':' + (dept || '');
     var cached = contourCacheGet(cacheKey);
     if (cached && cached.geojson && cached.geojson.code) {
-      return Promise.resolve(cached.geojson);
+      // Rejeter un ancien cache hors département attendu
+      if (!dept || String(cached.geojson.dept || '').toUpperCase() === dept
+          || String(cached.geojson.code).indexOf(dept) === 0) {
+        return Promise.resolve(cached.geojson);
+      }
     }
     var villeKey = 'ville:' + nom.toLowerCase() + ':' + cp5;
     var vHit = contourCacheGet(villeKey);
     if (vHit && vHit.geojson && vHit.geojson.properties && vHit.geojson.properties.code) {
-      var meta = {
+      var metaV = {
         code: vHit.geojson.properties.code,
         nom: vHit.geojson.properties.nom || nom,
-        dept: String(vHit.geojson.properties.code).slice(0, 2)
+        dept: communeDeptOf(vHit.geojson.properties) || String(vHit.geojson.properties.code).slice(0, 2)
       };
-      try { contourCacheSet(cacheKey, meta, { kind: 'resolve', label: nom }); } catch (e) {}
-      return Promise.resolve(meta);
+      if (!dept || String(metaV.dept).toUpperCase() === dept || String(metaV.code).indexOf(dept) === 0) {
+        try { contourCacheSet(cacheKey, metaV, { kind: 'resolve', label: nom }); } catch (e) {}
+        return Promise.resolve(metaV);
+      }
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(null);
-    var url = 'https://geo.api.gouv.fr/communes?nom=' + encodeURIComponent(nom)
-      + '&fields=nom,code,codesPostaux,codeDepartement&limit=8';
-    if (cp5.length === 5) url += '&codePostal=' + encodeURIComponent(cp5);
     var opts = { credentials: 'omit' };
     if (signal) opts.signal = signal;
-    return fetch(url, opts)
-      .then(function (r) { return r.ok ? r.json() : []; })
-      .then(function (arr) {
-        if (!Array.isArray(arr) || !arr.length) {
-          // Repli : CP seul
-          if (cp5.length === 5) {
-            return fetch('https://geo.api.gouv.fr/communes?codePostal=' + encodeURIComponent(cp5)
-              + '&fields=nom,code,codesPostaux,codeDepartement&limit=5', opts)
-              .then(function (r2) { return r2.ok ? r2.json() : []; })
-              .catch(function () { return []; });
-          }
-          return [];
-        }
-        return arr;
-      })
-      .then(function (arr) {
-        if (!Array.isArray(arr) || !arr.length) return null;
+    var fields = 'nom,code,codesPostaux,codeDepartement';
+
+    function fetchJson(url) {
+      return fetch(url, opts).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+    }
+    function toOut(best) {
+      if (!best || !best.code) return null;
+      var code = best.code;
+      if (/^132(0[1-9]|1[0-6])$/.test(code)) code = '13055';
+      else if (/^751(0[1-9]|1[0-9]|20)$/.test(code)) code = '75056';
+      else if (/^6938[1-9]$/.test(code)) code = '69123';
+      var out = {
+        code: code,
+        nom: best.nom || nom,
+        dept: best.codeDepartement || communeDeptOf(best) || String(code).slice(0, 2)
+      };
+      if (dept && String(out.dept).toUpperCase() !== dept && String(out.code).indexOf(dept) !== 0) {
+        return null;
+      }
+      try { contourCacheSet(cacheKey, out, { kind: 'resolve', label: nom }); } catch (e2) {}
+      return out;
+    }
+
+    // 1) CP officiel si possible
+    var chain = Promise.resolve([]);
+    if (cp5.length === 5) {
+      chain = fetchJson('https://geo.api.gouv.fr/communes?nom=' + encodeURIComponent(nom)
+        + '&codePostal=' + encodeURIComponent(cp5)
+        + '&fields=' + fields + '&limit=8').then(function (arr) {
+        if (Array.isArray(arr) && arr.length) return arr;
+        return fetchJson('https://geo.api.gouv.fr/communes?codePostal=' + encodeURIComponent(cp5)
+          + '&fields=' + fields + '&limit=5');
+      });
+    }
+
+    return chain.then(function (arr) {
+      var best = pickBestCommuneCandidate(arr, { nom: nom, cp: cp5, dept: dept });
+      if (best) return toOut(best);
+      // 2) CEDEX / CP inconnu : forcer le département (évite Vitrolles 05)
+      if (dept) {
+        return fetchJson('https://geo.api.gouv.fr/communes?nom=' + encodeURIComponent(nom)
+          + '&codeDepartement=' + encodeURIComponent(dept)
+          + '&fields=' + fields + '&limit=8').then(function (arr2) {
+          return toOut(pickBestCommuneCandidate(arr2, { nom: nom, cp: cp5, dept: dept }));
+        });
+      }
+      // 3) Dernier recours : nom seul, mais refuse si plusieurs homonymes exacts sans dept
+      return fetchJson('https://geo.api.gouv.fr/communes?nom=' + encodeURIComponent(nom)
+        + '&fields=' + fields + '&limit=8').then(function (arr3) {
+        if (!Array.isArray(arr3) || !arr3.length) return null;
         var want = contourNormName(nom);
-        var best = arr[0];
-        // Préférer correspondance exacte du nom (évite Marseillette pour Marseille)
-        for (var i = 0; i < arr.length; i++) {
-          if (contourNormName(arr[i].nom) === want) { best = arr[i]; break; }
-        }
-        if (cp5) {
-          for (var j = 0; j < arr.length; j++) {
-            var cps = arr[j].codesPostaux || [];
-            if (cps.indexOf(cp5) >= 0) { best = arr[j]; break; }
-          }
-        }
-        if (!best || !best.code) return null;
-        // Remap arrondissement codes
-        var code = best.code;
-        if (/^132(0[1-9]|1[0-6])$/.test(code)) code = '13055';
-        else if (/^751(0[1-9]|1[0-9]|20)$/.test(code)) code = '75056';
-        else if (/^6938[1-9]$/.test(code)) code = '69123';
-        var out = {
-          code: code,
-          nom: best.nom || nom,
-          dept: best.codeDepartement || String(code).slice(0, 2)
-        };
-        try { contourCacheSet(cacheKey, out, { kind: 'resolve', label: nom }); } catch (e2) {}
-        return out;
-      })
-      .catch(function () { return null; });
+        var exact = arr3.filter(function (c) { return contourNormName(c.nom) === want; });
+        if (exact.length > 1) return null; // ambigu (Vitrolles 05/13) — pas de guess
+        return toOut(pickBestCommuneCandidate(arr3, { nom: nom, cp: cp5, dept: dept }));
+      });
+    }).catch(function () { return null; });
   }
 
   /**
@@ -1451,13 +1552,21 @@
       return Promise.resolve({ type: 'FeatureCollection', features: [], resolved: [], fc: { type: 'FeatureCollection', features: [] } });
     }
     return mapPool(info.villes, CONTOUR_FETCH_CONCURRENCY, function (v) {
+      var expectDept = String(v.dept || deptCodeFromCp(v.cp) || '').toUpperCase() || null;
       if (v.code) {
-        return Promise.resolve({
-          ville: v,
-          meta: { code: v.code, nom: v.ville, dept: v.dept || String(v.code).slice(0, 2) }
-        });
+        // Département déduit du code INSEE (pas du hint client) pour détecter un mauvais cache
+        var codeDept = communeDeptOf({ code: v.code });
+        var okCode = !expectDept || !codeDept || codeDept === expectDept
+          || /^132|^751|^6938/.test(String(v.code));
+        if (okCode) {
+          return Promise.resolve({
+            ville: v,
+            meta: { code: v.code, nom: v.ville, dept: expectDept || codeDept || String(v.code).slice(0, 2) }
+          });
+        }
+        v.code = null; // homonyme / mauvais cache → re-résoudre
       }
-      return resolveCommuneCode(v.ville, v.cp, signal).then(function (meta) {
+      return resolveCommuneCode(v.ville, v.cp, signal, expectDept).then(function (meta) {
         if (!meta) return { ville: v, meta: null };
         v.code = meta.code;
         v.dept = v.dept || meta.dept;
@@ -1605,65 +1714,34 @@
     });
   }
 
-  function fetchCommuneContour(ville, cp, signal) {
+  function fetchCommuneContour(ville, cp, signal, deptHint) {
     var canon = canonicalizeVilleForInsee(ville, cp);
+    var dept = String(deptHint || canon.dept || deptCodeFromCp(cp) || '').toUpperCase() || null;
     if (canon.code) {
       return fetchCommuneContourByCode(canon.code, signal).then(function (feat) {
         if (!feat) return null;
-        var cacheKey = 'ville:' + String(canon.ville || '').toLowerCase() + ':' + String(canon.cp || '');
+        var cacheKey = 'ville:' + String(canon.ville || '').toLowerCase() + ':' + String(canon.cp || '') + ':' + (dept || '');
         try { contourCacheSet(cacheKey, feat, { kind: 'ville', label: canon.ville }); } catch (e) {}
         return feat;
       });
     }
     var nom = String(ville || '').trim();
     if (!nom || nom === 'Sans ville') return Promise.resolve(null);
-    var cacheKey = 'ville:' + nom.toLowerCase() + ':' + String(cp || '');
+    var cacheKey = 'ville:' + nom.toLowerCase() + ':' + String(cp || '') + ':' + (dept || '');
     var cached = contourCacheGet(cacheKey);
-    if (cached) return Promise.resolve(cached.geojson);
+    if (cached) {
+      var cachedDept = communeDeptOf(cached.geojson && cached.geojson.properties);
+      if (!dept || !cachedDept || cachedDept === dept) return Promise.resolve(cached.geojson);
+    }
 
-    return resolveCommuneCode(nom, cp, signal).then(function (meta) {
+    return resolveCommuneCode(nom, cp, signal, dept).then(function (meta) {
       if (meta && meta.code) return fetchCommuneContourByCode(meta.code, signal);
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
-      var url = 'https://geo.api.gouv.fr/communes?nom=' + encodeURIComponent(nom)
-        + '&fields=nom,code,codesPostaux&format=geojson&geometry=contour&limit=5';
-      if (cp) url += '&codePostal=' + encodeURIComponent(String(cp).replace(/\s/g, '').slice(0, 5));
-      var opts = { credentials: 'omit' };
-      if (signal) opts.signal = signal;
-      var t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
-      return fetch(url, opts).then(function (r) {
-        if (!r.ok) throw new Error('http ' + r.status);
-        return r.json();
-      }).then(function (fc) {
-        var ms = Math.round(((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0);
-        if (!fc || !fc.features || !fc.features.length) return null;
-        var best = fc.features[0];
-        var want = contourNormName(nom);
-        for (var i = 0; i < fc.features.length; i++) {
-          var pn = contourNormName((fc.features[i].properties && fc.features[i].properties.nom) || '');
-          if (pn === want) { best = fc.features[i]; break; }
-        }
-        if (cp) {
-          var cp5 = String(cp).replace(/\s/g, '').slice(0, 5);
-          for (var j = 0; j < fc.features.length; j++) {
-            var props = fc.features[j].properties || {};
-            var cps = props.codesPostaux || [];
-            if (cps.indexOf(cp5) >= 0) { best = fc.features[j]; break; }
-          }
-        }
-        if (!best.geometry) return null;
-        var simplified = {
-          type: 'Feature',
-          properties: {
-            nom: (best.properties && best.properties.nom) || nom,
-            code: best.properties && best.properties.code,
-            fetchMs: ms
-          },
-          geometry: best.geometry
-        };
-        simplifyCommuneFeature(simplified, 72);
-        contourCacheSet(cacheKey, simplified, { kind: 'ville', label: nom, approx: false });
-        return simplified;
-      }).catch(function () { return null; });
+      return null;
+    }).then(function (feat) {
+      if (feat) {
+        try { contourCacheSet(cacheKey, feat, { kind: 'ville', label: nom, approx: false }); } catch (e) {}
+      }
+      return feat;
     });
   }
 
@@ -2912,31 +2990,63 @@
   }
 
   /* ---------- Géocodage ---------- */
-  function geocodeBan(query) {
-    var url = 'https://api-adresse.data.gouv.fr/search/?q=' + encodeURIComponent(query) + '&limit=1';
-    return fetch(url, { headers: { Accept: 'application/json' } }).then(function (r) {
-      if (!r.ok) throw new Error('BAN ' + r.status);
-      return r.json();
-    }).then(function (data) {
-      var f = data && data.features && data.features[0];
-      if (!f || !f.geometry || !f.geometry.coordinates) return null;
-      var score = (f.properties && f.properties.score != null) ? +f.properties.score : 0;
-      var label = (f.properties && (f.properties.label || f.properties.name)) || query;
-      return {
-        lat: f.geometry.coordinates[1],
-        lng: f.geometry.coordinates[0],
-        score: score,
-        quality: score >= 0.8 ? 'bon' : (score >= 0.5 ? 'moyen' : 'faible'),
-        source: 'ban',
-        label: label
-      };
+  function featureToBanResult(f, query) {
+    if (!f || !f.geometry || !f.geometry.coordinates) return null;
+    var score = (f.properties && f.properties.score != null) ? +f.properties.score : 0;
+    var label = (f.properties && (f.properties.label || f.properties.name)) || query;
+    return {
+      lat: f.geometry.coordinates[1],
+      lng: f.geometry.coordinates[0],
+      score: score,
+      quality: score >= 0.8 ? 'bon' : (score >= 0.5 ? 'moyen' : 'faible'),
+      source: 'ban',
+      label: label,
+      postcode: f.properties && f.properties.postcode,
+      citycode: f.properties && f.properties.citycode,
+      city: f.properties && (f.properties.city || f.properties.municipality)
+    };
+  }
+  function geocodeBan(query, opts) {
+    opts = opts || {};
+    var cp5 = String(opts.postcode || '').replace(/\s/g, '').slice(0, 5);
+    var dept = String(opts.dept || deptCodeFromCp(cp5) || '').toUpperCase() || null;
+    var base = 'https://api-adresse.data.gouv.fr/search/?q=' + encodeURIComponent(query) + '&limit=5';
+
+    function pickFromData(data) {
+      var feats = (data && data.features) || [];
+      if (!feats.length) return null;
+      var pool = feats;
+      if (dept) {
+        var filtered = feats.filter(function (f) { return banFeatureMatchesDept(f.properties || {}, dept); });
+        if (filtered.length) pool = filtered;
+        else return null; // aucun résultat dans le département attendu
+      }
+      return featureToBanResult(pool[0], query);
+    }
+    function run(withPostcode) {
+      var url = base;
+      if (withPostcode && cp5.length === 5) url += '&postcode=' + encodeURIComponent(cp5);
+      return fetch(url, { headers: { Accept: 'application/json' } }).then(function (r) {
+        if (!r.ok) throw new Error('BAN ' + r.status);
+        return r.json();
+      }).then(pickFromData);
+    }
+    // CP officiel d’abord ; si CEDEX/inconnu (ex. 13741) → retry sans postcode mais filtre dept
+    return run(cp5.length === 5).then(function (hit) {
+      if (hit) return hit;
+      if (cp5.length === 5) return run(false);
+      return null;
     });
   }
-  function geocodeNominatim(query) {
+  function geocodeNominatim(query, opts) {
+    opts = opts || {};
+    var dept = String(opts.dept || '').toUpperCase() || null;
+    var q = query;
+    if (dept && String(query).indexOf(dept) < 0) q = query + ' ' + dept;
     var wait = Math.max(0, 1100 - (Date.now() - NOMINATIM_LAST));
     return new Promise(function (resolve) { setTimeout(resolve, wait); }).then(function () {
       NOMINATIM_LAST = Date.now();
-      var url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr,be,lu,ch&q=' + encodeURIComponent(query);
+      var url = 'https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=3&countrycodes=fr,be,lu,ch&q=' + encodeURIComponent(q);
       return fetch(url, {
         headers: {
           Accept: 'application/json',
@@ -2950,28 +3060,58 @@
     }).then(function (arr) {
       if (!arr || !arr.length) return null;
       var hit = arr[0];
+      if (dept) {
+        var filtered = arr.filter(function (h) {
+          var a = h.address || {};
+          var pc = String(a.postcode || '');
+          return !pc || deptCodeFromCp(pc) === dept;
+        });
+        if (filtered.length) hit = filtered[0];
+        else return null;
+      }
       return {
         lat: parseFloat(hit.lat), lng: parseFloat(hit.lon),
         score: hit.importance != null ? +hit.importance : 0.5,
         quality: 'nominatim', source: 'nominatim',
-        label: hit.display_name || query
+        label: hit.display_name || query,
+        postcode: hit.address && hit.address.postcode
       };
     });
   }
-  function geocodeQuery(query) {
+  function geocodeQuery(query, opts) {
+    opts = opts || {};
     var gps = parseGpsText(query);
     if (gps) return Promise.resolve(Object.assign({ label: query }, gps));
-    return geocodeBan(query).catch(function () { return null; }).then(function (ban) {
+    return geocodeBan(query, opts).catch(function () { return null; }).then(function (ban) {
       if (ban && ban.score >= 0.4) return ban;
-      return geocodeNominatim(query).catch(function () { return ban; }).then(function (nom) {
+      return geocodeNominatim(query, opts).catch(function () { return ban; }).then(function (nom) {
         return nom || ban || null;
       });
+    }).then(function (res) {
+      if (!res) return null;
+      var dept = String(opts.dept || deptCodeFromCp(opts.postcode) || '').toUpperCase() || null;
+      if (!dept) return res;
+      // Rejet si le hit BAN/Nominatim sort du département du CP client
+      if (res.postcode && deptCodeFromCp(res.postcode) && deptCodeFromCp(res.postcode) !== dept) return null;
+      if (res.citycode && String(res.citycode).indexOf(dept) !== 0 && !/^(2A|2B)/i.test(res.citycode)) return null;
+      return res;
     });
   }
   function geocodeOne(p) {
-    var q = p.address || [p.adresse, p.cp, p.ville].filter(Boolean).join(' ');
+    var cp = p.cp || (p.client && (p.client.cp || p.client.codePostal)) || '';
+    var ville = p.ville || (p.client && p.client.ville) || '';
+    var q = p.address || [p.adresse || (p.client && p.client.adresse), cp, ville].filter(Boolean).join(' ');
     if (!q) return Promise.resolve(null);
-    return geocodeQuery(q);
+    var dept = deptCodeFromClient(p.client) || deptCodeFromCp(cp);
+    return geocodeQuery(q, { postcode: String(cp || '').replace(/\s/g, '').slice(0, 5), dept: dept }).then(function (res) {
+      if (res) return res;
+      // Relance contrainte : ville + CP/dept seuls (évite homonyme hors département)
+      if (ville && dept) {
+        var q2 = [ville, cp || dept].filter(Boolean).join(' ');
+        return geocodeQuery(q2, { postcode: String(cp || '').replace(/\s/g, '').slice(0, 5), dept: dept });
+      }
+      return null;
+    });
   }
   function writeGeoResult(p, result) {
     if (isReadOnly()) return false;
@@ -4371,10 +4511,13 @@
       return;
     }
     toastSafe('Géocodage de la recherche…');
-    geocodeQuery(addr).then(function (res) {
+    geocodeQuery(addr, {
+      postcode: String((hit.client && (hit.client.cp || hit.client.codePostal)) || '').replace(/\s/g, '').slice(0, 5),
+      dept: deptCodeFromClient(hit.client) || deptCodeFromCp(hit.client && (hit.client.cp || hit.client.codePostal))
+    }).then(function (res) {
       if (!res) { toastSafe('Adresse introuvable'); return; }
       // met en cache le site si possible
-      var p = { key: 'site:' + hit.sk, kind: 'site', sk: hit.sk, addrKey: addrKeyFromParts(hit.client.adresse, hit.client.cp, hit.client.ville), address: addr };
+      var p = { key: 'site:' + hit.sk, kind: 'site', sk: hit.sk, client: hit.client, addrKey: addrKeyFromParts(hit.client.adresse, hit.client.cp, hit.client.ville), address: addr };
       if (!isReadOnly()) writeGeoResult(p, res);
       refreshMapMarkers();
       go(res.lat, res.lng);
@@ -5875,11 +6018,15 @@
   window.v2MapShowVilleContour = showVilleContour;
   window.v2MapShowCantonContour = showCantonContour;
   window.v2MapCanonicalizeVilleForInsee = canonicalizeVilleForInsee;
+  window.v2MapDeptCodeFromCp = deptCodeFromCp;
+  window.v2MapPickBestCommuneCandidate = pickBestCommuneCandidate;
+  window.v2MapResolveCommuneCode = resolveCommuneCode;
+  window.v2MapGeocodeQuery = geocodeQuery;
   window.v2MapContourCacheKey = CONTOUR_CACHE_KEY;
   window.v2MapClearContourCache = function () {
     _contourIdbGen++;
     _contourMem = Object.create(null);
-    _contourStore = { entries: {}, ver: 4 };
+    _contourStore = { entries: {}, ver: 5 };
     _deptCommunesMem = {};
     _deptCommunesPromise = {};
     try {
@@ -5893,6 +6040,7 @@
       localStorage.removeItem(CONTOUR_CACHE_LEGACY);
       localStorage.removeItem(CONTOUR_CACHE_LEGACY2);
       localStorage.removeItem(CONTOUR_CACHE_LEGACY3);
+      localStorage.removeItem(CONTOUR_CACHE_LEGACY4);
     } catch (e) {}
     try {
       if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('daf_v2_map_contours');

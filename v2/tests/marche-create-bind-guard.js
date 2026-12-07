@@ -16,9 +16,9 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-06-v2-map-contour-fix-001'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-06-v2-map-contour-fix-001') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-06-v2-map-contour-fix-001', 'version.json');
+assert(html.indexOf("APP_BUILD='2026-12-07-v2-map-vitrolles-homonym-001'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-07-v2-map-vitrolles-homonym-001') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-07-v2-map-vitrolles-homonym-001', 'version.json');
 
 assert(html.indexOf('id="btn-create-client-tours"') >= 0, 'bouton Créer client dans render bars');
 assert(html.indexOf('id="btn-create-group-tours"') >= 0, 'bouton + Groupe dans render bars');
