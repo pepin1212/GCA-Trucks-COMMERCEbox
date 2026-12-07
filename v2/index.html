@@ -865,7 +865,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-map-audit-001';
+const APP_BUILD='2026-12-07-v2-idb-audit-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1449,6 +1449,19 @@ const DB = (() => {
     }catch(e){}
   }
   function fallbackCoreToLs(reason){
+    // Avant de repasser en mode LS : réécrire les vraies valeurs depuis la mémoire
+    // (sinon stubs {_v2idb:1} restent en LS → DB.get → null → cœur vide).
+    try{
+      var baseFb = (typeof localStorage !== 'undefined' && localStorage.getItem('daf_v2_active')) || 'base1';
+      CORE_KEYS.forEach(function(leaf){
+        var full = 'daf_v2_' + baseFb + '_' + leaf;
+        if(!Object.prototype.hasOwnProperty.call(LS._mem, full)) return;
+        var val = LS._mem[full];
+        if(val == null) return;
+        if(typeof val === 'object' && val._v2idb === 1) return;
+        try{ localStorage.setItem(full, JSON.stringify(val)); }catch(_w){}
+      });
+    }catch(_fb){}
     _coreMode = 'ls';
     _coreLightened = false;
     try{ localStorage.removeItem(FLAG_CORE_IDB); }catch(e){}
@@ -1480,18 +1493,27 @@ const DB = (() => {
       }catch(_vb){}
     }
 
+    function isStubVal(v){
+      return !!(v && typeof v === 'object' && !Array.isArray(v) && v._v2idb === 1);
+    }
     function loadLeafFromLs(leaf){
-      // Toujours relire le localStorage brut (évite cache mémoire périmé / stubs)
+      // Lecture LS brute — NE PAS vider LS._mem ici (sinon une écriture DB.set
+      // récente est perdue quand LS ne contient plus que le stub).
       var full = 'daf_v2_' + base + '_' + leaf;
-      try{ delete LS._mem[full]; }catch(_d){}
       try{
         var raw = localStorage.getItem(full);
         if(raw == null) return null;
         var v = JSON.parse(raw);
-        if(v && typeof v === 'object' && v._v2idb === 1) return null;
-        LS._mem[full] = v;
+        if(isStubVal(v)) return null;
         return v;
       }catch(e){ return null; }
+    }
+    function memLive(leaf){
+      var full = 'daf_v2_' + base + '_' + leaf;
+      if(!Object.prototype.hasOwnProperty.call(LS._mem, full)) return null;
+      var m = LS._mem[full];
+      if(m == null || isStubVal(m)) return null;
+      return m;
     }
     function putLeaf(leaf, val){
       return idbSet(coreIdbKey(base, leaf), { v: val, hash: stableHash(val), at: Date.now() });
@@ -1544,21 +1566,35 @@ const DB = (() => {
     CORE_KEYS.forEach(function(leaf){
       chain = chain.then(function(){
         function copyOne(fromSkip){
-          var fromLs = loadLeafFromLs(leaf);
-          var val = fromLs;
-          return putLeaf(leaf, val).then(function(ok){
-            if(!ok) throw new Error('idb-write-fail:' + leaf);
-            return getLeafIdb(leaf).then(function(wrap){
-              if(!wrap || !deepEqualJson(wrap.v, val) || wrap.hash !== stableHash(val)){
-                throw new Error('verify-fail:' + leaf);
-              }
-              var full = 'daf_v2_' + base + '_' + leaf;
-              LS._mem[full] = val;
+          var full = 'daf_v2_' + base + '_' + leaf;
+          // Priorité : mémoire live → LS non-stub → IDB existant. Jamais écraser IDB avec null
+          // parce que LS allégé (stubs) après une 1ʳᵉ migration.
+          return getLeafIdb(leaf).then(function(existing){
+            var fromMem = memLive(leaf);
+            var fromLs = loadLeafFromLs(leaf);
+            var val = fromMem != null ? fromMem : (fromLs != null ? fromLs : null);
+            if(val == null && existing && existing.v != null){
+              LS._mem[full] = existing.v;
               if(!(mig.done && mig.done.indexOf(leaf) >= 0)){
                 mig.done = (mig.done || []).concat([leaf]);
               }
               writeMigState(mig);
-              results.push({ leaf: leaf, hash: wrap.hash, ok: true, resumed: !!fromSkip });
+              results.push({ leaf: leaf, hash: existing.hash || stableHash(existing.v), ok: true, keptIdb: true, resumed: !!fromSkip });
+              return;
+            }
+            return putLeaf(leaf, val).then(function(ok){
+              if(!ok) throw new Error('idb-write-fail:' + leaf);
+              return getLeafIdb(leaf).then(function(wrap){
+                if(!wrap || !deepEqualJson(wrap.v, val) || wrap.hash !== stableHash(val)){
+                  throw new Error('verify-fail:' + leaf);
+                }
+                LS._mem[full] = val;
+                if(!(mig.done && mig.done.indexOf(leaf) >= 0)){
+                  mig.done = (mig.done || []).concat([leaf]);
+                }
+                writeMigState(mig);
+                results.push({ leaf: leaf, hash: wrap.hash, ok: true, resumed: !!fromSkip });
+              });
             });
           });
         }
@@ -1566,15 +1602,17 @@ const DB = (() => {
           return getLeafIdb(leaf).then(function(wrap){
             var full = 'daf_v2_' + base + '_' + leaf;
             if(wrap && Object.prototype.hasOwnProperty.call(wrap, 'v')){
-              // Re-vérifier contre LS (source de vérité tant que non lightened)
+              var fromMem = memLive(leaf);
               var fromLs = loadLeafFromLs(leaf);
-              if(deepEqualJson(wrap.v, fromLs) && wrap.hash === stableHash(fromLs)){
+              var src = fromMem != null ? fromMem : fromLs;
+              // Si LS stub/vide : garder IDB (skip)
+              if(src == null || deepEqualJson(wrap.v, src)){
                 LS._mem[full] = wrap.v;
                 results.push({ leaf: leaf, skipped: true });
                 return;
               }
             }
-            // Flag « done » mais IDB manquant / divergent → recopier depuis LS
+            // Flag « done » mais IDB manquant / divergent → recopier depuis mem/LS/IDB
             return copyOne(true);
           });
         }
@@ -1810,6 +1848,87 @@ const DB = (() => {
       LS.del('daf_v2_'+baseId+'_vehicles');
       if(_memVehiclesBase===baseId){_memVehicles=[];_memVehiclesBase=baseId;}
       return idbDel(_vehIdbKey(baseId));
+    },
+    /** Duplique le cœur IDB/mémoire (pas les stubs LS) vers une autre base. */
+    copyCoreToBase(fromId, toId){
+      fromId = fromId || 'base1';
+      toId = toId || fromId;
+      if(fromId === toId) return Promise.resolve(true);
+      var self = this;
+      function leafVal(leaf){
+        var full = 'daf_v2_' + fromId + '_' + leaf;
+        if(Object.prototype.hasOwnProperty.call(LS._mem, full)){
+          var m = LS._mem[full];
+          if(m != null && !(typeof m === 'object' && m._v2idb === 1)) return Promise.resolve(m);
+        }
+        return idbGet(coreIdbKey(fromId, leaf)).then(function(wrap){
+          if(wrap && typeof wrap === 'object' && Object.prototype.hasOwnProperty.call(wrap, 'v')) return wrap.v;
+          try{
+            var raw = localStorage.getItem(full);
+            if(!raw) return null;
+            var parsed = JSON.parse(raw);
+            if(parsed && typeof parsed === 'object' && parsed._v2idb === 1) return null;
+            return parsed;
+          }catch(e){ return null; }
+        });
+      }
+      function writeLeaf(leaf, val){
+        var full = 'daf_v2_' + toId + '_' + leaf;
+        LS._mem[full] = val;
+        if(_idb && (_coreMode === 'idb' || localStorage.getItem(FLAG_CORE_IDB) === '1')){
+          return idbSet(coreIdbKey(toId, leaf), { v: val, hash: stableHash(val), at: Date.now() }).then(function(ok){
+            if(_coreLightened || localStorage.getItem(FLAG_CORE_LIGHT) === '1'){
+              try{
+                localStorage.setItem(full, JSON.stringify({
+                  _v2idb: 1, leaf: leaf, hash: stableHash(val), at: Date.now()
+                }));
+              }catch(eS){}
+            }else{
+              try{ LS.set(full, val); }catch(eL){}
+            }
+            return !!ok;
+          });
+        }
+        try{ LS.set(full, val); }catch(e2){}
+        return Promise.resolve(true);
+      }
+      return Promise.all(CORE_KEYS.map(function(leaf){
+        return leafVal(leaf).then(function(val){ return writeLeaf(leaf, val); });
+      })).then(function(){
+        // geoCache dédié
+        var geoFrom = 'geocache_' + fromId;
+        var geoTo = 'geocache_' + toId;
+        return idbGet(geoFrom).then(function(g){
+          if(g && typeof g === 'object') return idbSet(geoTo, g);
+          return true;
+        });
+      }).then(function(){ return true; }).catch(function(){ return false; });
+    },
+    /** Efface cœur LS + mem + IDB pour une base (véhicules à part). */
+    purgeCoreForBase(baseId){
+      baseId = baseId || 'base1';
+      return Promise.all(CORE_KEYS.map(function(leaf){
+        var full = 'daf_v2_' + baseId + '_' + leaf;
+        try{ delete LS._mem[full]; }catch(eM){}
+        try{ localStorage.removeItem(full); }catch(eL){}
+        return idbDel(coreIdbKey(baseId, leaf));
+      })).then(function(){
+        return idbDel('geocache_' + baseId);
+      });
+    },
+    /** Vide le store IDB principal (après wipe LS « tout effacer »). */
+    wipeIdbStore(){
+      return idbOpen().then(function(){
+        if(!_idb) return false;
+        return new Promise(function(resolve){
+          try{
+            var tx = _idb.transaction('store', 'readwrite');
+            tx.objectStore('store').clear();
+            tx.oncomplete = function(){ resolve(true); };
+            tx.onerror = function(){ resolve(false); };
+          }catch(e){ resolve(false); }
+        });
+      });
     },
     getCRM(){return this.get('crm')||{};},
     getProjects(){return this.get('projects')||[];},
@@ -6813,10 +6932,24 @@ function _baseStorageKeys(){
   return ['clients','vehicles','crm','projects','history','possession','settings','exclusions','accessible','hotDeals','deliveries','archivedHotDeals','hotDealArchives'];
 }
 function _purgeBaseData(baseId){
+  // Cœur IDB + mem + stubs LS (pas seulement removeItem LS)
+  var pCore = (DB && typeof DB.purgeCoreForBase === 'function')
+    ? DB.purgeCoreForBase(baseId)
+    : Promise.resolve();
   _baseStorageKeys().forEach(function(k){
-    if(k!=='vehicles')localStorage.removeItem('daf_v2_'+baseId+'_'+k);
+    if(k!=='vehicles'){
+      try{ localStorage.removeItem('daf_v2_'+baseId+'_'+k); }catch(e){}
+      try{ if(DB && DB.invalidateLsCache) DB.invalidateLsCache(k); }catch(e2){}
+    }
   });
-  DB.purgeVehiclesForBase(baseId);
+  // Extra feuilles cœur non listées dans l’UI bases
+  ['groups','contacts','planVentes','dealArchives','hotDealArchives'].forEach(function(k){
+    try{ localStorage.removeItem('daf_v2_'+baseId+'_'+k); }catch(e3){}
+  });
+  return Promise.all([
+    pCore,
+    DB.purgeVehiclesForBase(baseId)
+  ]);
 }
 function resetAllCommerceBoxData(){
   Object.keys(localStorage).forEach(function(k){
@@ -6824,11 +6957,21 @@ function resetAllCommerceBoxData(){
   });
   localStorage.removeItem('daf_v2_active');
   localStorage.removeItem('daf_v2_lastsave');
-  DB.saveBases({base1:'Base principale'});
-  DB.setBase('base1');
-  DB.purgeVehiclesForBase('base1');
-  buildIndex();
-  autoSave();
+  var wipe = (DB && typeof DB.wipeIdbStore === 'function') ? DB.wipeIdbStore() : Promise.resolve();
+  try{ if(typeof window.v2MapClearContourCache === 'function') window.v2MapClearContourCache(); }catch(_c){}
+  try{
+    if(typeof indexedDB !== 'undefined'){
+      try{ indexedDB.deleteDatabase('daf_v2_map_contours'); }catch(_d){}
+    }
+  }catch(_e){}
+  wipe.then(function(){
+    DB.saveBases({base1:'Base principale'});
+    DB.setBase('base1');
+    return DB.purgeVehiclesForBase('base1');
+  }).then(function(){
+    buildIndex();
+    autoSave();
+  });
 }
 var _basesClickBound=false;
 function dafBaseAction(action,ev){
@@ -6870,12 +7013,13 @@ function dafBaseAction(action,ev){
     var newId='base'+Date.now();
     bases[newId]=name;
     DB.saveBases(bases);
-    _baseStorageKeys().forEach(function(k){
-      if(k==='vehicles')return;
-      var val=localStorage.getItem('daf_v2_'+id+'_'+k);
-      if(val)localStorage.setItem('daf_v2_'+newId+'_'+k,val);
-    });
-    DB.copyVehiclesToBase(id,newId).then(function(){
+    // Copier via mem/IDB — jamais les stubs {_v2idb:1} seuls
+    var pCopy = (typeof DB.copyCoreToBase === 'function')
+      ? DB.copyCoreToBase(id, newId)
+      : Promise.resolve(false);
+    pCopy.then(function(){
+      return DB.copyVehiclesToBase(id, newId);
+    }).then(function(){
       DB.setBase(newId);
       buildIndex();
       toast('Base dupliquée : '+name);
@@ -6889,13 +7033,14 @@ function dafBaseAction(action,ev){
     openModal('⚠️ Supprimer la base','<p style="font-size:12px;color:var(--text2);">Supprimer définitivement <strong>'+escH(bases[id])+'</strong> et toutes ses données ?</p>',[
       {label:'Annuler',cls:'btn-ghost'},
       {label:'Supprimer',cls:'btn-red',action:function(){
-        _purgeBaseData(id);
-        delete bases[id];
-        DB.saveBases(bases);
-        DB.setBase(Object.keys(bases)[0]);
-        buildIndex();
-        toast('Base supprimée');
-        renderMore();
+        Promise.resolve(_purgeBaseData(id)).then(function(){
+          delete bases[id];
+          DB.saveBases(bases);
+          DB.setBase(Object.keys(bases)[0]);
+          buildIndex();
+          toast('Base supprimée');
+          renderMore();
+        });
       }}
     ]);
     return;
@@ -6904,12 +7049,13 @@ function dafBaseAction(action,ev){
     openModal('⚠️ Vider la base active','<p style="font-size:12px;color:var(--text2);">Effacer toutes les données de <strong>'+escH(DB.getBases()[DB.getBase()]||'Base')+'</strong> ? Les autres bases ne sont pas touchées.</p>',[
       {label:'Annuler',cls:'btn-ghost'},
       {label:'Vider',cls:'btn-red',action:function(){
-        _purgeBaseData(DB.getBase());
-        buildIndex();
-        autoSave();
-        toast('Base active vidée');
-        renderMore();
-        if(currentScreen==='marche')renderMarche();
+        Promise.resolve(_purgeBaseData(DB.getBase())).then(function(){
+          buildIndex();
+          autoSave();
+          toast('Base active vidée');
+          renderMore();
+          if(currentScreen==='marche')renderMarche();
+        });
       }}
     ]);
     return;
@@ -9011,7 +9157,10 @@ function _toursClientDistKm(c){
   if(lat==null||lng==null){
     try{
       var sk=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
-      var cache=(typeof DB!=='undefined'&&DB.getSettings)?(DB.getSettings().geoCache||{}):{};
+      // geoCache vit en IDB — ne pas lire settings.geoCache (souvent vidé après migration)
+      var cache=(typeof window.v2GeoCacheGet==='function')
+        ?(window.v2GeoCacheGet()||{})
+        :((typeof DB!=='undefined'&&DB.getSettings)?(DB.getSettings().geoCache||{}):{});
       var g=cache[sk]||cache['site:'+sk];
       if(g&&g.status==='ok'){lat=+g.lat;lng=+g.lng;}
     }catch(e2){}
@@ -17135,7 +17284,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     try{if(typeof window.getDeliveries==='function'){var a=window.getDeliveries();if(Array.isArray(a))return a}}
     catch(e){}
     try{var b=DB&&DB.get&&DB.get('deliveries');if(Array.isArray(b))return b}catch(e){}
-    try{var c=JSON.parse(localStorage.getItem('daf_v2_'+((DB&&DB.getBase&&DB.getBase())||'base1')+'_deliveries')||'[]');if(Array.isArray(c))return c}catch(e){}
+    // Ne plus lire localStorage brut : après allègement IDB la clé est un stub {_v2idb:1}
+    // (pas un array) → interprété comme [] et vide les commissions.
     return [];
   }
   function saveDeliveriesFinal(v){
@@ -19019,14 +19169,38 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   window.getHotDealArchives=window.getArchivedHotDeals;
   window.saveHotDealArchives=window.saveArchivedHotDeals;
   window.migrateCommerceStorage=function(){
+    // Attendre la fin hydrate/migration cœur — sinon DB.get lit stubs → [] et
+    // writeAll écrase LS/IDB avec des tableaux vides (bug boot post-allègement).
+    try{
+      if(typeof DB !== 'undefined' && DB.isCoreReady && !DB.isCoreReady()) return false;
+    }catch(eR){}
     var hd=readAll('hotDeals',[]);
     var del=readAll('deliveries',[]);
     var ar=readAll('archivedHotDeals',ARCH_LEGACY);
     writeAll('hotDeals',hd,[]);
     writeAll('deliveries',del,[]);
     writeAll('archivedHotDeals',ar,ARCH_LEGACY);
+    return true;
   };
-  window.migrateCommerceStorage();
+  // NE PAS appeler au parse (avant initStorage). Relance après boot :
+  try{
+    if(typeof DB !== 'undefined' && DB.isCoreReady && DB.isCoreReady()){
+      window.migrateCommerceStorage();
+    }else if(typeof document !== 'undefined'){
+      document.addEventListener('DOMContentLoaded', function(){
+        function tryMig(){
+          try{
+            if(typeof DB !== 'undefined' && DB.isCoreReady && DB.isCoreReady()){
+              window.migrateCommerceStorage();
+              return;
+            }
+          }catch(e){}
+          setTimeout(tryMig, 200);
+        }
+        setTimeout(tryMig, 400);
+      });
+    }
+  }catch(_m){}
 })();
 </script>
 
