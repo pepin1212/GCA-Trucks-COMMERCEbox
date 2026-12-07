@@ -865,7 +865,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-stockage-idb-coeur-003';
+const APP_BUILD='2026-12-07-v2-map-audit-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -2996,10 +2996,18 @@ window.v2PaintCoreIdbPanel = function(){
 
   window.v2GeoCacheGet = function(){
     if(_geoMem && typeof _geoMem === 'object') return _geoMem;
+    // Si IDB est la source et la migration n’a pas fini : ne PAS figer _geoMem = {}
+    // (sinon collectMapPoints/runGeocodeBatch voient un cache vide → pins disparus + storm).
+    var flagged = false;
+    try{ flagged = localStorage.getItem(FLAG_GEO_IDB) === '1'; }catch(eF){}
+    if(flagged && !_geoReady){
+      return {};
+    }
     _geoMem = readLsGeoCache();
     return _geoMem;
   };
   window.v2GeoCacheGetAll = window.v2GeoCacheGet;
+  window.v2GeoCacheIsReady = function(){ return !!_geoReady; };
   window.v2GeoCacheSetEntry = function(key, entry){
     if(!_geoMem || typeof _geoMem !== 'object') _geoMem = readLsGeoCache();
     _geoMem[key] = entry;

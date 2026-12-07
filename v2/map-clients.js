@@ -2890,7 +2890,20 @@
     }
     var points = [];
     var st = (MAP_STATE.geocodeBusy && GEO_WRITE.settings) ? GEO_WRITE.settings : getSettings();
-    var cache = (st && st.geoCache && typeof st.geoCache === 'object') ? st.geoCache : {};
+    // geoCache vit en IDB (_geoMem via getGeoCache) depuis stockage — settings.geoCache
+    // est souvent vidé après migration. Ne jamais lire uniquement st.geoCache sinon
+    // tous les pins sans geoLat client disparaissent + storm de re-géocodage.
+    var cache = {};
+    try {
+      if (MAP_STATE.geocodeBusy && GEO_WRITE.geoCache && typeof GEO_WRITE.geoCache === 'object') {
+        cache = GEO_WRITE.geoCache;
+      } else {
+        cache = getGeoCache();
+      }
+    } catch (eCache) {
+      cache = (st && st.geoCache && typeof st.geoCache === 'object') ? st.geoCache : {};
+    }
+    if (!cache || typeof cache !== 'object') cache = {};
     var etatMap = (st && st.siteEtatProspection && typeof st.siteEtatProspection === 'object') ? st.siteEtatProspection : {};
     var extrasRoot = (st && st.extraAddresses && typeof st.extraAddresses === 'object') ? st.extraAddresses : null;
 
@@ -3458,6 +3471,19 @@
       // Batch déjà en cours (ex. retour sur MAP) — rafraîchir l’UI sans relancer
       updateGeocodeUi('Géocodage des adresses en cours…', { state: 'busy' });
       return;
+    }
+    // Attendre la migration geoCache IDB avant de décider « tout manque » (évite rafale BAN)
+    if (typeof window.v2GeoCacheIsReady === 'function' && !window.v2GeoCacheIsReady()) {
+      MAP_STATE._geoReadyWait = (MAP_STATE._geoReadyWait || 0) + 1;
+      if (MAP_STATE._geoReadyWait <= 40) {
+        updateGeocodeUi('Chargement du cache adresses…', { state: 'busy' });
+        setTimeout(function () { runGeocodeBatch(!!force); }, 150);
+        return;
+      }
+      // Timeout ~6 s : continuer quand même (fail-open)
+      MAP_STATE._geoReadyWait = 0;
+    } else {
+      MAP_STATE._geoReadyWait = 0;
     }
     if (isReadOnly() || !navigator.onLine) {
       var offlineMsg = isReadOnly()
