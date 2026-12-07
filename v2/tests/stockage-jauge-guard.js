@@ -21,11 +21,11 @@ var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-var BUILD = '2026-12-07-v2-stockage-jauge-003';
+var BUILD = '2026-12-07-v2-stockage-diag-004';
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD index');
 assert(sw.indexOf(BUILD) >= 0, 'APP_BUILD SW');
 assert(ver.build === BUILD, 'version.json');
-assert(sw.indexOf('daf-commercebox-v2-stockage-jauge-2026-12-07-003') >= 0, 'SW CACHE');
+assert(sw.indexOf('daf-commercebox-v2-stockage-diag-2026-12-07-004') >= 0, 'SW CACHE');
 
 assert(html.indexOf('v2-storage-gauge') >= 0, 'jauge DOM');
 assert(html.indexOf('v2-storage-banner') >= 0, 'bandeau DOM');
@@ -72,5 +72,20 @@ assert(html.indexOf('padding-right:max(14px, min(220px, 56vw))') >= 0, 'padding 
 var toolsBlock = html.slice(html.indexOf('id="v2-hdr-tools"'), html.indexOf('id="v2-hdr-tools"') + 450);
 assert(toolsBlock.indexOf('v2-storage-pill') < toolsBlock.indexOf('save-lbl'), 'pill à gauche du n° sauvegarde');
 assert(html.indexOf('Marché') >= 0 && toolsBlock.indexOf('save-bar') >= 0, 'save-bar global (plus seulement Marché)');
+
+// Diag 004 : mesure calibrée + breakdown + purge
+assert(html.indexOf('LS_LIMIT_BYTES') >= 0, 'limite bytes WebKit');
+assert(html.indexOf('probeRemainingCapacity') >= 0, 'probe capacité restante');
+assert(html.indexOf('_calibratedLimitBytes') >= 0, 'jauge calibrée');
+assert(html.indexOf('Ce qui prend de la place') >= 0, 'tableau breakdown');
+assert(html.indexOf('buildStorageBreakdown') >= 0, 'buildStorageBreakdown');
+assert(html.indexOf('v2PurgeObsoleteStorage') >= 0, 'purge obsolètes');
+assert(html.indexOf('v2-storage-help-contours') >= 0, 'aide contours bandeau');
+assert(html.indexOf('Vider contours MAP') >= 0, 'action contours');
+assert(map.indexOf('purgeLegacyContourKeys') >= 0, 'purge contours v1-v4');
+assert(map.indexOf('migrateContourLsToIdb') >= 0, 'migration contours LS→IDB');
+assert(map.indexOf('_contourLsOff') >= 0, 'stop écriture LS contours si IDB');
+// Purge legacy même si v5 présent (pas seulement if (!raw))
+assert(map.indexOf('purgeLegacyContourKeys()') >= 0, 'appel purge legacy');
 
 console.log('OK stockage-jauge-guard');

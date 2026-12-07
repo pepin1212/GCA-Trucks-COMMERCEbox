@@ -825,6 +825,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
     <button type="button" class="btn btn-secondary btn-sm" id="v2-storage-help-export" style="font-size:10px;">Exporter JSON</button>
     <button type="button" class="btn btn-secondary btn-sm" id="v2-storage-help-journal" style="font-size:10px;">Vider le journal</button>
     <button type="button" class="btn btn-secondary btn-sm" id="v2-storage-help-geocache" style="font-size:10px;">Vider le cache d'adresses</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="v2-storage-help-contours" style="font-size:10px;">Vider contours MAP</button>
     <button type="button" class="btn btn-ghost btn-sm" id="v2-storage-help-dismiss" style="font-size:10px;">Masquer</button>
   </div>
 </div>
@@ -864,7 +865,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-stockage-jauge-003';
+const APP_BUILD='2026-12-07-v2-stockage-diag-004';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1517,7 +1518,16 @@ const DB = (() => {
 
 // ===== STOCKAGE : jauge LS + geoCache IndexedDB (non destructif) =====
 (function(){
-  var LS_LIMIT = 5 * 1024 * 1024; // limite prudente iPhone Safari
+  /**
+   * Mesure WebKit/Safari :
+   * - Les chaînes JS sont en UTF-16 code units (str.length).
+   * - WebKit historiquement applique un quota ~5 Mo sur la taille contenu UTF-16
+   *   (= length × 2 octets). Donc ~2,5 M caractères max — pas 5 M caractères.
+   * - Un affichage « caractères / 5 Mo » sous-estimerait (~×0,5) ; « length×2 / 5 Mo »
+   *   est le modèle WebKit. Le test d’écriture (probe + capacité restante) PRIME :
+   *   la jauge se recalibre sur used + remaining mesurés.
+   */
+  var LS_LIMIT_BYTES = 5 * 1024 * 1024; // quota WebKit localStorage (contenu UTF-16)
   var WARN_PCT = 0.70;
   var CRIT_PCT = 0.90;
   var FLAG_GEO_IDB = 'daf_v2_geocache_idb_ready';
@@ -1531,28 +1541,46 @@ const DB = (() => {
   // Probe d’écriture : interdit avant la fin du load cloud (cloud-first)
   var _probeAllowed = false;
   var _bootProbeDone = false;
+  var _calibratedLimitBytes = null; // used+remaining après probe capacité
+  var _lastRemainingBytes = null;
 
   function utf16Bytes(str){
-    // localStorage compte en UTF-16 (2 octets / code unit JS)
     return String(str == null ? '' : str).length * 2;
   }
   function measureLocalStorage(){
-    var total = 0, keys = 0, detail = {};
+    var totalBytes = 0, totalUnits = 0, keys = 0, detail = {};
     try{
       for(var i = 0; i < localStorage.length; i++){
         var k = localStorage.key(i);
         if(k == null) continue;
         var v = '';
         try{ v = localStorage.getItem(k) || ''; }catch(e){ v = ''; }
-        var n = utf16Bytes(k) + utf16Bytes(v);
-        total += n; keys++;
-        detail[k] = n;
+        var units = String(k).length + String(v).length;
+        var n = units * 2;
+        totalBytes += n; totalUnits += units; keys++;
+        detail[k] = { bytes: n, units: units };
       }
     }catch(e){}
-    return { bytes: total, keys: keys, detail: detail, limit: LS_LIMIT, pct: LS_LIMIT ? (total / LS_LIMIT) : 0 };
+    var limit = (_calibratedLimitBytes != null && _calibratedLimitBytes > 0)
+      ? _calibratedLimitBytes
+      : LS_LIMIT_BYTES;
+    return {
+      bytes: totalBytes,
+      units: totalUnits,
+      keys: keys,
+      detail: detail,
+      limit: limit,
+      limitDefault: LS_LIMIT_BYTES,
+      calibrated: _calibratedLimitBytes != null,
+      remainingBytes: _lastRemainingBytes,
+      pct: limit ? (totalBytes / limit) : 0
+    };
   }
   function fmtMo(n){
     return (n / (1024 * 1024)).toFixed(2).replace(/\.00$/, '') + ' Mo';
+  }
+  function fmtKo(n){
+    return (n / 1024).toFixed(n >= 102400 ? 0 : 1).replace(/\.0$/, '') + ' Ko';
   }
   function levelFromPct(pct){
     if(pct >= CRIT_PCT) return 'critical';
@@ -1585,6 +1613,53 @@ const DB = (() => {
     }
   }
   /**
+   * Capacité restante réelle (binaire, clé synthétique toujours retirée).
+   * Retourne octets UTF-16 encore écrivables (~2 × code units ASCII).
+   */
+  function probeRemainingCapacity(opts){
+    opts = opts || {};
+    if(!_probeAllowed && !opts.force){
+      return { ok: true, skipped: true, remainingBytes: null };
+    }
+    try{
+      if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()){
+        return { ok: true, skipped: true, readOnly: true, remainingBytes: null };
+      }
+    }catch(_ro){}
+    var key = 'daf_v2_storage_probe_cap';
+    var lo = 0, hi = 2 * 1024 * 1024, best = 0; // code units ASCII
+    try{ localStorage.removeItem(key); }catch(_c){}
+    function trySize(n){
+      try{
+        localStorage.setItem(key, n ? new Array(n + 1).join('x') : '');
+        return true;
+      }catch(e){ return false; }
+    }
+    // Croissance expo puis binaire
+    var step = 4 * 1024;
+    while(step <= hi){
+      if(trySize(step)){ best = step; step *= 2; }
+      else { hi = step - 1; break; }
+    }
+    lo = best;
+    while(lo < hi){
+      var mid = (lo + hi + 1) >> 1;
+      if(trySize(mid)){ best = mid; lo = mid; }
+      else hi = mid - 1;
+    }
+    try{ localStorage.removeItem(key); }catch(_f){}
+    var remBytes = best * 2;
+    _lastRemainingBytes = remBytes;
+    var used = 0;
+    try{
+      var m = measureLocalStorage();
+      // measure may already include calibrated limit — use raw bytes
+      used = m.bytes;
+    }catch(_u){}
+    _calibratedLimitBytes = used + remBytes;
+    return { ok: true, remainingBytes: remBytes, remainingUnits: best, calibratedLimit: _calibratedLimitBytes };
+  }
+  /**
    * Une fois par démarrage, APRÈS la fin du load cloud (finishBoot).
    * Non bloquant (setTimeout 0) — n’attend pas l’affichage.
    * Ignoré en lecture seule / hors ligne.
@@ -1603,11 +1678,12 @@ const DB = (() => {
       try{
         if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()) return;
         _bootProbeDone = true;
+        try{ window.v2PurgeObsoleteStorage && window.v2PurgeObsoleteStorage(); }catch(_pu){}
         var probe = probeWrite({ force: true });
         if(probe && probe.ok === false){
           window.v2StorageNoteWrite(false, 'daf_v2_storage_probe', probe.error || new Error('probe-fail'));
         }else{
-          // Rafraîchir la jauge si visible (sans bloquer)
+          try{ probeRemainingCapacity({ force: true }); }catch(_cap){}
           scheduleStorageRefresh();
         }
       }catch(_p){}
@@ -1654,6 +1730,14 @@ const DB = (() => {
         refreshStorageUi();
       }catch(e){}
     };
+    var c = document.getElementById('v2-storage-help-contours');
+    if(c) c.onclick = function(){
+      try{
+        if(typeof window.v2MapClearContourCache === 'function') window.v2MapClearContourCache();
+        try{ toast('Contours MAP vidés (se reconstruisent tout seuls)'); }catch(_t){}
+        refreshStorageUi();
+      }catch(e){}
+    };
     if(d) d.onclick = function(){ hideStorageBanner(); };
   }
   window.v2StorageNoteWrite = function(ok, key, err){
@@ -1677,7 +1761,15 @@ const DB = (() => {
     var probe = probeWrite();
     var level = levelFromPct(ls.pct);
     if(probe && probe.ok === false) level = 'critical';
-    var out = { ls: ls, probe: probe, level: level, limit: LS_LIMIT, geoMode: _geoMode, idb: null };
+    var out = {
+      ls: ls,
+      probe: probe,
+      level: level,
+      limit: ls.limit,
+      geoMode: _geoMode,
+      idb: null,
+      breakdown: buildStorageBreakdown(ls)
+    };
     return out;
   };
   window.v2StorageSnapshotAsync = function(){
@@ -1744,6 +1836,114 @@ const DB = (() => {
       openStorageDetail();
     };
   }
+  function storageKeyLabel(k){
+    var key = String(k || '');
+    if(key === 'daf_v2_activity') return 'Journal d’activité';
+    if(key === 'daf_v2_activity_log') return 'Journal (legacy doublon)';
+    if(/^daf_v2_map_contours_v[1-4]$/.test(key)) return 'Contours MAP (obsolète ' + key.slice(-2) + ')';
+    if(key === 'daf_v2_map_contours_v5') return 'Contours MAP';
+    if(key === 'daf_v2_bases') return 'Liste des bases';
+    if(key === 'daf_v2_active') return 'Base active';
+    if(key === 'daf_v2_lastsave') return 'Horodatage sauvegarde';
+    if(key === 'daf_v2_app_build') return 'Build app';
+    if(key === FLAG_GEO_IDB || key === FLAG_GEO_FALLBACK) return 'Flag cache adresses';
+    if(key.indexOf('daf_v2_storage_probe') === 0) return 'Probe (temporaire)';
+    var m = key.match(/^daf_v2_([^_]+)_(.+)$/);
+    if(m){
+      var leaf = m[2];
+      var map = {
+        clients: 'Clients',
+        crm: 'Fiches CRM',
+        history: 'Historique',
+        settings: 'Réglages (+ évent. geoCache)',
+        projects: 'Projets',
+        hotDeals: 'Affaires',
+        hotDealArchives: 'Archives affaires',
+        deliveries: 'Livraisons / commissions',
+        groups: 'Groupes',
+        contacts: 'Contacts',
+        exclusions: 'Exclusions',
+        planVentes: 'Plan de ventes',
+        vehicles: 'Véhicules',
+        vehicles_meta: 'Véhicules (méta chunks)'
+      };
+      if(map[leaf]) return map[leaf];
+      if(/^vehicles_\d+$/.test(leaf)) return 'Véhicules (chunk)';
+      return leaf + ' (' + m[1] + ')';
+    }
+    if(/^daf_v3[01]_/.test(key)) return 'Legacy ' + key;
+    if(/^livgrp_|^commgrp_/.test(key)) return 'UI liste (pliage)';
+    return key.length > 36 ? (key.slice(0, 34) + '…') : key;
+  }
+  function storageKeyAction(k){
+    var key = String(k || '');
+    if(key === 'daf_v2_activity' || key === 'daf_v2_activity_log'){
+      return { id: 'journal', label: 'Vider' };
+    }
+    if(/^daf_v2_map_contours_v/.test(key)){
+      return { id: 'contours', label: 'Vider' };
+    }
+    if(key.indexOf('settings') >= 0 || key === FLAG_GEO_FALLBACK){
+      // geoCache peut vivre dans settings — action dédiée via bouton global
+      return null;
+    }
+    return null;
+  }
+  function buildStorageBreakdown(ls){
+    var rows = [];
+    var detail = (ls && ls.detail) || {};
+    var total = (ls && ls.bytes) || 0;
+    Object.keys(detail).forEach(function(k){
+      var cell = detail[k];
+      var bytes = (cell && typeof cell === 'object') ? (+cell.bytes || 0) : (+cell || 0);
+      rows.push({
+        key: k,
+        label: storageKeyLabel(k),
+        bytes: bytes,
+        ko: bytes / 1024,
+        pct: total ? (bytes / total) : 0,
+        action: storageKeyAction(k)
+      });
+    });
+    rows.sort(function(a, b){ return b.bytes - a.bytes; });
+    return rows;
+  }
+  function bindStorageBreakdownActions(root){
+    if(!root) return;
+    var btns = root.querySelectorAll('[data-storage-act]');
+    for(var i = 0; i < btns.length; i++){
+      (function(btn){
+        btn.onclick = function(ev){
+          try{ if(ev && ev.preventDefault) ev.preventDefault(); }catch(_e){}
+          var act = btn.getAttribute('data-storage-act');
+          try{
+            if(act === 'journal'){
+              if(typeof window.clearActivityLog === 'function') window.clearActivityLog();
+              else {
+                localStorage.setItem('daf_v2_activity', '[]');
+                localStorage.removeItem('daf_v2_activity_log');
+              }
+              try{ toast('Journal d\'activité effacé'); }catch(_t){}
+            }else if(act === 'contours'){
+              if(typeof window.v2MapClearContourCache === 'function') window.v2MapClearContourCache();
+              else {
+                try{ localStorage.removeItem('daf_v2_map_contours_v5'); }catch(_c){}
+                try{ if(typeof window.v2MapPurgeLegacyContours === 'function') window.v2MapPurgeLegacyContours(); }catch(_p){}
+              }
+              try{ toast('Contours MAP vidés'); }catch(_t2){}
+            }else if(act === 'geocache'){
+              if(typeof window.v2GeoCacheClear === 'function') window.v2GeoCacheClear();
+              try{ toast('Cache d\'adresses vidé'); }catch(_t3){}
+            }else if(act === 'purge-legacy'){
+              window.v2PurgeObsoleteStorage();
+              try{ toast('Caches obsolètes purgés'); }catch(_t4){}
+            }
+          }catch(eAct){}
+          refreshStorageUi();
+        };
+      })(btns[i]);
+    }
+  }
   function refreshStorageUiFromSnap(snap){
     if(!snap) return;
     updateStoragePill(snap);
@@ -1757,24 +1957,95 @@ const DB = (() => {
         ? (' · Appareil ' + fmtMo(snap.idb.usage || 0) + ' / ' + fmtMo(snap.idb.quota || 0))
         : '';
       var probe = snap.probe && snap.probe.ok === false ? ' · écriture : échec' : '';
+      var limLabel = snap.ls.calibrated
+        ? (fmtMo(snap.ls.limit) + ' calibrée (écriture réelle)')
+        : (fmtMo(snap.ls.limitDefault || snap.ls.limit) + ' WebKit UTF-16');
+      var remLine = (snap.ls.remainingBytes != null)
+        ? (' · libre ~' + fmtMo(snap.ls.remainingBytes))
+        : '';
+      var rows = snap.breakdown || buildStorageBreakdown(snap.ls);
+      var table = '<div style="margin-top:10px;font-size:10px;font-weight:800;color:var(--text2);">Ce qui prend de la place</div>'
+        + '<div style="margin-top:4px;max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:8px;">'
+        + '<table style="width:100%;border-collapse:collapse;font-size:10px;">'
+        + '<tr style="color:var(--text3);text-align:left;"><th style="padding:5px 6px;">Élément</th><th style="padding:5px 6px;text-align:right;">Ko</th><th style="padding:5px 6px;text-align:right;">%</th><th style="padding:5px 4px;"></th></tr>';
+      rows.slice(0, 40).forEach(function(r){
+        var actHtml = '';
+        if(r.action){
+          actHtml = '<button type="button" class="btn btn-ghost btn-sm" data-storage-act="' + r.action.id + '" style="font-size:9px;padding:2px 6px;">' + r.action.label + '</button>';
+        }
+        table += '<tr style="border-top:1px solid var(--border);">'
+          + '<td style="padding:5px 6px;color:var(--text2);line-height:1.3;">' + String(r.label).replace(/</g,'&lt;')
+          + '<div style="font-size:8px;color:var(--text3);word-break:break-all;">' + String(r.key).replace(/</g,'&lt;') + '</div></td>'
+          + '<td style="padding:5px 6px;text-align:right;white-space:nowrap;">' + fmtKo(r.bytes) + '</td>'
+          + '<td style="padding:5px 6px;text-align:right;white-space:nowrap;">' + Math.round(r.pct * 100) + '%</td>'
+          + '<td style="padding:5px 4px;text-align:right;">' + actHtml + '</td></tr>';
+      });
+      table += '</table></div>';
+      table += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">'
+        + '<button type="button" class="btn btn-secondary btn-sm" data-storage-act="journal" style="font-size:10px;">Vider le journal</button>'
+        + '<button type="button" class="btn btn-secondary btn-sm" data-storage-act="geocache" style="font-size:10px;">Vider cache adresses</button>'
+        + '<button type="button" class="btn btn-secondary btn-sm" data-storage-act="contours" style="font-size:10px;">Vider contours MAP</button>'
+        + '<button type="button" class="btn btn-ghost btn-sm" data-storage-act="purge-legacy" style="font-size:10px;">Purger caches obsolètes</button>'
+        + '</div>';
       el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px;">'
         + '<div style="font-size:11px;font-weight:800;color:var(--text);">Stockage local</div>'
         + '<div style="font-size:10px;font-weight:800;color:' + color + ';">' + pctLabel + '%</div></div>'
         + '<div style="height:8px;border-radius:6px;background:var(--bg3);overflow:hidden;border:1px solid var(--border);">'
         + '<div style="height:100%;width:' + pctLabel + '%;background:' + color + ';"></div></div>'
         + '<div style="font-size:10px;color:var(--text3);margin-top:6px;line-height:1.4;">localStorage '
-        + fmtMo(snap.ls.bytes) + ' / ' + fmtMo(LS_LIMIT) + ' (limite prudente iPhone)'
+        + fmtMo(snap.ls.bytes) + ' / ' + limLabel + remLine
+        + ' · ' + (snap.ls.units || 0).toLocaleString('fr-FR') + ' car. UTF-16'
         + idbLine + probe
+        + '<br>Méthode : quota WebKit ≈ 5&nbsp;Mo sur contenu UTF-16 (2&nbsp;octets/caractère). Le test d’écriture recalibre la jauge.'
         + (lvl === 'warn' ? '<br><span style="color:var(--orange);">Attention : au-delà de 70 %.</span>' : '')
         + (lvl === 'critical' ? '<br><span style="color:var(--red);">Critique : au-delà de 90 % — exportez puis libérez de l’espace.</span>' : '')
         + (snap.geoMode ? ('<br>Cache adresses : ' + (snap.geoMode === 'idb' ? 'IndexedDB' : 'localStorage')) : '')
-        + '</div>';
+        + '</div>'
+        + table;
+      bindStorageBreakdownActions(el);
     }
     // Bandeau rouge : uniquement si une écriture / probe échoue (pas juste le %).
     if(snap.probe && snap.probe.ok === false){
       showStorageBanner('Test d’écriture localStorage : saturation détectée.');
     }
   }
+  /** Purge sans risque : caches recréables / doublons legacy. Jamais le cœur métier. */
+  window.v2PurgeObsoleteStorage = function(){
+    var removed = [];
+    function rm(k){
+      try{
+        if(localStorage.getItem(k) != null){
+          localStorage.removeItem(k);
+          removed.push(k);
+        }
+      }catch(e){}
+    }
+    // Contours v1–v4 (recréables)
+    rm('daf_v2_map_contours_v1');
+    rm('daf_v2_map_contours_v2');
+    rm('daf_v2_map_contours_v3');
+    rm('daf_v2_map_contours_v4');
+    try{ if(typeof window.v2MapPurgeLegacyContours === 'function') window.v2MapPurgeLegacyContours(); }catch(eP){}
+    // Contours v5 : migrer hors LS si IDB dispo
+    try{ if(typeof window.v2MapMigrateContourLsToIdb === 'function') window.v2MapMigrateContourLsToIdb(); }catch(eM){}
+    // Doublon journal legacy
+    try{
+      var prim = localStorage.getItem('daf_v2_activity');
+      var leg = localStorage.getItem('daf_v2_activity_log');
+      if(leg != null){
+        if(prim == null || prim === '' || prim === '[]'){
+          // bascule legacy → primaire puis purge
+          try{ localStorage.setItem('daf_v2_activity', leg); }catch(eA){}
+        }
+        rm('daf_v2_activity_log');
+      }
+    }catch(eJ){}
+    // Probe orphelin
+    rm('daf_v2_storage_probe');
+    rm('daf_v2_storage_probe_cap');
+    scheduleStorageRefresh();
+    return { removed: removed };
+  };
   function refreshStorageUi(){
     window.v2StorageRefresh();
   }
@@ -1999,11 +2270,13 @@ const DB = (() => {
   document.addEventListener('DOMContentLoaded', function(){
     bindStorageBannerOnce();
     bindStoragePillOnce();
+    try{ window.v2PurgeObsoleteStorage(); }catch(_p0){}
   });
   // Expose pour finishBoot / tests
   window.v2ShowHdrTools = showHdrTools;
   window.v2HideHdrTools = hideHdrTools;
   window.v2UpdateStoragePill = updateStoragePill;
+  window.v2StorageProbeRemaining = probeRemainingCapacity;
 })();
 
 // ===== BACKUP SYSTEM =====
@@ -10484,7 +10757,7 @@ function renderMore(){
   const xlsxOk=typeof XLSX!=='undefined';var html='';html+=renderXlsxStatus(xlsxOk);html+=renderImportCard(xlsxOk);html+=renderOriginExcelCard();html+=renderBasesCard();
   html+=`<div class="card"><div class="card-title">Nouveau client</div><button class="btn btn-primary" id="btn-new-client" style="width:100%;">Créer un client</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Minimum <strong>Nom + SIRET</strong>. <strong>Remplir auto</strong> via registre. Si SIRET déjà connu → choisir la fiche (reprise projet). Si immat. orphelines → indicateur + confirmation de rattachement. <strong>Effacer</strong> annule l’auto.</div></div>`;
   html+=`<div class="card"><div class="card-title">💾 Secours JSON</div><button class="btn btn-primary" id="btn-export-json" style="width:100%;margin-bottom:6px;">Exporter sauvegarde JSON</button><input type="file" id="file-restore" accept=".json" style="display:none;"><button class="btn btn-secondary" id="btn-restore-json" style="width:100%;">Charger sauvegarde JSON</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Le cloud V2 enregistre tout seul. Ce JSON est un <strong>secours</strong> (clients, fiches, immatriculations, possession, projets, affaires, commissions, archives, groupes, contacts, exclusions, Plan de ventes, journal Activité). Charger un JSON remplace la base locale puis re-sync cloud.</div></div>`;
-  html+=`<div class="card"><div class="card-title">💽 Stockage appareil</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage (limite prudente 5&nbsp;Mo iPhone) + estimation espace appareil. Alerte à 70&nbsp;%, critique à 90&nbsp;%. En cas d’écriture impossible : bandeau rouge avec export JSON / vider journal / vider cache d’adresses.</div></div>`;
+  html+=`<div class="card"><div class="card-title">💽 Stockage appareil</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage : quota WebKit ≈ 5&nbsp;Mo en UTF-16 (2&nbsp;octets/caractère), recalibrée par test d’écriture. Tableau « ce qui prend de la place » ci-dessus. Alerte 70&nbsp;% / critique 90&nbsp;%. Actions sûres : journal, cache d’adresses, contours MAP (recréables).</div></div>`;
   html+=`<div class="card"><div class="card-title">🔍 Qualité</div><button class="btn btn-secondary" id="btn-open-qualite" style="width:100%;">Ouvrir Qualité complète</button></div>`;
   html+=`<div class="card"><div class="card-title">📖 Mode d'emploi</div><button class="btn btn-secondary" id="btn-mode-emploi" style="width:100%;">Ouvrir le mode d'emploi complet</button></div>`;
   $('more-content').innerHTML=html;bindImportEvents();bindBasesEvents();
