@@ -763,15 +763,21 @@
   /** Dernière sélection explicite via clic en-tête (prioritaire sur scan toursExp). */
   var _contourIntent = null; // {kind:'ville'|'canton', key, cp?, open:boolean}
 
+  /** Contours v1–v4 : recréables, jamais cloud — purger même si v5 existe (bug : avant, purge seulement si v5 absent). */
+  var _contourLsOff = false; // true = IDB+mémoire uniquement (LS v5 retiré après migration)
+  function purgeLegacyContourKeys() {
+    try { localStorage.removeItem(CONTOUR_CACHE_LEGACY); } catch (eL) {}
+    try { localStorage.removeItem(CONTOUR_CACHE_LEGACY2); } catch (eL2) {}
+    try { localStorage.removeItem(CONTOUR_CACHE_LEGACY3); } catch (eL3) {}
+    try { localStorage.removeItem(CONTOUR_CACHE_LEGACY4); } catch (eL4) {}
+  }
   function readContourCache() {
     if (_contourStore && _contourStore.entries) return _contourStore;
+    purgeLegacyContourKeys();
     try {
-      var raw = localStorage.getItem(CONTOUR_CACHE_KEY);
+      var raw = null;
+      try { raw = localStorage.getItem(CONTOUR_CACHE_KEY); } catch (eR) { raw = null; }
       if (!raw) {
-        try { localStorage.removeItem(CONTOUR_CACHE_LEGACY); } catch (eL) {}
-        try { localStorage.removeItem(CONTOUR_CACHE_LEGACY2); } catch (eL2) {}
-        try { localStorage.removeItem(CONTOUR_CACHE_LEGACY3); } catch (eL3) {}
-        try { localStorage.removeItem(CONTOUR_CACHE_LEGACY4); } catch (eL4) {}
         _contourStore = { entries: {}, ver: 5 };
         return _contourStore;
       }
@@ -796,8 +802,36 @@
           delete _contourMem[k];
         });
       }
+      // Préférer IndexedDB : ne plus grossir localStorage si IDB OK (v5 LS = cause fréquente de jauge haute)
+      if (_contourLsOff) return;
       localStorage.setItem(CONTOUR_CACHE_KEY, JSON.stringify(store));
     } catch (e) { /* quota / private mode — mémoire seule */ }
+  }
+  /** Copie LS v5 → IDB entrée par entrée, puis retire la clé LS (recréable). Safe no-op si IDB KO. */
+  function migrateContourLsToIdb() {
+    purgeLegacyContourKeys();
+    var store = readContourCache();
+    var entries = (store && store.entries) || {};
+    var keys = Object.keys(entries);
+    return contourIdbOpen().then(function (db) {
+      if (!db) return { migrated: false, reason: 'no-idb' };
+      try {
+        if (keys.length) {
+          var tx = db.transaction('entries', 'readwrite');
+          var os = tx.objectStore('entries');
+          keys.forEach(function (k) {
+            try { if (entries[k] && entries[k].geojson) os.put(entries[k], k); } catch (eP) {}
+          });
+        }
+        // IDB utilisable → arrêter d’écrire le blob GeoJSON dans localStorage
+        _contourLsOff = true;
+        try { localStorage.removeItem(CONTOUR_CACHE_KEY); } catch (eRm) {}
+        purgeLegacyContourKeys();
+        return { migrated: true, keys: keys.length, lsCleared: true };
+      } catch (e) {
+        return { migrated: false, reason: String(e && e.message || e) };
+      }
+    });
   }
   function contourCacheGet(key) {
     if (_contourMem[key] && _contourMem[key].geojson) {
@@ -890,6 +924,11 @@
       new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 350); })
     ]);
   }
+
+  // Après définition IDB : purge v1–v4 + bascule v5 hors localStorage
+  try { migrateContourLsToIdb(); } catch (eMig) { try { purgeLegacyContourKeys(); } catch (e2) {} }
+  window.v2MapMigrateContourLsToIdb = migrateContourLsToIdb;
+  window.v2MapPurgeLegacyContours = purgeLegacyContourKeys;
 
   function ensureContourLayers() {
     if (!MAP_STATE.map || !window.L) return false;
