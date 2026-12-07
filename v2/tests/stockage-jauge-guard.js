@@ -1,9 +1,10 @@
 /**
  * Garde — jauge stockage, bandeau QuotaExceeded, geoCache → IndexedDB,
- * probe d’écriture après load cloud.
+ * probe d’écriture après load cloud, mini-jauge header toutes pages.
  * Exécution : node v2/tests/stockage-jauge-guard.js
  * Puis Playwright (profil vierge, données synthétiques) :
  *   node v2/tests/stockage-jauge-playwright.mjs
+ *   node v2/tests/stockage-hdr-pill-playwright.mjs
  */
 'use strict';
 
@@ -20,11 +21,11 @@ var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-var BUILD = '2026-12-07-v2-stockage-jauge-002';
+var BUILD = '2026-12-07-v2-stockage-jauge-003';
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD index');
 assert(sw.indexOf(BUILD) >= 0, 'APP_BUILD SW');
 assert(ver.build === BUILD, 'version.json');
-assert(sw.indexOf('daf-commercebox-v2-stockage-jauge-2026-12-07-002') >= 0, 'SW CACHE');
+assert(sw.indexOf('daf-commercebox-v2-stockage-jauge-2026-12-07-003') >= 0, 'SW CACHE');
 
 assert(html.indexOf('v2-storage-gauge') >= 0, 'jauge DOM');
 assert(html.indexOf('v2-storage-banner') >= 0, 'bandeau DOM');
@@ -55,5 +56,21 @@ assert(/v2StorageProbeAfterCloudBoot\(\{readOnly:false/.test(html) || html.index
 assert(html.indexOf('daf_v2_storage_probe') >= 0, 'clé probe synthétique');
 assert(html.indexOf('finally') >= 0 && html.indexOf('removeItem(key)') >= 0, 'probe retiré aussitôt');
 assert(html.indexOf('skipped: true') >= 0, 'probe skippable avant boot / readonly');
+
+// Mini-jauge header (toutes pages, à côté du n° de sauvegarde)
+assert(html.indexOf('id="v2-hdr-tools"') >= 0, 'hdr tools DOM');
+assert(html.indexOf('id="v2-storage-pill"') >= 0, 'storage pill DOM');
+assert(html.indexOf('id="save-lbl"') >= 0, 'save-lbl dans hdr tools');
+assert(/#v2-hdr-tools[\s\S]{0,200}position:\s*fixed/.test(html) || html.indexOf('#v2-hdr-tools{position:fixed') >= 0, 'hdr tools fixed');
+assert(html.indexOf('updateStoragePill') >= 0, 'updateStoragePill');
+assert(html.indexOf('openStorageDetail') >= 0, 'openStorageDetail');
+assert(html.indexOf('v2ShowHdrTools') >= 0, 'v2ShowHdrTools export');
+assert(html.indexOf('v2-sync-banner-on') >= 0, 'décalage sous sync banner');
+assert(html.indexOf('v2-update-banner-on') >= 0, 'décalage sous update banner');
+assert(html.indexOf('padding-right:max(14px, min(220px, 56vw))') >= 0, 'padding header anti-chevauchement');
+// Pill avant save-bar dans le cluster
+var toolsBlock = html.slice(html.indexOf('id="v2-hdr-tools"'), html.indexOf('id="v2-hdr-tools"') + 450);
+assert(toolsBlock.indexOf('v2-storage-pill') < toolsBlock.indexOf('save-lbl'), 'pill à gauche du n° sauvegarde');
+assert(html.indexOf('Marché') >= 0 && toolsBlock.indexOf('save-bar') >= 0, 'save-bar global (plus seulement Marché)');
 
 console.log('OK stockage-jauge-guard');

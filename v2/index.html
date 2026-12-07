@@ -246,9 +246,24 @@ input[type=file]{display:none}
 .mat-sort-th{cursor:pointer;user-select:none;white-space:nowrap;transition:color .15s}
 .mat-sort-th:hover{color:var(--daf)!important}
 .mat-sort-th.on{color:var(--daf)!important;font-weight:800}
-.save-bar{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--text3);padding:3px 0}
-.save-dot{width:5px;height:5px;border-radius:50%;background:var(--text3)}
+.save-bar{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--text3);padding:3px 0;min-width:0;max-width:42vw;overflow:hidden}
+.save-bar #save-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.save-dot{width:5px;height:5px;border-radius:50%;background:var(--text3);flex-shrink:0}
 .save-dot.ok{background:var(--green)}.save-dot.warn{background:var(--orange)}.save-dot.err{background:var(--red)}
+/* Mini-jauge stockage + sync : toutes pages, haut droite (sous les bandeaux sync/update) */
+#v2-hdr-tools{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:50;display:flex;align-items:center;gap:5px;max-width:min(210px,58vw);pointer-events:auto}
+#v2-hdr-tools.v2-hdr-tools-hidden{display:none!important}
+body.v2-booting #v2-hdr-tools{display:none!important}
+body.v2-sync-banner-on #v2-hdr-tools{top:calc(40px + env(safe-area-inset-top,0px))}
+body.v2-update-banner-on #v2-hdr-tools{top:calc(58px + env(safe-area-inset-top,0px))}
+body.v2-sync-banner-on.v2-update-banner-on #v2-hdr-tools{top:calc(86px + env(safe-area-inset-top,0px))}
+#v2-storage-pill{flex-shrink:0;font-size:9px;font-weight:800;letter-spacing:.02em;padding:3px 7px;border-radius:999px;border:1px solid var(--border2);background:var(--bg3);color:var(--green);line-height:1.2;cursor:pointer;-webkit-appearance:none;appearance:none}
+#v2-storage-pill.lvl-ok{color:var(--green);border-color:rgba(58,184,122,.45)}
+#v2-storage-pill.lvl-warn{color:var(--orange);border-color:rgba(224,120,48,.55);background:var(--orange-bg)}
+#v2-storage-pill.lvl-critical{color:var(--red);border-color:rgba(224,80,80,.55);background:var(--red-bg)}
+/* Laisser de la place au cluster fixe (titres / statut MAP) */
+.screen > .screen-header{padding-right:max(14px, min(220px, 56vw))}
+#screen-map > .map-top > .screen-header{padding-right:max(14px, min(220px, 56vw))}
 .toggle{position:relative;width:40px;height:23px;flex-shrink:0}
 .toggle input{opacity:0;width:0;height:0}
 .tgl-sl{position:absolute;inset:0;background:var(--bg3);border-radius:12px;border:1px solid var(--border);cursor:pointer;transition:.2s}
@@ -361,7 +376,7 @@ input[type=file]{display:none}
 /* Ligne titre MAP + statut position à droite */
 #screen-map .map-hdr-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;}
 #screen-map .map-hdr-title-row .screen-title{flex-shrink:0;margin:0;}
-#map-geo-status{font-size:10px;font-weight:600;color:var(--text3);text-align:right;margin:0;line-height:1.25;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+#map-geo-status{font-size:10px;font-weight:600;color:var(--text3);text-align:right;margin:0;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:48%;}
 #screen-map .map-hdr-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;}
 /* Alertes qualité données (volet liste) : introuvables puis immat. sans fiche */
 #map-quality-alerts{display:none;}
@@ -501,9 +516,6 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
   <div class="screen-header">
     <div style="display:flex;align-items:center;justify-content:space-between;">
       <div><div class="screen-title"><span class="daf-logo">DAF</span> CommerceBox</div><div class="screen-sub" id="marche-sub">Chargez vos fichiers Excel</div></div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <div class="save-bar"><div class="save-dot" id="save-dot"></div><span id="save-lbl">—</span></div>
-      </div>
     </div>
   </div>
   <div id="marche-search-wrap" style="position:sticky;top:0;z-index:12;background:var(--bg2);border-bottom:1px solid var(--border);">
@@ -802,6 +814,10 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 </div>
 
 <div id="toast"></div>
+<div id="v2-hdr-tools" class="v2-hdr-tools-hidden" aria-label="Stockage et sync">
+  <button type="button" id="v2-storage-pill" class="v2-storage-pill lvl-ok" title="Stockage local — ouvrir le détail">—%</button>
+  <div class="save-bar"><div class="save-dot" id="save-dot"></div><span id="save-lbl">—</span></div>
+</div>
 <div id="v2-sync-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:9000;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:#5a3a12;color:#ffe6b8;font-size:12px;font-weight:700;text-align:center;border-bottom:1px solid rgba(232,160,32,.45);"></div>
 <div id="v2-storage-banner" style="display:none;position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom,0px));z-index:8900;padding:10px 12px;background:#5a1520;color:#ffd6d6;font-size:12px;font-weight:700;border-top:1px solid rgba(224,80,80,.55);box-shadow:0 -6px 18px rgba(0,0,0,.35);">
   <div id="v2-storage-banner-msg" style="line-height:1.4;margin-bottom:8px;">Mémoire locale saturée — certaines écritures ont échoué.</div>
@@ -848,7 +864,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-stockage-jauge-002';
+const APP_BUILD='2026-12-07-v2-stockage-jauge-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1687,28 +1703,73 @@ const DB = (() => {
       return snap;
     });
   };
-  function refreshStorageUiFromSnap(snap){
-    var el = document.getElementById('v2-storage-gauge');
-    if(!el || !snap) return;
+  function updateStoragePill(snap){
+    var pill = document.getElementById('v2-storage-pill');
+    if(!pill || !snap || !snap.ls) return;
     var pctLabel = Math.min(100, Math.round(snap.ls.pct * 100));
-    var lvl = snap.level;
-    var color = lvl === 'critical' ? 'var(--red)' : (lvl === 'warn' ? 'var(--orange)' : 'var(--green)');
-    var idbLine = snap.idb
-      ? (' · Appareil ' + fmtMo(snap.idb.usage || 0) + ' / ' + fmtMo(snap.idb.quota || 0))
-      : '';
-    var probe = snap.probe && snap.probe.ok === false ? ' · écriture : échec' : '';
-    el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px;">'
-      + '<div style="font-size:11px;font-weight:800;color:var(--text);">Stockage local</div>'
-      + '<div style="font-size:10px;font-weight:800;color:' + color + ';">' + pctLabel + '%</div></div>'
-      + '<div style="height:8px;border-radius:6px;background:var(--bg3);overflow:hidden;border:1px solid var(--border);">'
-      + '<div style="height:100%;width:' + pctLabel + '%;background:' + color + ';"></div></div>'
-      + '<div style="font-size:10px;color:var(--text3);margin-top:6px;line-height:1.4;">localStorage '
-      + fmtMo(snap.ls.bytes) + ' / ' + fmtMo(LS_LIMIT) + ' (limite prudente iPhone)'
-      + idbLine + probe
-      + (lvl === 'warn' ? '<br><span style="color:var(--orange);">Attention : au-delà de 70 %.</span>' : '')
-      + (lvl === 'critical' ? '<br><span style="color:var(--red);">Critique : au-delà de 90 % — exportez puis libérez de l’espace.</span>' : '')
-      + (snap.geoMode ? ('<br>Cache adresses : ' + (snap.geoMode === 'idb' ? 'IndexedDB' : 'localStorage')) : '')
-      + '</div>';
+    var lvl = snap.level || 'ok';
+    if(snap.probe && snap.probe.ok === false) lvl = 'critical';
+    pill.textContent = pctLabel + ' %';
+    pill.className = 'v2-storage-pill lvl-' + (lvl === 'critical' ? 'critical' : (lvl === 'warn' ? 'warn' : 'ok'));
+    pill.title = 'Stockage local ' + pctLabel + '% — toucher pour le détail';
+  }
+  function showHdrTools(){
+    var tools = document.getElementById('v2-hdr-tools');
+    if(tools) tools.classList.remove('v2-hdr-tools-hidden');
+  }
+  function hideHdrTools(){
+    var tools = document.getElementById('v2-hdr-tools');
+    if(tools) tools.classList.add('v2-hdr-tools-hidden');
+  }
+  function openStorageDetail(){
+    try{
+      if(typeof showScreen === 'function') showScreen('more');
+      else if(typeof renderMore === 'function') renderMore();
+    }catch(e1){}
+    setTimeout(function(){
+      try{
+        if(typeof window.v2StorageRefresh === 'function') window.v2StorageRefresh();
+        var g = document.getElementById('v2-storage-gauge');
+        if(g && g.scrollIntoView) g.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }catch(e2){}
+    }, 120);
+  }
+  window.v2OpenStorageDetail = openStorageDetail;
+  function bindStoragePillOnce(){
+    var pill = document.getElementById('v2-storage-pill');
+    if(!pill || pill._bound) return;
+    pill._bound = true;
+    pill.onclick = function(ev){
+      try{ if(ev && ev.stopPropagation) ev.stopPropagation(); }catch(e){}
+      openStorageDetail();
+    };
+  }
+  function refreshStorageUiFromSnap(snap){
+    if(!snap) return;
+    updateStoragePill(snap);
+    showHdrTools();
+    var el = document.getElementById('v2-storage-gauge');
+    if(el){
+      var pctLabel = Math.min(100, Math.round(snap.ls.pct * 100));
+      var lvl = snap.level;
+      var color = lvl === 'critical' ? 'var(--red)' : (lvl === 'warn' ? 'var(--orange)' : 'var(--green)');
+      var idbLine = snap.idb
+        ? (' · Appareil ' + fmtMo(snap.idb.usage || 0) + ' / ' + fmtMo(snap.idb.quota || 0))
+        : '';
+      var probe = snap.probe && snap.probe.ok === false ? ' · écriture : échec' : '';
+      el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px;">'
+        + '<div style="font-size:11px;font-weight:800;color:var(--text);">Stockage local</div>'
+        + '<div style="font-size:10px;font-weight:800;color:' + color + ';">' + pctLabel + '%</div></div>'
+        + '<div style="height:8px;border-radius:6px;background:var(--bg3);overflow:hidden;border:1px solid var(--border);">'
+        + '<div style="height:100%;width:' + pctLabel + '%;background:' + color + ';"></div></div>'
+        + '<div style="font-size:10px;color:var(--text3);margin-top:6px;line-height:1.4;">localStorage '
+        + fmtMo(snap.ls.bytes) + ' / ' + fmtMo(LS_LIMIT) + ' (limite prudente iPhone)'
+        + idbLine + probe
+        + (lvl === 'warn' ? '<br><span style="color:var(--orange);">Attention : au-delà de 70 %.</span>' : '')
+        + (lvl === 'critical' ? '<br><span style="color:var(--red);">Critique : au-delà de 90 % — exportez puis libérez de l’espace.</span>' : '')
+        + (snap.geoMode ? ('<br>Cache adresses : ' + (snap.geoMode === 'idb' ? 'IndexedDB' : 'localStorage')) : '')
+        + '</div>';
+    }
     // Bandeau rouge : uniquement si une écriture / probe échoue (pas juste le %).
     if(snap.probe && snap.probe.ok === false){
       showStorageBanner('Test d’écriture localStorage : saturation détectée.');
@@ -1937,7 +1998,12 @@ const DB = (() => {
 
   document.addEventListener('DOMContentLoaded', function(){
     bindStorageBannerOnce();
+    bindStoragePillOnce();
   });
+  // Expose pour finishBoot / tests
+  window.v2ShowHdrTools = showHdrTools;
+  window.v2HideHdrTools = hideHdrTools;
+  window.v2UpdateStoragePill = updateStoragePill;
 })();
 
 // ===== BACKUP SYSTEM =====
@@ -2004,6 +2070,7 @@ function dafShowUpdateBanner(){
     document.body.appendChild(el);
   }
   el.style.display='block';
+  try{document.body.classList.add('v2-update-banner-on');}catch(eUb){}
   el.innerHTML='Nouvelle version disponible. <button type="button" id="v2-update-reload" style="margin-left:8px;background:var(--daf);color:#111;border:none;border-radius:8px;padding:5px 10px;font-weight:800;cursor:pointer;">Recharger</button>';
   var btn=$('v2-update-reload');
   if(btn)btn.onclick=function(){
@@ -19526,6 +19593,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }else{
       el.style.display='none';
     }
+    try{
+      document.body.classList.toggle('v2-sync-banner-on', el.style.display!=='none');
+    }catch(eBan){}
   }
   function api(path, opts){
     opts=opts||{};
@@ -20209,13 +20279,17 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       try{if(typeof v2RevealBootUI==='function')v2RevealBootUI();}catch(eR2){}
     }
     if(!opts.readOnly)startHeartbeat();
-    // Probe stockage : une fois après load cloud, jamais avant, jamais en lecture seule, non bloquant
+    // Mini-jauge header + probe stockage après load cloud (non bloquant)
+    try{ if(typeof window.v2ShowHdrTools==='function') window.v2ShowHdrTools(); }catch(eTools){}
     if(!opts.readOnly){
       try{
         if(typeof window.v2StorageProbeAfterCloudBoot==='function'){
           window.v2StorageProbeAfterCloudBoot({readOnly:false, source:'finishBoot'});
         }
       }catch(eProbe){}
+    }else{
+      // Lecture seule : afficher quand même la pastille (mesure sans probe forcé)
+      try{ if(typeof window.v2StorageRefresh==='function') window.v2StorageRefresh(); }catch(eRo){}
     }
     // Pas de flush auto au boot : évite d’écraser le cloud avec un cache local stale/vide
   }
