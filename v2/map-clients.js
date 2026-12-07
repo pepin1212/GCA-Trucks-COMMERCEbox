@@ -142,11 +142,18 @@
       GEO_WRITE.clients = (DB && DB.getClients) ? (DB.getClients() || []) : [];
     } catch (e) { GEO_WRITE.clients = []; }
     try { GEO_WRITE.settings = getSettings(); } catch (e2) { GEO_WRITE.settings = {}; }
-    if (!GEO_WRITE.settings.geoCache || typeof GEO_WRITE.settings.geoCache !== 'object') {
-      GEO_WRITE.settings.geoCache = {};
+    // geoCache : mémoire v2GeoCache (IDB) en priorité ; settings.geoCache = repli
+    if (typeof window.v2GeoCacheGet === 'function') {
+      GEO_WRITE.geoCache = window.v2GeoCacheGet() || {};
+    } else {
+      if (!GEO_WRITE.settings.geoCache || typeof GEO_WRITE.settings.geoCache !== 'object') {
+        GEO_WRITE.settings.geoCache = {};
+      }
+      GEO_WRITE.geoCache = GEO_WRITE.settings.geoCache;
     }
     GEO_WRITE.clientsDirty = false;
     GEO_WRITE.settingsDirty = false;
+    GEO_WRITE.geoDirty = false;
   }
   function flushGeoPersist(withCloud) {
     if (isReadOnly()) return;
@@ -157,8 +164,18 @@
       }
     } catch (e) {}
     try {
+      if (GEO_WRITE.geoDirty && typeof window.v2GeoCacheFlush === 'function') {
+        window.v2GeoCacheFlush();
+        GEO_WRITE.geoDirty = false;
+      }
+    } catch (eG) {}
+    try {
       if (GEO_WRITE.settingsDirty && GEO_WRITE.settings) {
         // withCloud=true → persistSettings déclenche aussi autoSave (debounce cloud inchangé)
+        // Ne pas réinjecter un gros geoCache dans settings si IDB est actif
+        if (typeof window.v2GeoCacheGet === 'function' && GEO_WRITE.settings.geoCache) {
+          try { delete GEO_WRITE.settings.geoCache; } catch (eDel) {}
+        }
         persistSettings(GEO_WRITE.settings, !withCloud);
         GEO_WRITE.settingsDirty = false;
       } else if (withCloud) {
@@ -191,6 +208,10 @@
   }
 
   function getGeoCache() {
+    if (typeof window.v2GeoCacheGet === 'function') {
+      var gc = window.v2GeoCacheGet();
+      return (gc && typeof gc === 'object') ? gc : {};
+    }
     var st = getSettings();
     if (!st.geoCache || typeof st.geoCache !== 'object') st.geoCache = {};
     return st.geoCache;
@@ -3116,8 +3137,6 @@
   function writeGeoResult(p, result) {
     if (isReadOnly()) return false;
     if (!GEO_WRITE.settings) beginGeoWriteSession();
-    var st = GEO_WRITE.settings || getSettings();
-    if (!st.geoCache) st.geoCache = {};
     var entry = result ? {
       lat: result.lat, lng: result.lng, at: Date.now(),
       score: result.score != null ? result.score : null,
@@ -3127,9 +3146,16 @@
       lat: null, lng: null, at: Date.now(), score: null, quality: '',
       addrKey: p.addrKey, status: 'fail'
     };
-    st.geoCache[p.key] = entry;
+    if (typeof window.v2GeoCacheSetEntry === 'function') {
+      window.v2GeoCacheSetEntry(p.key, entry);
+      GEO_WRITE.geoDirty = true;
+    } else {
+      var st = GEO_WRITE.settings || getSettings();
+      if (!st.geoCache) st.geoCache = {};
+      st.geoCache[p.key] = entry;
+      GEO_WRITE.settingsDirty = true;
+    }
     p.geo = entry;
-    GEO_WRITE.settingsDirty = true;
 
     if (p.kind === 'site' && result) {
       try {

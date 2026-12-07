@@ -246,9 +246,24 @@ input[type=file]{display:none}
 .mat-sort-th{cursor:pointer;user-select:none;white-space:nowrap;transition:color .15s}
 .mat-sort-th:hover{color:var(--daf)!important}
 .mat-sort-th.on{color:var(--daf)!important;font-weight:800}
-.save-bar{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--text3);padding:3px 0}
-.save-dot{width:5px;height:5px;border-radius:50%;background:var(--text3)}
+.save-bar{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--text3);padding:3px 0;min-width:0;max-width:42vw;overflow:hidden}
+.save-bar #save-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.save-dot{width:5px;height:5px;border-radius:50%;background:var(--text3);flex-shrink:0}
 .save-dot.ok{background:var(--green)}.save-dot.warn{background:var(--orange)}.save-dot.err{background:var(--red)}
+/* Mini-jauge stockage + sync : toutes pages, haut droite (sous les bandeaux sync/update) */
+#v2-hdr-tools{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:8px;z-index:50;display:flex;align-items:center;gap:5px;max-width:min(210px,58vw);pointer-events:auto}
+#v2-hdr-tools.v2-hdr-tools-hidden{display:none!important}
+body.v2-booting #v2-hdr-tools{display:none!important}
+body.v2-sync-banner-on #v2-hdr-tools{top:calc(40px + env(safe-area-inset-top,0px))}
+body.v2-update-banner-on #v2-hdr-tools{top:calc(58px + env(safe-area-inset-top,0px))}
+body.v2-sync-banner-on.v2-update-banner-on #v2-hdr-tools{top:calc(86px + env(safe-area-inset-top,0px))}
+#v2-storage-pill{flex-shrink:0;font-size:9px;font-weight:800;letter-spacing:.02em;padding:3px 7px;border-radius:999px;border:1px solid var(--border2);background:var(--bg3);color:var(--green);line-height:1.2;cursor:pointer;-webkit-appearance:none;appearance:none}
+#v2-storage-pill.lvl-ok{color:var(--green);border-color:rgba(58,184,122,.45)}
+#v2-storage-pill.lvl-warn{color:var(--orange);border-color:rgba(224,120,48,.55);background:var(--orange-bg)}
+#v2-storage-pill.lvl-critical{color:var(--red);border-color:rgba(224,80,80,.55);background:var(--red-bg)}
+/* Laisser de la place au cluster fixe (titres / statut MAP) */
+.screen > .screen-header{padding-right:max(14px, min(220px, 56vw))}
+#screen-map > .map-top > .screen-header{padding-right:max(14px, min(220px, 56vw))}
 .toggle{position:relative;width:40px;height:23px;flex-shrink:0}
 .toggle input{opacity:0;width:0;height:0}
 .tgl-sl{position:absolute;inset:0;background:var(--bg3);border-radius:12px;border:1px solid var(--border);cursor:pointer;transition:.2s}
@@ -361,7 +376,7 @@ input[type=file]{display:none}
 /* Ligne titre MAP + statut position à droite */
 #screen-map .map-hdr-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0;}
 #screen-map .map-hdr-title-row .screen-title{flex-shrink:0;margin:0;}
-#map-geo-status{font-size:10px;font-weight:600;color:var(--text3);text-align:right;margin:0;line-height:1.25;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+#map-geo-status{font-size:10px;font-weight:600;color:var(--text3);text-align:right;margin:0;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:48%;}
 #screen-map .map-hdr-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;}
 /* Alertes qualité données (volet liste) : introuvables puis immat. sans fiche */
 #map-quality-alerts{display:none;}
@@ -501,9 +516,6 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
   <div class="screen-header">
     <div style="display:flex;align-items:center;justify-content:space-between;">
       <div><div class="screen-title"><span class="daf-logo">DAF</span> CommerceBox</div><div class="screen-sub" id="marche-sub">Chargez vos fichiers Excel</div></div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <div class="save-bar"><div class="save-dot" id="save-dot"></div><span id="save-lbl">—</span></div>
-      </div>
     </div>
   </div>
   <div id="marche-search-wrap" style="position:sticky;top:0;z-index:12;background:var(--bg2);border-bottom:1px solid var(--border);">
@@ -802,7 +814,20 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 </div>
 
 <div id="toast"></div>
+<div id="v2-hdr-tools" class="v2-hdr-tools-hidden" aria-label="Stockage et sync">
+  <button type="button" id="v2-storage-pill" class="v2-storage-pill lvl-ok" title="Stockage local — ouvrir le détail">—%</button>
+  <div class="save-bar"><div class="save-dot" id="save-dot"></div><span id="save-lbl">—</span></div>
+</div>
 <div id="v2-sync-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:9000;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:#5a3a12;color:#ffe6b8;font-size:12px;font-weight:700;text-align:center;border-bottom:1px solid rgba(232,160,32,.45);"></div>
+<div id="v2-storage-banner" style="display:none;position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom,0px));z-index:8900;padding:10px 12px;background:#5a1520;color:#ffd6d6;font-size:12px;font-weight:700;border-top:1px solid rgba(224,80,80,.55);box-shadow:0 -6px 18px rgba(0,0,0,.35);">
+  <div id="v2-storage-banner-msg" style="line-height:1.4;margin-bottom:8px;">Mémoire locale saturée — certaines écritures ont échoué.</div>
+  <div style="display:flex;flex-wrap:wrap;gap:6px;">
+    <button type="button" class="btn btn-secondary btn-sm" id="v2-storage-help-export" style="font-size:10px;">Exporter JSON</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="v2-storage-help-journal" style="font-size:10px;">Vider le journal</button>
+    <button type="button" class="btn btn-secondary btn-sm" id="v2-storage-help-geocache" style="font-size:10px;">Vider le cache d'adresses</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="v2-storage-help-dismiss" style="font-size:10px;">Masquer</button>
+  </div>
+</div>
 <div id="v2-auth-gate" style="display:none;position:fixed;inset:0;z-index:9500;background:var(--bg);overflow:auto;padding:calc(24px + env(safe-area-inset-top,0px)) 18px 40px;">
   <div style="max-width:420px;margin:0 auto;">
     <div style="font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--daf);margin-bottom:8px;">COMMERCEbox V2</div>
@@ -839,7 +864,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-map-vitrolles-homonym-001';
+const APP_BUILD='2026-12-07-v2-stockage-jauge-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1296,8 +1321,12 @@ const DB = (() => {
       try{
         localStorage.setItem(k,JSON.stringify(v));
         this._mem[k]=v;
+        try{if(typeof window.v2StorageNoteWrite==='function')window.v2StorageNoteWrite(true,k,null);}catch(_n){}
         return true;
-      }catch(e){return false;}
+      }catch(e){
+        try{if(typeof window.v2StorageNoteWrite==='function')window.v2StorageNoteWrite(false,k,e);}catch(_n){}
+        return false;
+      }
     },
     del(k){try{localStorage.removeItem(k);}catch(e){} delete this._mem[k];},
     invalidate(k){if(k)delete this._mem[k]; else this._mem=Object.create(null);}
@@ -1470,10 +1499,511 @@ const DB = (() => {
     saveProjects(d){this.set('projects',d);},
     saveHistory(d){this.set('history',d);},
     savePossession(d){this.set('possession',d);},
-    saveSettings(d){this.set('settings',d);},
+    saveSettings(d){
+      this.set('settings',d);
+      // Si un geoCache arrive encore via settings (import / ancien chemin), l’absorber
+      try{
+        if(d && d.geoCache && typeof d.geoCache==='object' && Object.keys(d.geoCache).length){
+          if(typeof window.v2GeoCacheMigrate==='function'){
+            window.v2GeoCacheMigrate();
+          }
+        }
+      }catch(_g){}
+    },
     getLastSave(){return localStorage.getItem('daf_v2_lastsave');},
     touch(){localStorage.setItem('daf_v2_lastsave',new Date().toISOString()); updateSaveStatus();}
   };
+})();
+
+// ===== STOCKAGE : jauge LS + geoCache IndexedDB (non destructif) =====
+(function(){
+  var LS_LIMIT = 5 * 1024 * 1024; // limite prudente iPhone Safari
+  var WARN_PCT = 0.70;
+  var CRIT_PCT = 0.90;
+  var FLAG_GEO_IDB = 'daf_v2_geocache_idb_ready';
+  var FLAG_GEO_FALLBACK = 'daf_v2_geocache_ls_fallback';
+  var _geoMem = null; // object | null
+  var _geoMode = 'ls'; // 'idb' | 'ls'
+  var _geoReady = false;
+  var _lastFail = null;
+  var _bannerBound = false;
+  var _gaugeTimer = null;
+  // Probe d’écriture : interdit avant la fin du load cloud (cloud-first)
+  var _probeAllowed = false;
+  var _bootProbeDone = false;
+
+  function utf16Bytes(str){
+    // localStorage compte en UTF-16 (2 octets / code unit JS)
+    return String(str == null ? '' : str).length * 2;
+  }
+  function measureLocalStorage(){
+    var total = 0, keys = 0, detail = {};
+    try{
+      for(var i = 0; i < localStorage.length; i++){
+        var k = localStorage.key(i);
+        if(k == null) continue;
+        var v = '';
+        try{ v = localStorage.getItem(k) || ''; }catch(e){ v = ''; }
+        var n = utf16Bytes(k) + utf16Bytes(v);
+        total += n; keys++;
+        detail[k] = n;
+      }
+    }catch(e){}
+    return { bytes: total, keys: keys, detail: detail, limit: LS_LIMIT, pct: LS_LIMIT ? (total / LS_LIMIT) : 0 };
+  }
+  function fmtMo(n){
+    return (n / (1024 * 1024)).toFixed(2).replace(/\.00$/, '') + ' Mo';
+  }
+  function levelFromPct(pct){
+    if(pct >= CRIT_PCT) return 'critical';
+    if(pct >= WARN_PCT) return 'warn';
+    return 'ok';
+  }
+  function probeWrite(opts){
+    opts = opts || {};
+    // Avant le boot cloud : ne jamais écrire (évite de sonder pendant le pull)
+    if(!_probeAllowed && !opts.force){
+      return { ok: true, error: null, skipped: true };
+    }
+    // Hors ligne / lecture seule : pas de test d’écriture
+    try{
+      if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()){
+        return { ok: true, error: null, skipped: true, readOnly: true };
+      }
+    }catch(_ro){}
+    var key = 'daf_v2_storage_probe';
+    var payload = 'x';
+    try{
+      // Bloc synthétique uniquement — retiré aussitôt (finally). ~32 Ko code units → 64 Ko UTF-16.
+      payload = new Array(16 * 1024 + 1).join('x');
+      localStorage.setItem(key, payload);
+      return { ok: true, error: null };
+    }catch(e){
+      return { ok: false, error: e };
+    }finally{
+      try{ localStorage.removeItem(key); }catch(_e){}
+    }
+  }
+  /**
+   * Une fois par démarrage, APRÈS la fin du load cloud (finishBoot).
+   * Non bloquant (setTimeout 0) — n’attend pas l’affichage.
+   * Ignoré en lecture seule / hors ligne.
+   */
+  window.v2StorageProbeAfterCloudBoot = function(opts){
+    opts = opts || {};
+    if(opts.readOnly) return { scheduled: false, reason: 'readonly' };
+    try{
+      if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()){
+        return { scheduled: false, reason: 'readonly' };
+      }
+    }catch(_ro2){}
+    if(_bootProbeDone && !opts.force) return { scheduled: false, reason: 'already' };
+    _probeAllowed = true;
+    setTimeout(function(){
+      try{
+        if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()) return;
+        _bootProbeDone = true;
+        var probe = probeWrite({ force: true });
+        if(probe && probe.ok === false){
+          window.v2StorageNoteWrite(false, 'daf_v2_storage_probe', probe.error || new Error('probe-fail'));
+        }else{
+          // Rafraîchir la jauge si visible (sans bloquer)
+          scheduleStorageRefresh();
+        }
+      }catch(_p){}
+    }, 0);
+    return { scheduled: true };
+  };
+  window.v2StorageProbeAllowed = function(){ return !!_probeAllowed; };
+  function showStorageBanner(msg){
+    var el = document.getElementById('v2-storage-banner');
+    var m = document.getElementById('v2-storage-banner-msg');
+    if(m) m.textContent = msg || 'Mémoire locale saturée — certaines écritures ont échoué. Exportez un JSON puis libérez de l’espace.';
+    if(el) el.style.display = 'block';
+    bindStorageBannerOnce();
+  }
+  function hideStorageBanner(){
+    var el = document.getElementById('v2-storage-banner');
+    if(el) el.style.display = 'none';
+  }
+  function bindStorageBannerOnce(){
+    if(_bannerBound) return;
+    _bannerBound = true;
+    var ex = document.getElementById('v2-storage-help-export');
+    var j = document.getElementById('v2-storage-help-journal');
+    var g = document.getElementById('v2-storage-help-geocache');
+    var d = document.getElementById('v2-storage-help-dismiss');
+    if(ex) ex.onclick = function(){
+      try{
+        if(typeof exportBackupJSONDirect === 'function') exportBackupJSONDirect();
+        else if(typeof triggerBackupDownload === 'function') triggerBackupDownload(false);
+      }catch(e){ try{ toast('Export impossible'); }catch(_t){} }
+    };
+    if(j) j.onclick = function(){
+      try{
+        if(typeof window.clearActivityLog === 'function') window.clearActivityLog();
+        else { localStorage.setItem('daf_v2_activity','[]'); localStorage.removeItem('daf_v2_activity_log'); }
+        try{ toast('Journal d\'activité effacé'); }catch(_t){}
+        refreshStorageUi();
+      }catch(e){}
+    };
+    if(g) g.onclick = function(){
+      try{
+        if(typeof window.v2GeoCacheClear === 'function') window.v2GeoCacheClear();
+        try{ toast('Cache d\'adresses vidé (se reconstruit tout seul)'); }catch(_t){}
+        refreshStorageUi();
+      }catch(e){}
+    };
+    if(d) d.onclick = function(){ hideStorageBanner(); };
+  }
+  window.v2StorageNoteWrite = function(ok, key, err){
+    if(ok){
+      scheduleStorageRefresh();
+      return;
+    }
+    _lastFail = { at: Date.now(), key: key || '', name: (err && err.name) || 'Error', message: String((err && err.message) || err || '') };
+    var isQuota = /quota| QuotaExceeded/i.test(_lastFail.name + ' ' + _lastFail.message) || (_lastFail.name === 'QuotaExceededError');
+    showStorageBanner(isQuota
+      ? 'Mémoire locale pleine (QuotaExceeded). Les dernières modifications risquent de ne pas être enregistrées.'
+      : 'Écriture locale impossible' + (key ? ' (' + key + ')' : '') + '.');
+    scheduleStorageRefresh();
+  };
+  function scheduleStorageRefresh(){
+    clearTimeout(_gaugeTimer);
+    _gaugeTimer = setTimeout(function(){ try{ refreshStorageUi(); }catch(e){} }, 400);
+  }
+  window.v2StorageSnapshot = function(){
+    var ls = measureLocalStorage();
+    var probe = probeWrite();
+    var level = levelFromPct(ls.pct);
+    if(probe && probe.ok === false) level = 'critical';
+    var out = { ls: ls, probe: probe, level: level, limit: LS_LIMIT, geoMode: _geoMode, idb: null };
+    return out;
+  };
+  window.v2StorageSnapshotAsync = function(){
+    var snap = window.v2StorageSnapshot();
+    var p = Promise.resolve(null);
+    try{
+      if(navigator.storage && navigator.storage.estimate){
+        p = navigator.storage.estimate().then(function(e){
+          return { usage: e.usage || 0, quota: e.quota || 0 };
+        }).catch(function(){ return null; });
+      }
+    }catch(e){}
+    return p.then(function(idb){
+      snap.idb = idb;
+      return snap;
+    });
+  };
+  window.v2StorageRefresh = function(){
+    return window.v2StorageSnapshotAsync().then(function(snap){
+      // stash idb on sync snapshot for gauge
+      window._v2LastStorageSnap = snap;
+      refreshStorageUiFromSnap(snap);
+      return snap;
+    });
+  };
+  function updateStoragePill(snap){
+    var pill = document.getElementById('v2-storage-pill');
+    if(!pill || !snap || !snap.ls) return;
+    var pctLabel = Math.min(100, Math.round(snap.ls.pct * 100));
+    var lvl = snap.level || 'ok';
+    if(snap.probe && snap.probe.ok === false) lvl = 'critical';
+    pill.textContent = pctLabel + ' %';
+    pill.className = 'v2-storage-pill lvl-' + (lvl === 'critical' ? 'critical' : (lvl === 'warn' ? 'warn' : 'ok'));
+    pill.title = 'Stockage local ' + pctLabel + '% — toucher pour le détail';
+  }
+  function showHdrTools(){
+    var tools = document.getElementById('v2-hdr-tools');
+    if(tools) tools.classList.remove('v2-hdr-tools-hidden');
+  }
+  function hideHdrTools(){
+    var tools = document.getElementById('v2-hdr-tools');
+    if(tools) tools.classList.add('v2-hdr-tools-hidden');
+  }
+  function openStorageDetail(){
+    try{
+      if(typeof showScreen === 'function') showScreen('more');
+      else if(typeof renderMore === 'function') renderMore();
+    }catch(e1){}
+    setTimeout(function(){
+      try{
+        if(typeof window.v2StorageRefresh === 'function') window.v2StorageRefresh();
+        var g = document.getElementById('v2-storage-gauge');
+        if(g && g.scrollIntoView) g.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }catch(e2){}
+    }, 120);
+  }
+  window.v2OpenStorageDetail = openStorageDetail;
+  function bindStoragePillOnce(){
+    var pill = document.getElementById('v2-storage-pill');
+    if(!pill || pill._bound) return;
+    pill._bound = true;
+    pill.onclick = function(ev){
+      try{ if(ev && ev.stopPropagation) ev.stopPropagation(); }catch(e){}
+      openStorageDetail();
+    };
+  }
+  function refreshStorageUiFromSnap(snap){
+    if(!snap) return;
+    updateStoragePill(snap);
+    showHdrTools();
+    var el = document.getElementById('v2-storage-gauge');
+    if(el){
+      var pctLabel = Math.min(100, Math.round(snap.ls.pct * 100));
+      var lvl = snap.level;
+      var color = lvl === 'critical' ? 'var(--red)' : (lvl === 'warn' ? 'var(--orange)' : 'var(--green)');
+      var idbLine = snap.idb
+        ? (' · Appareil ' + fmtMo(snap.idb.usage || 0) + ' / ' + fmtMo(snap.idb.quota || 0))
+        : '';
+      var probe = snap.probe && snap.probe.ok === false ? ' · écriture : échec' : '';
+      el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px;">'
+        + '<div style="font-size:11px;font-weight:800;color:var(--text);">Stockage local</div>'
+        + '<div style="font-size:10px;font-weight:800;color:' + color + ';">' + pctLabel + '%</div></div>'
+        + '<div style="height:8px;border-radius:6px;background:var(--bg3);overflow:hidden;border:1px solid var(--border);">'
+        + '<div style="height:100%;width:' + pctLabel + '%;background:' + color + ';"></div></div>'
+        + '<div style="font-size:10px;color:var(--text3);margin-top:6px;line-height:1.4;">localStorage '
+        + fmtMo(snap.ls.bytes) + ' / ' + fmtMo(LS_LIMIT) + ' (limite prudente iPhone)'
+        + idbLine + probe
+        + (lvl === 'warn' ? '<br><span style="color:var(--orange);">Attention : au-delà de 70 %.</span>' : '')
+        + (lvl === 'critical' ? '<br><span style="color:var(--red);">Critique : au-delà de 90 % — exportez puis libérez de l’espace.</span>' : '')
+        + (snap.geoMode ? ('<br>Cache adresses : ' + (snap.geoMode === 'idb' ? 'IndexedDB' : 'localStorage')) : '')
+        + '</div>';
+    }
+    // Bandeau rouge : uniquement si une écriture / probe échoue (pas juste le %).
+    if(snap.probe && snap.probe.ok === false){
+      showStorageBanner('Test d’écriture localStorage : saturation détectée.');
+    }
+  }
+  function refreshStorageUi(){
+    window.v2StorageRefresh();
+  }
+
+  function deepEqualJson(a, b){
+    try{ return JSON.stringify(a) === JSON.stringify(b); }catch(e){ return false; }
+  }
+  function geoIdbKey(){
+    try{ return 'geocache_' + ((DB && DB.getBase) ? DB.getBase() : 'base1'); }catch(e){ return 'geocache_base1'; }
+  }
+  function idbGetGeo(){
+    return new Promise(function(resolve){
+      try{
+        if(typeof indexedDB === 'undefined'){ resolve(null); return; }
+        var req = indexedDB.open('daf_v2_commercebox_db', 1);
+        req.onerror = function(){ resolve(null); };
+        req.onsuccess = function(){
+          try{
+            var db = req.result;
+            if(!db.objectStoreNames.contains('store')){ resolve(null); return; }
+            var tx = db.transaction('store', 'readonly');
+            var rq = tx.objectStore('store').get(geoIdbKey());
+            rq.onsuccess = function(){ resolve(rq.result && typeof rq.result === 'object' ? rq.result : null); };
+            rq.onerror = function(){ resolve(null); };
+          }catch(e){ resolve(null); }
+        };
+      }catch(e){ resolve(null); }
+    });
+  }
+  function idbSetGeo(obj){
+    return new Promise(function(resolve){
+      try{
+        if(typeof indexedDB === 'undefined'){ resolve(false); return; }
+        var req = indexedDB.open('daf_v2_commercebox_db', 1);
+        req.onerror = function(){ resolve(false); };
+        req.onsuccess = function(){
+          try{
+            var db = req.result;
+            if(!db.objectStoreNames.contains('store')){ resolve(false); return; }
+            var tx = db.transaction('store', 'readwrite');
+            tx.objectStore('store').put(obj || {}, geoIdbKey());
+            tx.oncomplete = function(){ resolve(true); };
+            tx.onerror = function(){ resolve(false); };
+          }catch(e){ resolve(false); }
+        };
+      }catch(e){ resolve(false); }
+    });
+  }
+  function readLsGeoCache(){
+    try{
+      var st = (DB && DB.getSettings) ? (DB.getSettings() || {}) : {};
+      return (st.geoCache && typeof st.geoCache === 'object') ? st.geoCache : {};
+    }catch(e){ return {}; }
+  }
+  function writeLsGeoCacheKeep(cache){
+    // Repli LS : écrit settings.geoCache sans toucher au reste
+    try{
+      var st = Object.assign({}, (DB && DB.getSettings) ? (DB.getSettings() || {}) : {});
+      st.geoCache = cache && typeof cache === 'object' ? cache : {};
+      if(DB && DB.saveSettings) DB.saveSettings(st);
+      return true;
+    }catch(e){ return false; }
+  }
+  function stripLsGeoCacheKeepFallbackFlag(){
+    // Après bascule IDB vérifiée : retire geoCache du settings LS pour libérer de l’espace,
+    // sans supprimer la donnée (copie IDB). Repli = rechargement IDB ; si IDB KO → cache vide (reconstruit).
+    try{
+      var st = Object.assign({}, (DB && DB.getSettings) ? (DB.getSettings() || {}) : {});
+      if(!st.geoCache) return;
+      var copy = st.geoCache;
+      delete st.geoCache;
+      if(DB && DB.saveSettings) DB.saveSettings(st);
+      try{ localStorage.setItem(FLAG_GEO_FALLBACK, JSON.stringify({ n: Object.keys(copy || {}).length, at: Date.now() })); }catch(e){}
+    }catch(e){}
+  }
+
+  window.v2GeoCacheGet = function(){
+    if(_geoMem && typeof _geoMem === 'object') return _geoMem;
+    _geoMem = readLsGeoCache();
+    return _geoMem;
+  };
+  window.v2GeoCacheGetAll = window.v2GeoCacheGet;
+  window.v2GeoCacheSetEntry = function(key, entry){
+    if(!_geoMem || typeof _geoMem !== 'object') _geoMem = readLsGeoCache();
+    _geoMem[key] = entry;
+    // Persistance différée
+    scheduleGeoPersist();
+  };
+  window.v2GeoCacheReplace = function(obj){
+    _geoMem = (obj && typeof obj === 'object') ? obj : {};
+    return persistGeoNow();
+  };
+  window.v2GeoCacheClear = function(){
+    _geoMem = {};
+    try{
+      var st = Object.assign({}, (DB && DB.getSettings) ? (DB.getSettings() || {}) : {});
+      if(st.geoCache){ delete st.geoCache; if(DB && DB.saveSettings) DB.saveSettings(st); }
+    }catch(e){}
+    return idbSetGeo({}).then(function(){
+      scheduleStorageRefresh();
+      return true;
+    });
+  };
+  var _geoPersistTimer = null;
+  function scheduleGeoPersist(){
+    clearTimeout(_geoPersistTimer);
+    _geoPersistTimer = setTimeout(function(){ persistGeoNow(); }, 500);
+  }
+  function persistGeoNow(){
+    var data = (_geoMem && typeof _geoMem === 'object') ? _geoMem : {};
+    if(_geoMode === 'idb'){
+      return idbSetGeo(data).then(function(ok){
+        if(!ok){
+          // Échec IDB → repli comportement actuel (LS)
+          _geoMode = 'ls';
+          try{ localStorage.removeItem(FLAG_GEO_IDB); }catch(e){}
+          writeLsGeoCacheKeep(data);
+          return false;
+        }
+        return true;
+      });
+    }
+    writeLsGeoCacheKeep(data);
+    return Promise.resolve(true);
+  }
+  window.v2GeoCacheFlush = persistGeoNow;
+
+  window.v2GeoCacheMigrate = function(force){
+    var fromLsEarly = readLsGeoCache();
+    var memN = (_geoMem && typeof _geoMem === 'object') ? Object.keys(_geoMem).length : 0;
+    var lsN = Object.keys(fromLsEarly || {}).length;
+    // Si boot vide puis settings.geoCache rempli plus tard → reprendre la migration
+    if(_geoReady && !force){
+      if(!(lsN > 0 && memN === 0)){
+        return Promise.resolve({ mode: _geoMode, ready: true });
+      }
+      _geoReady = false;
+    }
+    var fromLs = fromLsEarly;
+    return idbGetGeo().then(function(fromIdb){
+      // Cas 1 : déjà migré — seulement si IDB a au moins autant de clés que LS
+      var flagged = false;
+      try{ flagged = localStorage.getItem(FLAG_GEO_IDB) === '1'; }catch(e){}
+      var idbN = (fromIdb && typeof fromIdb === 'object') ? Object.keys(fromIdb).length : 0;
+      var lsN2 = (fromLs && typeof fromLs === 'object') ? Object.keys(fromLs).length : 0;
+      if(flagged && fromIdb && typeof fromIdb === 'object' && idbN >= lsN2){
+        _geoMem = fromIdb;
+        _geoMode = 'idb';
+        _geoReady = true;
+        // Si LS a encore une copie, on peut la retirer pour libérer l’espace (IDB = source)
+        if(lsN2 > 0 && (deepEqualJson(fromLs, fromIdb) || idbN >= lsN2)){
+          stripLsGeoCacheKeepFallbackFlag();
+        }
+        return { mode: 'idb', ready: true };
+      }
+      // Cas 2 : LS a des données → copier vers IDB, vérifier, basculer
+      if(fromLs && Object.keys(fromLs).length){
+        return idbSetGeo(fromLs).then(function(ok){
+          if(!ok){
+            _geoMem = fromLs;
+            _geoMode = 'ls';
+            _geoReady = true;
+            return { mode: 'ls', ready: true, reason: 'idb-write-fail' };
+          }
+          return idbGetGeo().then(function(readBack){
+            if(!deepEqualJson(fromLs, readBack)){
+              // Vérif échouée → rester en LS (comportement actuel)
+              _geoMem = fromLs;
+              _geoMode = 'ls';
+              _geoReady = true;
+              return { mode: 'ls', ready: true, reason: 'verify-fail' };
+            }
+            _geoMem = readBack;
+            _geoMode = 'idb';
+            _geoReady = true;
+            try{ localStorage.setItem(FLAG_GEO_IDB, '1'); }catch(e){}
+            // Bascule : retire du LS pour libérer de l’espace (copie IDB intacte)
+            stripLsGeoCacheKeepFallbackFlag();
+            return { mode: 'idb', ready: true, migrated: true, keys: Object.keys(fromLs).length };
+          });
+        });
+      }
+      // Cas 3 : IDB a des données, LS vide
+      if(fromIdb && typeof fromIdb === 'object' && Object.keys(fromIdb).length){
+        _geoMem = fromIdb;
+        _geoMode = 'idb';
+        _geoReady = true;
+        try{ localStorage.setItem(FLAG_GEO_IDB, '1'); }catch(e){}
+        return { mode: 'idb', ready: true };
+      }
+      // Vide
+      _geoMem = {};
+      _geoMode = 'idb'; // préférer IDB même vide si dispo
+      return idbSetGeo({}).then(function(ok){
+        if(!ok) _geoMode = 'ls';
+        else try{ localStorage.setItem(FLAG_GEO_IDB, '1'); }catch(e){}
+        _geoReady = true;
+        return { mode: _geoMode, ready: true };
+      });
+    });
+  };
+
+  // Hook initStorage : migration après ouverture DB (une seule fois)
+  if(!DB.initStorage._v2GeoHook){
+    var _prevInit = DB.initStorage.bind(DB);
+    DB.initStorage = function(cb){
+      _prevInit(function(){
+        window.v2GeoCacheMigrate().then(function(){
+          try{ scheduleStorageRefresh(); }catch(e){}
+          if(typeof cb === 'function') cb();
+        }).catch(function(){
+          _geoMem = readLsGeoCache();
+          _geoMode = 'ls';
+          _geoReady = true;
+          if(typeof cb === 'function') cb();
+        });
+      });
+    };
+    DB.initStorage._v2GeoHook = true;
+  }
+
+  document.addEventListener('DOMContentLoaded', function(){
+    bindStorageBannerOnce();
+    bindStoragePillOnce();
+  });
+  // Expose pour finishBoot / tests
+  window.v2ShowHdrTools = showHdrTools;
+  window.v2HideHdrTools = hideHdrTools;
+  window.v2UpdateStoragePill = updateStoragePill;
 })();
 
 // ===== BACKUP SYSTEM =====
@@ -1540,6 +2070,7 @@ function dafShowUpdateBanner(){
     document.body.appendChild(el);
   }
   el.style.display='block';
+  try{document.body.classList.add('v2-update-banner-on');}catch(eUb){}
   el.innerHTML='Nouvelle version disponible. <button type="button" id="v2-update-reload" style="margin-left:8px;background:var(--daf);color:#111;border:none;border-radius:8px;padding:5px 10px;font-weight:800;cursor:pointer;">Recharger</button>';
   var btn=$('v2-update-reload');
   if(btn)btn.onclick=function(){
@@ -1659,6 +2190,11 @@ function getBackupData(){
   const base=DB.getBase();
   var st=Object.assign({},DB.getSettings()||{});
   ['hotDeals','deliveries','archivedHotDeals','hotDealArchives','dealArchives'].forEach(function(k){delete st[k];});
+  // Toujours inclure geoCache (IDB ou LS) dans le JSON/coffre — cloud-first inchangé
+  try{
+    var gc=(typeof window.v2GeoCacheGetAll==='function')?window.v2GeoCacheGetAll():(st.geoCache||{});
+    st.geoCache=(gc&&typeof gc==='object')?gc:{};
+  }catch(eGeo){}
   var archives=(typeof getArchivedHotDeals==='function'?getArchivedHotDeals():[])||[];
   var sort=''; var reminders=''; var suiviHidden='';
   try{sort=localStorage.getItem('commSortFinal')||'';}catch(e){}
@@ -8545,12 +9081,12 @@ window.v2InvalidateGeoForSite=function(sk, opts){
   if(!sk)return false;
   var st=getAppSettings();
   var changed=false;
-  if(!st.geoCache||typeof st.geoCache!=='object')st.geoCache={};
-  Object.keys(st.geoCache).forEach(function(k){
+  var cache=(typeof window.v2GeoCacheGet==='function')?(window.v2GeoCacheGet()||{}):((st.geoCache&&typeof st.geoCache==='object')?st.geoCache:{});
+  Object.keys(cache).forEach(function(k){
     var hit=false;
     if(!opts.extrasOnly && k==='site:'+sk)hit=true;
     if(String(k).indexOf('extra:'+sk+':')===0)hit=true;
-    if(hit){delete st.geoCache[k];changed=true;}
+    if(hit){delete cache[k];changed=true;}
   });
   if(!opts.extrasOnly){
     try{
@@ -8568,7 +9104,8 @@ window.v2InvalidateGeoForSite=function(sk, opts){
     }catch(e){}
   }
   if(changed){
-    DB.saveSettings(st);
+    if(typeof window.v2GeoCacheReplace==='function')window.v2GeoCacheReplace(cache);
+    else{st.geoCache=cache;DB.saveSettings(st);}
     if(!opts.skipAutoSave){
       try{if(localStorage.getItem('daf_v2_cloud_apply')!=='1' && typeof autoSave==='function')autoSave();}catch(e2){}
     }
@@ -9902,6 +10439,11 @@ function applyBackupData(data){
       _accessibleStorageMigrated=false;
       if(typeof migrateAccessibleStorage==='function')migrateAccessibleStorage();
       restoreCommerceFromBackup(data);
+      // geoCache → IDB (non destructif) après settings
+      try{
+        var gcIn=(data.settings&&data.settings.geoCache)||{};
+        if(typeof window.v2GeoCacheReplace==='function')window.v2GeoCacheReplace(gcIn);
+      }catch(eGc){}
       // Véhicules : toujours écrire (IDB + mémoire), même liste vide — évite de garder l’ancien parc
       var veh=Object.prototype.hasOwnProperty.call(data,'vehicles')?(data.vehicles||[]):[];
       var p=DB.saveVehicles(Array.isArray(veh)?veh:[]);
@@ -9942,9 +10484,11 @@ function renderMore(){
   const xlsxOk=typeof XLSX!=='undefined';var html='';html+=renderXlsxStatus(xlsxOk);html+=renderImportCard(xlsxOk);html+=renderOriginExcelCard();html+=renderBasesCard();
   html+=`<div class="card"><div class="card-title">Nouveau client</div><button class="btn btn-primary" id="btn-new-client" style="width:100%;">Créer un client</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Minimum <strong>Nom + SIRET</strong>. <strong>Remplir auto</strong> via registre. Si SIRET déjà connu → choisir la fiche (reprise projet). Si immat. orphelines → indicateur + confirmation de rattachement. <strong>Effacer</strong> annule l’auto.</div></div>`;
   html+=`<div class="card"><div class="card-title">💾 Secours JSON</div><button class="btn btn-primary" id="btn-export-json" style="width:100%;margin-bottom:6px;">Exporter sauvegarde JSON</button><input type="file" id="file-restore" accept=".json" style="display:none;"><button class="btn btn-secondary" id="btn-restore-json" style="width:100%;">Charger sauvegarde JSON</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Le cloud V2 enregistre tout seul. Ce JSON est un <strong>secours</strong> (clients, fiches, immatriculations, possession, projets, affaires, commissions, archives, groupes, contacts, exclusions, Plan de ventes, journal Activité). Charger un JSON remplace la base locale puis re-sync cloud.</div></div>`;
+  html+=`<div class="card"><div class="card-title">💽 Stockage appareil</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage (limite prudente 5&nbsp;Mo iPhone) + estimation espace appareil. Alerte à 70&nbsp;%, critique à 90&nbsp;%. En cas d’écriture impossible : bandeau rouge avec export JSON / vider journal / vider cache d’adresses.</div></div>`;
   html+=`<div class="card"><div class="card-title">🔍 Qualité</div><button class="btn btn-secondary" id="btn-open-qualite" style="width:100%;">Ouvrir Qualité complète</button></div>`;
   html+=`<div class="card"><div class="card-title">📖 Mode d'emploi</div><button class="btn btn-secondary" id="btn-mode-emploi" style="width:100%;">Ouvrir le mode d'emploi complet</button></div>`;
   $('more-content').innerHTML=html;bindImportEvents();bindBasesEvents();
+  try{if(typeof window.v2StorageRefresh==='function')window.v2StorageRefresh();}catch(eSt){}
   safeOn('btn-open-qualite','click',function(){try{renderQualite();}catch(e){toast('Erreur ouverture Qualité');console.error(e);}});safeOn('btn-mode-emploi','click',function(){try{(window.renderModeEmploi||renderModeEmploi)();}catch(e){toast('Erreur mode d’emploi');console.error(e);}});safeOn('btn-new-client','click',function(){openCreateClientFiche();});safeOn('btn-export-json','click',exportBackupJSONDirect);safeOn('btn-restore-json','click',function(){var f=$('file-restore');if(f)f.click();});safeOn('file-restore','change',function(e){var f=e.target.files[0];e.target.value='';if(f)restoreJSON(f);});
   safeOn('btn-export-origin-xlsx','click',exportTwoOriginExcels);
   safeOn('btn-origin-crm','click',function(){var f=$('file-origin-crm');if(f)f.click();});
@@ -17785,7 +18329,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     return (c&&c.nom)||String(cOrTva||'')||'';
   }
   function getAL(){try{return JSON.parse(localStorage.getItem('daf_v2_activity')||'[]')||[];}catch(e){return[];}}
-  function saveAL(v){try{localStorage.setItem('daf_v2_activity',JSON.stringify((v||[]).slice(0,MAX)));}catch(e){}}
+  function saveAL(v){try{localStorage.setItem('daf_v2_activity',JSON.stringify((v||[]).slice(0,MAX)));try{if(typeof window.v2StorageNoteWrite==='function')window.v2StorageNoteWrite(true,'daf_v2_activity',null);}catch(_n){}}catch(e){try{if(typeof window.v2StorageNoteWrite==='function')window.v2StorageNoteWrite(false,'daf_v2_activity',e);}catch(_n){}}}
   function cbLogActivity(ev){
     ev=ev||{};
     var now=Date.now();
@@ -19049,6 +19593,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }else{
       el.style.display='none';
     }
+    try{
+      document.body.classList.toggle('v2-sync-banner-on', el.style.display!=='none');
+    }catch(eBan){}
   }
   function api(path, opts){
     opts=opts||{};
@@ -19732,6 +20279,18 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       try{if(typeof v2RevealBootUI==='function')v2RevealBootUI();}catch(eR2){}
     }
     if(!opts.readOnly)startHeartbeat();
+    // Mini-jauge header + probe stockage après load cloud (non bloquant)
+    try{ if(typeof window.v2ShowHdrTools==='function') window.v2ShowHdrTools(); }catch(eTools){}
+    if(!opts.readOnly){
+      try{
+        if(typeof window.v2StorageProbeAfterCloudBoot==='function'){
+          window.v2StorageProbeAfterCloudBoot({readOnly:false, source:'finishBoot'});
+        }
+      }catch(eProbe){}
+    }else{
+      // Lecture seule : afficher quand même la pastille (mesure sans probe forcé)
+      try{ if(typeof window.v2StorageRefresh==='function') window.v2StorageRefresh(); }catch(eRo){}
+    }
     // Pas de flush auto au boot : évite d’écraser le cloud avec un cache local stale/vide
   }
 
