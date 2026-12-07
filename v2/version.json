@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-07-v2-stockage-idb-coeur-003",
-  "cache": "daf-commercebox-v2-stockage-idb-coeur-2026-12-07-003",
-  "label": "V\u00e9rifier mes donn\u00e9es (avant/apr\u00e8s/cloud)"
+  "build": "2026-12-07-v2-map-audit-001",
+  "cache": "daf-commercebox-v2-map-audit-2026-12-07-001",
+  "label": "MAP audit — geoCache IDB pour les pins"
 }
