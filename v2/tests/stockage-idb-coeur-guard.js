@@ -13,11 +13,11 @@ var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-var BUILD = '2026-12-07-v2-stockage-idb-coeur-002';
+var BUILD = '2026-12-07-v2-stockage-idb-coeur-003';
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0, 'SW build');
 assert(ver.build === BUILD, 'version.json');
-assert(sw.indexOf('daf-commercebox-v2-stockage-idb-coeur-2026-12-07-002') >= 0, 'SW cache');
+assert(sw.indexOf('daf-commercebox-v2-stockage-idb-coeur-2026-12-07-003') >= 0, 'SW cache');
 
 assert(html.indexOf('CORE_KEYS') >= 0, 'CORE_KEYS');
 assert(html.indexOf('migrateCoreToIdb') >= 0, 'migrateCoreToIdb');
@@ -38,6 +38,20 @@ assert(html.indexOf('Stockage optimisé') >= 0, 'message confirmation');
 assert(html.indexOf('Revenir au stockage classique') >= 0, 'bouton retour Plus');
 assert(html.indexOf('v2-core-idb-panel') >= 0, 'panel Plus');
 assert(html.indexOf('v2PaintCoreIdbPanel') >= 0, 'paint panel');
+
+// Vérification données (avant / après / cloud lecture seule)
+assert(html.indexOf('Vérifier mes données') >= 0, 'bouton vérifier');
+assert(html.indexOf('v2VerifyRun') >= 0, 'API verify run');
+assert(html.indexOf('v2VerifyCaptureBefore') >= 0, 'capture before');
+assert(html.indexOf('daf_v2_core_verify_before') >= 0, 'LS before');
+assert(html.indexOf('daf_v2_core_verify_after') >= 0, 'LS after');
+assert(html.indexOf('daf_v2_core_verify_report') >= 0, 'LS report');
+assert(html.indexOf('daf_v2_core_verify_validated') >= 0, 'LS validated');
+assert(html.indexOf('v2VerifyCaptureAfter') >= 0, 'capture after');
+assert(html.indexOf('Tout est identique') >= 0, 'verdict ok');
+assert(html.indexOf('Télécharger le rapport') >= 0, 'download report');
+assert(html.indexOf('v2CloudPeekPayload') >= 0, 'cloud peek readonly');
+assert(html.indexOf('v2VerifyInjectMismatchForTest') >= 0, 'inject mismatch test');
 
 // Étape A conservée après rebase
 assert(html.indexOf('Ce qui prend de la place') >= 0, 'breakdown A');

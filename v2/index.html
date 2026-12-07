@@ -865,7 +865,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-stockage-idb-coeur-002';
+const APP_BUILD='2026-12-07-v2-stockage-idb-coeur-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1471,6 +1471,14 @@ const DB = (() => {
     var flagged = false;
     try{ flagged = localStorage.getItem(FLAG_CORE_IDB) === '1'; }catch(e){}
     try{ _coreLightened = localStorage.getItem(FLAG_CORE_LIGHT) === '1'; }catch(eL){}
+    // Instantané « avant » (compteurs+hash) — conservé jusqu’à validation Alain
+    if(!flagged){
+      try{
+        if(typeof window.v2VerifyCaptureBefore === 'function'){
+          window.v2VerifyCaptureBefore({ base: base, force: false });
+        }
+      }catch(_vb){}
+    }
 
     function loadLeafFromLs(leaf){
       // Toujours relire le localStorage brut (évite cache mémoire périmé / stubs)
@@ -1604,6 +1612,24 @@ const DB = (() => {
           }, 400);
         }
       }catch(_toast){}
+      // Instantané « après » immédiat (avant que l’UI ne réécrive affaires/journal)
+      try{
+        if(typeof window.v2VerifyCaptureAfter === 'function'){
+          window.v2VerifyCaptureAfter({ force: true });
+        }
+      }catch(_va){}
+      // Rapport auto avant/après (+ cloud en lecture seule si possible)
+      try{
+        if(typeof window.v2VerifyRun === 'function'){
+          setTimeout(function(){
+            try{
+              window.v2VerifyRun({ source: 'post-migrate', silent: false }).then(function(){
+                try{ if(typeof window.v2PaintCoreIdbPanel === 'function') window.v2PaintCoreIdbPanel(); }catch(_p){}
+              });
+            }catch(_vr){}
+          }, 600);
+        }
+      }catch(_vr0){}
       return { mode: 'idb', migrated: true, results: results, lightened: _coreLightened };
     }).catch(function(err){
       // Échec / interruption : rester en LS, flag migrating conservé pour reprise
@@ -1857,32 +1883,509 @@ window.v2PaintCoreIdbPanel = function(){
   if(!el) return;
   var st = (typeof window.v2CoreIdbStatus === 'function') ? window.v2CoreIdbStatus() : {};
   var mode = (st && st.mode) || '?';
+  var verHtml = '';
+  try{
+    if(typeof window.v2VerifyRenderPanelHtml === 'function') verHtml = window.v2VerifyRenderPanelHtml() || '';
+  }catch(_vh){}
   if(mode === 'idb' && st.flag){
     el.style.borderColor = 'rgba(58,184,122,.45)';
     el.style.background = 'rgba(58,184,122,.08)';
     el.innerHTML = '<div style="font-weight:800;color:var(--green);margin-bottom:4px;">Stockage optimisé</div>'
       + '<div style="font-size:10px;color:var(--text3);margin-bottom:8px;">Cœur métier en IndexedDB (localStorage allégé). Cloud / SYNC inchangés.</div>'
-      + '<button type="button" class="btn btn-secondary btn-sm" id="v2-core-idb-rollback" style="font-size:10px;">Revenir au stockage classique</button>';
-    var btn = document.getElementById('v2-core-idb-rollback');
-    if(btn && !btn._bound){
-      btn._bound = true;
-      btn.onclick = function(){
-        if(!confirm('Revenir au mode localStorage classique ? Les données restent ; le cœur est recopie depuis IndexedDB.')) return;
-        try{ if(typeof window.v2CoreIdbRollbackToLs === 'function') window.v2CoreIdbRollbackToLs(); }catch(e){}
-      };
-    }
+      + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">'
+      + '<button type="button" class="btn btn-primary btn-sm" id="v2-core-verify-btn" style="font-size:10px;">Vérifier mes données</button>'
+      + '<button type="button" class="btn btn-secondary btn-sm" id="v2-core-idb-rollback" style="font-size:10px;">Revenir au stockage classique</button>'
+      + '</div>'
+      + '<div id="v2-core-verify-report">' + verHtml + '</div>';
   }else if(st && st.migrating){
     el.style.borderColor = 'rgba(224,120,48,.45)';
     el.style.background = 'var(--orange-bg)';
     el.innerHTML = '<div style="font-weight:800;color:var(--orange);">Migration stockage en cours…</div>'
-      + '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Ne fermez pas l’app. Reprise automatique au prochain démarrage si interruption.</div>';
+      + '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Ne fermez pas l’app. Reprise automatique au prochain démarrage si interruption.</div>'
+      + '<div id="v2-core-verify-report">' + verHtml + '</div>';
   }else{
     el.style.borderColor = '';
     el.style.background = 'var(--bg3)';
     el.innerHTML = '<div style="font-weight:700;color:var(--text2);">Stockage classique (localStorage)</div>'
-      + '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Le cœur passera en IndexedDB au prochain démarrage si disponible.</div>';
+      + '<div style="font-size:10px;color:var(--text3);margin-top:4px;margin-bottom:8px;">Le cœur passera en IndexedDB au prochain démarrage si disponible.</div>'
+      + '<button type="button" class="btn btn-primary btn-sm" id="v2-core-verify-btn" style="font-size:10px;">Vérifier mes données</button>'
+      + '<div id="v2-core-verify-report" style="margin-top:8px;">' + verHtml + '</div>';
   }
+  var btn = document.getElementById('v2-core-idb-rollback');
+  if(btn && !btn._bound){
+    btn._bound = true;
+    btn.onclick = function(){
+      if(!confirm('Revenir au mode localStorage classique ? Les données restent ; le cœur est recopie depuis IndexedDB.')) return;
+      try{ if(typeof window.v2CoreIdbRollbackToLs === 'function') window.v2CoreIdbRollbackToLs(); }catch(e){}
+    };
+  }
+  var vb = document.getElementById('v2-core-verify-btn');
+  if(vb && !vb._bound){
+    vb._bound = true;
+    vb.onclick = function(){
+      try{
+        vb.disabled = true;
+        vb.textContent = 'Vérification…';
+        if(typeof window.v2VerifyRun === 'function'){
+          window.v2VerifyRun({ source: 'manual' }).then(function(){
+            try{ window.v2PaintCoreIdbPanel(); }catch(_p){}
+          }).catch(function(){
+            try{ window.v2PaintCoreIdbPanel(); }catch(_p2){}
+          });
+        }
+      }catch(e){ try{ window.v2PaintCoreIdbPanel(); }catch(_e){} }
+    };
+  }
+  try{ if(typeof window.v2VerifyBindReportActions === 'function') window.v2VerifyBindReportActions(); }catch(_ba){}
 };
+
+// ===== VÉRIFICATION migration cœur (avant / après / cloud lecture seule) =====
+(function(){
+  var LS_BEFORE = 'daf_v2_core_verify_before';
+  var LS_AFTER = 'daf_v2_core_verify_after';
+  var LS_REPORT = 'daf_v2_core_verify_report';
+  var LS_VALIDATED = 'daf_v2_core_verify_validated';
+
+  function djb2Hash(val){
+    var s = '';
+    try{ s = JSON.stringify(val); }catch(e){ s = String(val); }
+    var h = 5381;
+    for(var i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+    return (h >>> 0).toString(16) + ':' + s.length;
+  }
+  function countNotes(hist){
+    if(!hist || typeof hist !== 'object' || Array.isArray(hist)) return 0;
+    var n = 0, k, v;
+    for(k in hist){
+      if(!Object.prototype.hasOwnProperty.call(hist, k)) continue;
+      v = hist[k];
+      if(Array.isArray(v)) n += v.length;
+      else if(v != null) n += 1;
+    }
+    return n;
+  }
+  function objKeyCount(o){
+    if(!o || typeof o !== 'object') return 0;
+    try{ return Object.keys(o).length; }catch(e){ return 0; }
+  }
+  function arrCount(a){ return Array.isArray(a) ? a.length : 0; }
+  function readActivity(){
+    try{
+      if(typeof readActivityBackup === 'function') return readActivityBackup() || [];
+    }catch(e){}
+    try{ return JSON.parse(localStorage.getItem('daf_v2_activity') || '[]') || []; }catch(e2){ return []; }
+  }
+  function readGeo(){
+    try{
+      if(typeof window.v2GeoCacheGetAll === 'function'){
+        var g = window.v2GeoCacheGetAll();
+        return (g && typeof g === 'object') ? g : {};
+      }
+    }catch(e){}
+    return {};
+  }
+  function stripSettings(st){
+    var o = Object.assign({}, st || {});
+    delete o.geoCache;
+    delete o.hotDeals; delete o.deliveries; delete o.archivedHotDeals; delete o.hotDealArchives; delete o.dealArchives;
+    return o;
+  }
+  function catsFromBundle(b){
+    b = b || {};
+    var hist = b.history || {};
+    var crm = b.crm || {};
+    var geo = b.geoCache || {};
+    var settings = stripSettings(b.settings);
+    return [
+      { id: 'clients', label: 'Clients / sites', count: arrCount(b.clients), hash: djb2Hash(b.clients || []), raw: b.clients || [] },
+      { id: 'adresses', label: 'Cache d’adresses', count: objKeyCount(geo), hash: djb2Hash(geo), raw: geo },
+      { id: 'crm', label: 'Fiches CRM', count: objKeyCount(crm), hash: djb2Hash(crm), raw: crm },
+      { id: 'projects', label: 'Projets', count: arrCount(b.projects), hash: djb2Hash(b.projects || []), raw: b.projects || [] },
+      { id: 'affaires', label: 'Affaires', count: arrCount(b.hotDeals), hash: djb2Hash(b.hotDeals || []), raw: b.hotDeals || [] },
+      { id: 'livraisons', label: 'Livraisons', count: arrCount(b.deliveries), hash: djb2Hash(b.deliveries || []), raw: b.deliveries || [] },
+      { id: 'archives', label: 'Archives affaires', count: arrCount(b.archivedHotDeals || b.hotDealArchives), hash: djb2Hash(b.archivedHotDeals || b.hotDealArchives || []), raw: b.archivedHotDeals || b.hotDealArchives || [] },
+      { id: 'history', label: 'Historique (fiches)', count: objKeyCount(hist), hash: djb2Hash(hist), raw: hist },
+      { id: 'notes', label: 'Notes / suivis', count: countNotes(hist), hash: djb2Hash(hist), raw: hist },
+      { id: 'vehicles', label: 'Véhicules', count: arrCount(b.vehicles), hash: djb2Hash(b.vehicles || []), raw: b.vehicles || [] },
+      { id: 'journal', label: 'Journal d’activité', count: arrCount(b.activity), hash: djb2Hash(b.activity || []), raw: b.activity || [] },
+      { id: 'possession', label: 'Possession', count: objKeyCount(b.possession), hash: djb2Hash(b.possession || {}), raw: b.possession || {} },
+      { id: 'exclusions', label: 'Exclusions', count: objKeyCount(b.exclusions), hash: djb2Hash(b.exclusions || {}), raw: b.exclusions || {} },
+      { id: 'settings', label: 'Réglages', count: objKeyCount(settings), hash: djb2Hash(settings), raw: settings }
+    ];
+  }
+  function readRawLsLeaf(base, leaf){
+    try{
+      var raw = localStorage.getItem('daf_v2_' + base + '_' + leaf);
+      if(raw == null) return null;
+      var v = JSON.parse(raw);
+      if(v && typeof v === 'object' && v._v2idb === 1) return null;
+      return v;
+    }catch(e){ return null; }
+  }
+  function captureBundleFromLs(base){
+    base = base || ((DB && DB.getBase) ? DB.getBase() : 'base1');
+    var archives = readRawLsLeaf(base, 'archivedHotDeals');
+    if(archives == null) archives = readRawLsLeaf(base, 'hotDealArchives');
+    var st = readRawLsLeaf(base, 'settings') || {};
+    var geo = (st && st.geoCache && typeof st.geoCache === 'object') ? st.geoCache : {};
+    try{
+      var g2 = readGeo();
+      if(objKeyCount(g2) > objKeyCount(geo)) geo = g2;
+    }catch(e){}
+    var veh = [];
+    try{ veh = (DB && DB.getVehicles) ? (DB.getVehicles() || []) : []; }catch(eV){}
+    return {
+      at: new Date().toISOString(),
+      base: base,
+      source: 'localStorage-avant',
+      clients: readRawLsLeaf(base, 'clients') || [],
+      crm: readRawLsLeaf(base, 'crm') || {},
+      projects: readRawLsLeaf(base, 'projects') || [],
+      history: readRawLsLeaf(base, 'history') || {},
+      settings: st,
+      possession: readRawLsLeaf(base, 'possession') || {},
+      exclusions: readRawLsLeaf(base, 'exclusions') || {},
+      accessible: readRawLsLeaf(base, 'accessible') || {},
+      hotDeals: readRawLsLeaf(base, 'hotDeals') || [],
+      deliveries: readRawLsLeaf(base, 'deliveries') || [],
+      archivedHotDeals: Array.isArray(archives) ? archives : [],
+      hotDealArchives: Array.isArray(archives) ? archives : [],
+      groups: readRawLsLeaf(base, 'groups') || null,
+      contacts: readRawLsLeaf(base, 'contacts') || null,
+      planVentes: readRawLsLeaf(base, 'planVentes') || null,
+      vehicles: veh,
+      activity: readActivity(),
+      geoCache: geo
+    };
+  }
+  function captureBundleFromLive(){
+    var base = (DB && DB.getBase) ? DB.getBase() : 'base1';
+    var st = {};
+    try{ st = Object.assign({}, (DB.getSettings && DB.getSettings()) || {}); }catch(e){}
+    var archives = [];
+    try{
+      if(typeof getArchivedHotDeals === 'function') archives = getArchivedHotDeals() || [];
+      else archives = DB.get('archivedHotDeals') || DB.get('hotDealArchives') || [];
+    }catch(eA){}
+    var hd = [];
+    try{ hd = (typeof getHotDeals === 'function' ? getHotDeals() : DB.get('hotDeals')) || []; }catch(eH){}
+    var del = [];
+    try{ del = (typeof getDeliveries === 'function' ? getDeliveries() : DB.get('deliveries')) || []; }catch(eD){}
+    return {
+      at: new Date().toISOString(),
+      base: base,
+      source: 'apres-live',
+      clients: (DB.getClients && DB.getClients()) || [],
+      crm: (DB.getCRM && DB.getCRM()) || {},
+      projects: (DB.getProjects && DB.getProjects()) || [],
+      history: (DB.getHistory && DB.getHistory()) || {},
+      settings: st,
+      possession: (DB.getPossession && DB.getPossession()) || {},
+      exclusions: (DB.getExclusions && DB.getExclusions()) || {},
+      accessible: (DB.getAccessible && DB.getAccessible()) || {},
+      hotDeals: hd,
+      deliveries: del,
+      archivedHotDeals: archives,
+      hotDealArchives: archives,
+      vehicles: (DB.getVehicles && DB.getVehicles()) || [],
+      activity: readActivity(),
+      geoCache: readGeo()
+    };
+  }
+  function captureBundleFromCloudData(data, meta){
+    data = data || {};
+    var st = data.settings || {};
+    var archives = data.archivedHotDeals || data.hotDealArchives || [];
+    return {
+      at: new Date().toISOString(),
+      base: data.base || null,
+      source: 'cloud-readonly',
+      revision: meta && meta.revision != null ? Number(meta.revision) : null,
+      clients: data.clients || [],
+      crm: data.crm || {},
+      projects: data.projects || [],
+      history: data.history || {},
+      settings: st,
+      possession: data.possession || {},
+      exclusions: data.exclusions || {},
+      accessible: data.accessible || {},
+      hotDeals: data.hotDeals || [],
+      deliveries: data.deliveries || [],
+      archivedHotDeals: archives,
+      hotDealArchives: archives,
+      vehicles: data.vehicles || [],
+      activity: data.activity || [],
+      geoCache: (st && st.geoCache) || data.geoCache || {}
+    };
+  }
+  function slimCats(list){
+    return (list || []).map(function(c){
+      return { id: c.id, label: c.label, count: c.count, hash: c.hash };
+    });
+  }
+  function loadBefore(){
+    try{ return JSON.parse(localStorage.getItem(LS_BEFORE) || 'null'); }catch(e){ return null; }
+  }
+  function loadAfter(){
+    try{ return JSON.parse(localStorage.getItem(LS_AFTER) || 'null'); }catch(e){ return null; }
+  }
+  function loadReport(){
+    try{ return JSON.parse(localStorage.getItem(LS_REPORT) || 'null'); }catch(e){ return null; }
+  }
+  function isValidated(){
+    try{ return localStorage.getItem(LS_VALIDATED) === '1'; }catch(e){ return false; }
+  }
+  function snapFromBundle(bundle){
+    var cats = slimCats(catsFromBundle(bundle));
+    return {
+      at: bundle.at,
+      base: bundle.base,
+      source: bundle.source,
+      cats: cats,
+      totalHash: djb2Hash(cats)
+    };
+  }
+  window.v2VerifyCaptureBefore = function(opts){
+    opts = opts || {};
+    try{
+      if(!opts.force && localStorage.getItem(LS_BEFORE) && !isValidated()){
+        // Conserver l’instantané existant jusqu’à validation Alain
+        return loadBefore();
+      }
+      var bundle = captureBundleFromLs(opts.base);
+      var snap = snapFromBundle(bundle);
+      localStorage.setItem(LS_BEFORE, JSON.stringify(snap));
+      if(opts.force){
+        try{ localStorage.removeItem(LS_VALIDATED); }catch(_v){}
+        try{ localStorage.removeItem(LS_AFTER); }catch(_a){}
+      }
+      return snap;
+    }catch(e){ return null; }
+  };
+  window.v2VerifyCaptureAfter = function(opts){
+    opts = opts || {};
+    try{
+      // Instantané « nouveau stockage » juste après bascule (avant pollution UI)
+      if(!opts.force && localStorage.getItem(LS_AFTER) && !isValidated()){
+        return loadAfter();
+      }
+      var bundle = captureBundleFromLive();
+      bundle.source = 'apres-migration';
+      var snap = snapFromBundle(bundle);
+      localStorage.setItem(LS_AFTER, JSON.stringify(snap));
+      return snap;
+    }catch(e){ return null; }
+  };
+  function buildReport(beforeSnap, afterSnap, cloudPack, liveBundle){
+    var afterCats = (afterSnap && afterSnap.cats) || [];
+    var beforeMap = {};
+    (beforeSnap && beforeSnap.cats || []).forEach(function(c){ beforeMap[c.id] = c; });
+    var afterMap = {};
+    afterCats.forEach(function(c){ afterMap[c.id] = c; });
+    var liveCats = liveBundle ? catsFromBundle(liveBundle) : null;
+    var liveMap = {};
+    if(liveCats) liveCats.forEach(function(c){ liveMap[c.id] = c; });
+    var cloudMap = {};
+    if(cloudPack && cloudPack.available && cloudPack.bundle){
+      catsFromBundle(cloudPack.bundle).forEach(function(c){ cloudMap[c.id] = c; });
+    }
+    var ids = [];
+    function addId(id){ if(ids.indexOf(id) < 0) ids.push(id); }
+    (beforeSnap && beforeSnap.cats || []).forEach(function(c){ addId(c.id); });
+    afterCats.forEach(function(c){ addId(c.id); });
+    var rows = [];
+    var mismatches = [];
+    ids.forEach(function(id){
+      var b = beforeMap[id] || { count: null, hash: null, label: id };
+      var a = afterMap[id] || { count: null, hash: null, label: (b.label || id) };
+      var live = liveMap[id] || null;
+      var c = cloudMap[id] || null;
+      var matchAfter = (b.hash != null && a.hash != null)
+        ? (b.hash === a.hash && Number(b.count) === Number(a.count))
+        : null;
+      var matchCloud = (c && a.hash != null)
+        ? (c.hash === a.hash && Number(c.count) === Number(a.count))
+        : null;
+      if(matchAfter === false) mismatches.push(id);
+      rows.push({
+        id: id,
+        label: a.label || b.label || id,
+        beforeCount: b.count,
+        afterCount: a.count,
+        liveCount: live ? live.count : null,
+        cloudCount: c ? c.count : null,
+        beforeHash: b.hash,
+        afterHash: a.hash,
+        liveHash: live ? live.hash : null,
+        cloudHash: c ? c.hash : null,
+        matchBeforeAfter: matchAfter,
+        matchCloud: matchCloud
+      });
+    });
+    var verdictOk = mismatches.length === 0 && beforeSnap && beforeSnap.cats && beforeSnap.cats.length && afterSnap && afterSnap.cats && afterSnap.cats.length;
+    return {
+      at: new Date().toISOString(),
+      build: (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''),
+      beforeAt: beforeSnap && beforeSnap.at,
+      afterAt: afterSnap && afterSnap.at,
+      liveAt: liveBundle && liveBundle.at,
+      cloud: cloudPack ? {
+        available: !!cloudPack.available,
+        reason: cloudPack.reason || null,
+        revision: cloudPack.revision != null ? cloudPack.revision : null
+      } : { available: false, reason: 'not-requested' },
+      rows: rows,
+      mismatches: mismatches,
+      verdict: verdictOk ? 'ok' : 'ecart',
+      verdictLabel: verdictOk
+        ? 'Tout est identique'
+        : (mismatches.length
+          ? ('Écarts détectés : ' + mismatches.map(function(id){
+              var row = rows.filter(function(r){ return r.id === id; })[0];
+              return row ? row.label : id;
+            }).join(', '))
+          : 'Instantanés avant/après incomplets'),
+      validated: isValidated()
+    };
+  }
+  window.v2VerifyRun = function(opts){
+    opts = opts || {};
+    var before = loadBefore();
+    if(!before){
+      try{ before = window.v2VerifyCaptureBefore({ force: false }); }catch(e){}
+    }
+    var after = loadAfter();
+    if(!after || opts.recaptureAfter){
+      try{ after = window.v2VerifyCaptureAfter({ force: !!opts.recaptureAfter }); }catch(e2){}
+    }
+    var live = captureBundleFromLive();
+    var cloudPromise = Promise.resolve({ available: false, reason: 'skip' });
+    if(typeof window.v2CloudPeekPayload === 'function'){
+      cloudPromise = window.v2CloudPeekPayload().then(function(pack){
+        if(!pack || !pack.available || !pack.data){
+          return { available: false, reason: (pack && pack.reason) || 'unavailable', revision: pack && pack.revision };
+        }
+        return {
+          available: true,
+          revision: pack.revision,
+          bundle: captureBundleFromCloudData(pack.data, { revision: pack.revision })
+        };
+      }).catch(function(err){
+        return { available: false, reason: String(err && err.message || err) };
+      });
+    }
+    return cloudPromise.then(function(cloudPack){
+      var report = buildReport(before, after, cloudPack, live);
+      try{ localStorage.setItem(LS_REPORT, JSON.stringify(report)); }catch(e){}
+      if(!opts.silent){
+        try{
+          if(typeof toast === 'function'){
+            toast(report.verdict === 'ok' ? 'Vérification : tout est identique' : 'Vérification : écarts détectés');
+          }
+        }catch(_t){}
+      }
+      return report;
+    });
+  };
+  window.v2VerifyGetReport = loadReport;
+  window.v2VerifyGetBefore = loadBefore;
+  window.v2VerifyIsValidated = isValidated;
+  window.v2VerifyValidate = function(){
+    try{ localStorage.setItem(LS_VALIDATED, '1'); }catch(e){}
+    var r = loadReport();
+    if(r){ r.validated = true; r.validatedAt = new Date().toISOString(); try{ localStorage.setItem(LS_REPORT, JSON.stringify(r)); }catch(e2){} }
+    try{ if(typeof toast === 'function') toast('Contrôle validé — instantané conservé'); }catch(_t){}
+    return r;
+  };
+  window.v2VerifyDownloadReport = function(){
+    var r = loadReport();
+    if(!r){
+      try{ if(typeof toast === 'function') toast('Aucun rapport — lancez « Vérifier mes données »'); }catch(e){}
+      return false;
+    }
+    var payload = {
+      report: r,
+      before: loadBefore(),
+      note: 'Lecture seule — ce fichier ne contient pas le cloud écrit, seulement la comparaison.',
+      exportedAt: new Date().toISOString()
+    };
+    var json = JSON.stringify(payload, null, 2);
+    var blob = new Blob([json], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'COMMERCEbox_verif_stockage_' + (r.at || '').slice(0, 19).replace(/[:T]/g, '-') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return true;
+  };
+  window.v2VerifyRenderPanelHtml = function(){
+    var r = loadReport();
+    if(!r){
+      return '<div style="font-size:10px;color:var(--text3);">Aucun rapport encore. Touchez « Vérifier mes données » (un rapport se génère aussi après migration).</div>';
+    }
+    var color = r.verdict === 'ok' ? 'var(--green)' : 'var(--red)';
+    var cloudLine = !r.cloud || !r.cloud.available
+      ? 'Cloud : non comparé' + (r.cloud && r.cloud.reason ? ' (' + String(r.cloud.reason) + ')' : '')
+      : ('Cloud R' + (r.cloud.revision != null ? r.cloud.revision : '?') + ' (lecture seule)');
+    var html = '<div style="margin-top:4px;padding:8px;border-radius:8px;border:1px solid ' + color + ';background:rgba(0,0,0,.15);">'
+      + '<div style="font-weight:800;color:' + color + ';margin-bottom:4px;">' + String(r.verdictLabel || '').replace(/</g,'&lt;') + '</div>'
+      + '<div style="font-size:9px;color:var(--text3);margin-bottom:6px;">Avant (pré-migration) ' + String(r.beforeAt || '—') + ' → Après (nouveau stockage) ' + String(r.afterAt || '—') + ' · ' + cloudLine + '</div>'
+      + '<div style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;">'
+      + '<table style="width:100%;border-collapse:collapse;font-size:9px;">'
+      + '<tr style="color:var(--text3);text-align:left;"><th style="padding:4px;">Catégorie</th><th style="padding:4px;text-align:right;">Avant</th><th style="padding:4px;text-align:right;">Après</th><th style="padding:4px;text-align:right;">Cloud</th><th style="padding:4px;">Hash</th></tr>';
+    (r.rows || []).forEach(function(row){
+      var ok = row.matchBeforeAfter !== false;
+      var mark = ok ? '✓' : '✗';
+      var mcol = ok ? 'var(--green)' : 'var(--red)';
+      var hashOk = row.beforeHash && row.afterHash && row.beforeHash === row.afterHash;
+      html += '<tr style="border-top:1px solid var(--border);">'
+        + '<td style="padding:4px;color:var(--text2);">' + String(row.label).replace(/</g,'&lt;') + '</td>'
+        + '<td style="padding:4px;text-align:right;">' + (row.beforeCount == null ? '—' : row.beforeCount) + '</td>'
+        + '<td style="padding:4px;text-align:right;">' + (row.afterCount == null ? '—' : row.afterCount) + '</td>'
+        + '<td style="padding:4px;text-align:right;">' + (row.cloudCount == null ? '—' : row.cloudCount) + '</td>'
+        + '<td style="padding:4px;color:' + mcol + ';">' + mark + (hashOk ? ' id.' : (row.matchBeforeAfter === false ? ' diff' : '')) + '</td></tr>';
+    });
+    html += '</table></div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">'
+      + '<button type="button" class="btn btn-secondary btn-sm" id="v2-verify-download" style="font-size:10px;">Télécharger le rapport</button>'
+      + (r.validated
+        ? '<span style="font-size:10px;color:var(--green);align-self:center;">Contrôle validé</span>'
+        : '<button type="button" class="btn btn-ghost btn-sm" id="v2-verify-validate" style="font-size:10px;">Valider le contrôle</button>')
+      + '</div></div>';
+    return html;
+  };
+  window.v2VerifyBindReportActions = function(){
+    var dl = document.getElementById('v2-verify-download');
+    if(dl && !dl._bound){
+      dl._bound = true;
+      dl.onclick = function(){ try{ window.v2VerifyDownloadReport(); }catch(e){} };
+    }
+    var va = document.getElementById('v2-verify-validate');
+    if(va && !va._bound){
+      va._bound = true;
+      va.onclick = function(){
+        try{ window.v2VerifyValidate(); }catch(e){}
+        try{ window.v2PaintCoreIdbPanel(); }catch(e2){}
+      };
+    }
+  };
+  // Injection test : altérer l’instantané « après » pour forcer un écart détectable
+  window.v2VerifyInjectMismatchForTest = function(catId){
+    catId = catId || 'clients';
+    var after = loadAfter();
+    if(after && after.cats){
+      after.cats.forEach(function(c){
+        if(c.id === catId){
+          c.count = (Number(c.count) || 0) + 999;
+          c.hash = 'deadbeef:injected';
+        }
+      });
+      try{ localStorage.setItem(LS_AFTER, JSON.stringify(after)); }catch(e){}
+    }
+    return window.v2VerifyRun({ source: 'inject-test', silent: true });
+  };
+})();
 
 // ===== STOCKAGE : jauge LS + geoCache IndexedDB (non destructif) =====
 (function(){
@@ -21302,6 +21805,34 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   window.v2CloudGetStatus=function(){return _status;};
   window.v2CloudHasLocalDirty=function(){return !!_localDirty;};
   window.v2CloudIsReadOnly=function(){return !!_readOnly || !online();};
+  /**
+   * Lecture seule du payload cloud (GET meta + parts).
+   * N’applique rien, n’écrit rien — pour la vérification stockage.
+   */
+  window.v2CloudPeekPayload=function(){
+    if(!online())return Promise.resolve({available:false,reason:'hors-ligne'});
+    if(!configured())return Promise.resolve({available:false,reason:'cloud-non-configuré'});
+    if(!session())return Promise.resolve({available:false,reason:'connexion-requise'});
+    return ensureAuth().then(function(s){
+      return fetchUserId(s.access_token).then(function(uid){
+        return loadMeta(s.access_token, uid).then(function(meta){
+          if(!cloudHasSnapshot(meta)){
+            return {available:false,reason:'pas-de-snapshot',revision:Number(meta&&meta.revision||0)||0};
+          }
+          return loadPayload(s.access_token, uid, meta.parts).then(function(data){
+            return {
+              available:true,
+              revision:Number(meta.revision||0)||0,
+              data:data,
+              meta:{clients:meta.clients,vehicles:meta.vehicles,parts:meta.parts,revision:meta.revision}
+            };
+          });
+        });
+      });
+    }).catch(function(err){
+      return {available:false,reason:String(err&&err.message||err)};
+    });
+  };
   // Appelé à la fin d’applyBackupData (avant levée du flag) — coupe les pushes parasites
   window.v2CloudAfterLocalApply=function(){
     _localDirty=false;
