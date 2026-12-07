@@ -17,15 +17,15 @@ var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-var BUILD = '2026-12-06-v2-map-contour-fix-001';
+var BUILD = '2026-12-07-v2-map-vitrolles-homonym-001';
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD index');
 assert(sw.indexOf(BUILD) >= 0, 'APP_BUILD SW');
 assert(ver.build === BUILD, 'version.json build');
-assert(sw.indexOf('daf-commercebox-v2-map-contour-fix-2026-12-06-001') >= 0, 'SW CACHE');
-assert(ver.cache === 'daf-commercebox-v2-map-contour-fix-2026-12-06-001', 'version cache');
+assert(sw.indexOf('daf-commercebox-v2-map-vitrolles-homonym-2026-12-07-001') >= 0, 'SW CACHE');
+assert(ver.cache === 'daf-commercebox-v2-map-vitrolles-homonym-2026-12-07-001', 'version cache');
 
 // Cache local versionné — jamais cloud vault
-assert(map.indexOf("daf_v2_map_contours_v4") >= 0, 'cache contours v4');
+assert(map.indexOf("daf_v2_map_contours_v5") >= 0, 'cache contours v4');
 assert(map.indexOf('indexedDB.open') >= 0 || map.indexOf("indexedDB.open('daf_v2_map_contours'") >= 0, 'IndexedDB contours');
 assert(map.indexOf('canonicalizeVilleForInsee') >= 0, 'canon INSEE');
 assert(map.indexOf("code = '13055'") >= 0 || map.indexOf("out.code = '13055'") >= 0, 'Marseille 13055');

@@ -839,7 +839,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-06-v2-map-contour-fix-001';
+const APP_BUILD='2026-12-07-v2-map-vitrolles-homonym-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -992,26 +992,45 @@ function canonicalizeVilleOnSave(ville, cp){
   }
   return raw;
 }
-/** BAN : libellé officiel commune (city / municipality). */
+/** BAN : libellé officiel commune (city / municipality) — contraint par CP/département. */
 function resolveVilleFromBan(ville, cp){
   var raw=String(ville||'').trim();
   var cp5=String(cp||'').replace(/\D/g,'').slice(0,5);
+  var dept=cp5.length>=2?cp5.slice(0,2):'';
+  if(/^97[1-8]/.test(cp5)||/^98/.test(cp5))dept=cp5.slice(0,3);
   var q=[raw, cp5].filter(Boolean).join(' ');
   if(!q)return Promise.resolve(raw);
+  function pickCity(data){
+    var feats=(data&&data.features)||[];
+    for(var i=0;i<feats.length;i++){
+      var p=feats[i].properties||{};
+      var city=String(p.city||p.municipality||p.name||'').trim();
+      if(!city)continue;
+      if(villeNormKey(raw)&&villeNormKey(city)!==villeNormKey(raw))continue;
+      var pc=String(p.postcode||'');
+      var cc=String(p.citycode||'');
+      if(dept&&pc&&pc.slice(0,dept.length)!==dept&&!(cc&&cc.indexOf(dept)===0))continue;
+      return city;
+    }
+    return null;
+  }
   var url='https://api-adresse.data.gouv.fr/search/?q='+encodeURIComponent(q)
-    +'&limit=1'+(cp5?'&postcode='+encodeURIComponent(cp5):'');
+    +'&limit=5'+(cp5?'&postcode='+encodeURIComponent(cp5):'');
   return fetch(url,{headers:{Accept:'application/json'}}).then(function(r){
     if(!r.ok)throw new Error('BAN '+r.status);
     return r.json();
   }).then(function(data){
-    var f=data&&data.features&&data.features[0];
-    var p=f&&f.properties;
-    if(!p)return raw;
-    var city=String(p.city||p.municipality||p.name||'').trim();
-    if(!city)return raw;
-    // Accepte seulement si même clé normalisée (évite de remplacer par une autre commune)
-    if(villeNormKey(raw)&&villeNormKey(city)!==villeNormKey(raw))return raw;
-    return city;
+    var city=pickCity(data);
+    if(city)return city;
+    // CEDEX / CP inconnu : retry sans postcode, filtre département
+    if(!cp5||!dept)return raw;
+    var url2='https://api-adresse.data.gouv.fr/search/?q='+encodeURIComponent(raw||q)
+      +'&limit=5';
+    return fetch(url2,{headers:{Accept:'application/json'}}).then(function(r2){
+      return r2.ok?r2.json():null;
+    }).then(function(data2){
+      return pickCity(data2)||raw;
+    });
   }).catch(function(){return raw;});
 }
 /** Aperçu corrections sûres : ALL CAPS / sans accents → forme d’affichage unifiée. */
