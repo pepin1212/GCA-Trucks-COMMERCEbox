@@ -865,7 +865,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-stockage-diag-004';
+const APP_BUILD='2026-12-07-v2-stockage-idb-coeur-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1301,9 +1301,21 @@ const DB = (() => {
   const IDB_NAME = 'daf_v2_commercebox_db';
   const IDB_VER = 1;
   const VEH_CHUNK = 1200;
+  /** Cœur métier à migrer LS → IndexedDB (store principal), hors véhicules (déjà IDB). */
+  const CORE_KEYS = [
+    'clients','crm','projects','history','settings','possession',
+    'exclusions','accessible','hotDeals','hotDealArchives','archivedHotDeals',
+    'deliveries','groups','contacts','planVentes','dealArchives'
+  ];
+  const FLAG_CORE_IDB = 'daf_v2_core_idb_ready';
+  const FLAG_CORE_MIG = 'daf_v2_core_idb_migrating';
+  const FLAG_CORE_LIGHT = 'daf_v2_core_idb_lightened';
   let _idb = null;
   let _memVehicles = null;
   let _memVehiclesBase = null;
+  let _coreMode = 'ls'; // 'idb' | 'ls'
+  let _coreLightened = false;
+  let _coreReady = false;
   // Cache mémoire : évite JSON.parse à chaque DB.get* (clients/settings peuvent faire >500 Ko).
   // Même modèle que les véhicules (_memVehicles) : get renvoie la référence live.
   const LS = {
@@ -1314,6 +1326,8 @@ const DB = (() => {
         var raw=localStorage.getItem(k);
         if(raw==null){this._mem[k]=null;return null;}
         var v=JSON.parse(raw);
+        // Stub post-allègement : ne pas traiter comme donnée métier
+        if(v && typeof v === 'object' && v._v2idb === 1){ this._mem[k]=null; return null; }
         this._mem[k]=v;
         return v;
       }catch(e){this._mem[k]=null;return null;}
@@ -1332,6 +1346,19 @@ const DB = (() => {
     del(k){try{localStorage.removeItem(k);}catch(e){} delete this._mem[k];},
     invalidate(k){if(k)delete this._mem[k]; else this._mem=Object.create(null);}
   };
+  function isCoreLeaf(k){ return CORE_KEYS.indexOf(k) >= 0; }
+  function coreIdbKey(base, leaf){ return 'core_' + base + '_' + leaf; }
+  function stableHash(val){
+    // Hash déterministe sync (djb2 sur JSON) — comparaison post-copie
+    var s = '';
+    try{ s = JSON.stringify(val); }catch(e){ s = String(val); }
+    var h = 5381;
+    for(var i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+    return (h >>> 0).toString(16) + ':' + s.length;
+  }
+  function deepEqualJson(a, b){
+    try{ return JSON.stringify(a) === JSON.stringify(b); }catch(e){ return false; }
+  }
   function idbOpen(){
     return new Promise(function(resolve){
       if(typeof indexedDB==='undefined'){resolve(null);return;}
@@ -1412,7 +1439,200 @@ const DB = (() => {
     _memVehicles=Array.isArray(d)?d:[];
     _memVehiclesBase=base;
   }
+  function readMigState(){
+    try{ return JSON.parse(localStorage.getItem(FLAG_CORE_MIG) || 'null'); }catch(e){ return null; }
+  }
+  function writeMigState(st){
+    try{
+      if(!st) localStorage.removeItem(FLAG_CORE_MIG);
+      else localStorage.setItem(FLAG_CORE_MIG, JSON.stringify(st));
+    }catch(e){}
+  }
+  function fallbackCoreToLs(reason){
+    _coreMode = 'ls';
+    _coreLightened = false;
+    try{ localStorage.removeItem(FLAG_CORE_IDB); }catch(e){}
+    try{ localStorage.removeItem(FLAG_CORE_LIGHT); }catch(e){}
+    writeMigState(null);
+    try{ console.warn('[v2-core-idb] fallback LS', reason); }catch(_c){}
+  }
+  /**
+   * Migration non destructive du cœur :
+   * copie LS→IDB, relecture + hash, bascule seulement si identique.
+   * LS conservé en repli jusqu’à allègement ; reprise si interruption.
+   */
+  function migrateCoreToIdb(base){
+    base = base || 'base1';
+    if(!_idb){
+      fallbackCoreToLs('no-idb');
+      _coreReady = true;
+      return Promise.resolve({ mode: 'ls', reason: 'no-idb' });
+    }
+    var flagged = false;
+    try{ flagged = localStorage.getItem(FLAG_CORE_IDB) === '1'; }catch(e){}
+    try{ _coreLightened = localStorage.getItem(FLAG_CORE_LIGHT) === '1'; }catch(eL){}
+
+    function loadLeafFromLs(leaf){
+      // Toujours relire le localStorage brut (évite cache mémoire périmé / stubs)
+      var full = 'daf_v2_' + base + '_' + leaf;
+      try{ delete LS._mem[full]; }catch(_d){}
+      try{
+        var raw = localStorage.getItem(full);
+        if(raw == null) return null;
+        var v = JSON.parse(raw);
+        if(v && typeof v === 'object' && v._v2idb === 1) return null;
+        LS._mem[full] = v;
+        return v;
+      }catch(e){ return null; }
+    }
+    function putLeaf(leaf, val){
+      return idbSet(coreIdbKey(base, leaf), { v: val, hash: stableHash(val), at: Date.now() });
+    }
+    function getLeafIdb(leaf){
+      return idbGet(coreIdbKey(base, leaf)).then(function(wrap){
+        if(wrap && typeof wrap === 'object' && Object.prototype.hasOwnProperty.call(wrap, 'v')) return wrap;
+        // Ancien format brut
+        if(wrap != null) return { v: wrap, hash: stableHash(wrap) };
+        return null;
+      });
+    }
+
+    // Déjà migré : hydrater mémoire depuis IDB (repli LS si trou)
+    if(flagged){
+      return Promise.all(CORE_KEYS.map(function(leaf){
+        return getLeafIdb(leaf).then(function(wrap){
+          var full = 'daf_v2_' + base + '_' + leaf;
+          if(wrap){
+            LS._mem[full] = wrap.v;
+            return { leaf: leaf, ok: true };
+          }
+          var fromLs = loadLeafFromLs(leaf);
+          if(fromLs != null){
+            LS._mem[full] = fromLs;
+            return putLeaf(leaf, fromLs).then(function(){ return { leaf: leaf, repaired: true }; });
+          }
+          LS._mem[full] = null;
+          return { leaf: leaf, empty: true };
+        });
+      })).then(function(){
+        _coreMode = 'idb';
+        _coreReady = true;
+        return { mode: 'idb', ready: true };
+      }).catch(function(err){
+        fallbackCoreToLs('hydrate-fail');
+        _coreReady = true;
+        return { mode: 'ls', reason: String(err && err.message || err) };
+      });
+    }
+
+    // Copie + vérif (reprise possible)
+    var mig = readMigState() || { phase: 'copy', base: base, done: [], startedAt: Date.now() };
+    mig.phase = 'copy';
+    mig.base = base;
+    writeMigState(mig);
+
+    var chain = Promise.resolve();
+    var results = [];
+    CORE_KEYS.forEach(function(leaf){
+      chain = chain.then(function(){
+        function copyOne(fromSkip){
+          var fromLs = loadLeafFromLs(leaf);
+          var val = fromLs;
+          return putLeaf(leaf, val).then(function(ok){
+            if(!ok) throw new Error('idb-write-fail:' + leaf);
+            return getLeafIdb(leaf).then(function(wrap){
+              if(!wrap || !deepEqualJson(wrap.v, val) || wrap.hash !== stableHash(val)){
+                throw new Error('verify-fail:' + leaf);
+              }
+              var full = 'daf_v2_' + base + '_' + leaf;
+              LS._mem[full] = val;
+              if(!(mig.done && mig.done.indexOf(leaf) >= 0)){
+                mig.done = (mig.done || []).concat([leaf]);
+              }
+              writeMigState(mig);
+              results.push({ leaf: leaf, hash: wrap.hash, ok: true, resumed: !!fromSkip });
+            });
+          });
+        }
+        if(mig.done && mig.done.indexOf(leaf) >= 0){
+          return getLeafIdb(leaf).then(function(wrap){
+            var full = 'daf_v2_' + base + '_' + leaf;
+            if(wrap && Object.prototype.hasOwnProperty.call(wrap, 'v')){
+              // Re-vérifier contre LS (source de vérité tant que non lightened)
+              var fromLs = loadLeafFromLs(leaf);
+              if(deepEqualJson(wrap.v, fromLs) && wrap.hash === stableHash(fromLs)){
+                LS._mem[full] = wrap.v;
+                results.push({ leaf: leaf, skipped: true });
+                return;
+              }
+            }
+            // Flag « done » mais IDB manquant / divergent → recopier depuis LS
+            return copyOne(true);
+          });
+        }
+        return copyOne(false);
+      });
+    });
+
+    return chain.then(function(){
+      // Bascule seulement si toutes les clés OK
+      try{ localStorage.setItem(FLAG_CORE_IDB, '1'); }catch(e){}
+      writeMigState(null);
+      _coreMode = 'idb';
+      _coreReady = true;
+      // Allègement LS : stubs (repli = recharger depuis IDB). Données complètes restent en IDB.
+      try{
+        CORE_KEYS.forEach(function(leaf){
+          var full = 'daf_v2_' + base + '_' + leaf;
+          var live = LS._mem[full];
+          var stub = { _v2idb: 1, leaf: leaf, hash: stableHash(live), at: Date.now() };
+          try{ localStorage.setItem(full, JSON.stringify(stub)); }catch(eS){}
+          // garder live en mémoire (pas le stub)
+          LS._mem[full] = live;
+        });
+        localStorage.setItem(FLAG_CORE_LIGHT, '1');
+        _coreLightened = true;
+      }catch(eLight){
+        _coreLightened = false;
+      }
+      return { mode: 'idb', migrated: true, results: results, lightened: _coreLightened };
+    }).catch(function(err){
+      // Échec / interruption : rester en LS, flag migrating conservé pour reprise
+      fallbackCoreToLs(String(err && err.message || err));
+      // Remettre l’état migrating pour reprise (fallbackCore l’a effacé)
+      try{
+        writeMigState(mig);
+      }catch(_w){}
+      _coreReady = true;
+      return { mode: 'ls', reason: String(err && err.message || err), partial: mig };
+    });
+  }
+  function persistCoreLeaf(base, leaf, val){
+    if(!_idb || _coreMode !== 'idb') return Promise.resolve(false);
+    return idbSet(coreIdbKey(base, leaf), { v: val, hash: stableHash(val), at: Date.now() }).then(function(ok){
+      if(!ok){
+        fallbackCoreToLs('persist-fail:' + leaf);
+        // Réécrire la vraie valeur en LS
+        try{ LS.set('daf_v2_' + base + '_' + leaf, val); }catch(e){}
+        return false;
+      }
+      if(_coreLightened){
+        try{
+          localStorage.setItem('daf_v2_' + base + '_' + leaf, JSON.stringify({
+            _v2idb: 1, leaf: leaf, hash: stableHash(val), at: Date.now()
+          }));
+        }catch(e2){}
+      }else{
+        try{ LS.set('daf_v2_' + base + '_' + leaf, val); }catch(e3){}
+      }
+      return true;
+    });
+  }
   return {
+    CORE_KEYS: CORE_KEYS,
+    getCoreMode(){ return _coreMode; },
+    isCoreReady(){ return !!_coreReady; },
+    migrateCoreToIdb: migrateCoreToIdb,
     initStorage(cb){
       var self=this, base=self.getBase();
       idbOpen().then(function(){
@@ -1420,19 +1640,48 @@ const DB = (() => {
       }).then(function(idbVeh){
         if(Array.isArray(idbVeh))_setMemVehicles(base,idbVeh);
         else _setMemVehicles(base,_loadVehiclesLegacy(base));
+        return migrateCoreToIdb(base);
+      }).then(function(){
         if(typeof cb==='function')cb();
       }).catch(function(){
         _setMemVehicles(base,_loadVehiclesLegacy(base));
+        fallbackCoreToLs('init-catch');
+        _coreReady = true;
         if(typeof cb==='function')cb();
       });
     },
     getBase(){return localStorage.getItem('daf_v2_active')||'base1';},
-    setBase(b){localStorage.setItem('daf_v2_active',b);_memVehicles=null;_memVehiclesBase=null;autoSave();},
+    setBase(b){
+      localStorage.setItem('daf_v2_active',b);
+      _memVehicles=null;_memVehiclesBase=null;
+      // Recharger le cœur pour la nouvelle base
+      try{
+        migrateCoreToIdb(b).then(function(){ try{autoSave();}catch(e){} });
+      }catch(e){ try{autoSave();}catch(e2){} }
+    },
     getBases(){return LS.get('daf_v2_bases')||{base1:'Base principale'};},
     saveBases(o){LS.set('daf_v2_bases',o);},
     key(k){return `daf_v2_${this.getBase()}_${k}`;},
-    get(k){return LS.get(this.key(k));},
-    set(k,v){const ok=LS.set(this.key(k),v); if(ok)updateSaveStatus(); return ok;},
+    get(k){
+      var full = this.key(k);
+      if(isCoreLeaf(k) && _coreMode === 'idb'){
+        if(Object.prototype.hasOwnProperty.call(LS._mem, full)) return LS._mem[full];
+        // Sécurité : tenter LS brut (non stub) en repli
+        return LS.get(full);
+      }
+      return LS.get(full);
+    },
+    set(k,v){
+      var full = this.key(k);
+      var base = this.getBase();
+      if(isCoreLeaf(k) && _coreMode === 'idb'){
+        LS._mem[full] = v;
+        persistCoreLeaf(base, k, v);
+        try{ updateSaveStatus(); }catch(e){}
+        return true;
+      }
+      const ok=LS.set(full,v); if(ok)updateSaveStatus(); return ok;
+    },
     /** Invalide le cache mémoire LS (après écriture localStorage hors DB.set). */
     invalidateLsCache(k){if(k)LS.invalidate(this.key(k)); else LS.invalidate();},
     getClients(){return this.get('clients')||[];},
@@ -1515,6 +1764,30 @@ const DB = (() => {
     touch(){localStorage.setItem('daf_v2_lastsave',new Date().toISOString()); updateSaveStatus();}
   };
 })();
+// API tests / diagnostic migration cœur
+window.v2CoreIdbStatus = function(){
+  try{
+    return {
+      mode: DB.getCoreMode ? DB.getCoreMode() : '?',
+      ready: DB.isCoreReady ? DB.isCoreReady() : false,
+      flag: localStorage.getItem('daf_v2_core_idb_ready') === '1',
+      lightened: localStorage.getItem('daf_v2_core_idb_lightened') === '1',
+      migrating: localStorage.getItem('daf_v2_core_idb_migrating'),
+      keys: DB.CORE_KEYS || []
+    };
+  }catch(e){ return { error: String(e && e.message || e) }; }
+};
+window.v2CoreIdbRemigrate = function(){
+  try{
+    localStorage.removeItem('daf_v2_core_idb_ready');
+    localStorage.removeItem('daf_v2_core_idb_lightened');
+    localStorage.removeItem('daf_v2_core_idb_migrating');
+  }catch(e){}
+  if(DB && typeof DB.migrateCoreToIdb === 'function'){
+    return DB.migrateCoreToIdb(DB.getBase());
+  }
+  return Promise.resolve({ mode: 'ls', reason: 'no-api' });
+};
 
 // ===== STOCKAGE : jauge LS + geoCache IndexedDB (non destructif) =====
 (function(){
