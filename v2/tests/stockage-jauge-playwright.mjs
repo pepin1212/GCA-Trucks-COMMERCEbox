@@ -66,6 +66,19 @@ async function run() {
     } catch (e) {}
   });
 
+  // Avant « fin cloud » : le probe doit être ignoré (skipped), pas d’écriture
+  const beforeBoot = await page.evaluate(() => {
+    const snap = window.v2StorageSnapshot();
+    return {
+      allowed: !!(window.v2StorageProbeAllowed && window.v2StorageProbeAllowed()),
+      skipped: !!(snap.probe && snap.probe.skipped),
+      probeKeyPresent: localStorage.getItem('daf_v2_storage_probe') != null
+    };
+  });
+  assert(beforeBoot.allowed === false, 'probe interdit avant boot cloud');
+  assert(beforeBoot.skipped === true, 'snapshot skip probe avant boot');
+  assert(beforeBoot.probeKeyPresent === false, 'aucune clé probe résiduelle');
+
   // Seed synthétique + geoCache LS à migrer
   const seed = await page.evaluate(async () => {
     window.cbLogActivity = function () {};
@@ -122,6 +135,40 @@ async function run() {
   assert(seed.clients === 40, 'seed clients');
   assert(seed.geoKeys >= 40, 'geoCache loaded');
   assert(seed.mode === 'idb' || seed.mode === 'ls', 'migration mode');
+
+  // Simule la fin du load cloud (finishBoot) — probe différé, non bloquant
+  const afterBoot = await page.evaluate(async () => {
+    const clientsBefore = (DB.getClients() || []).length;
+    const sched = window.v2StorageProbeAfterCloudBoot({ readOnly: false, source: 'test' });
+    await new Promise((r) => setTimeout(r, 50));
+    const snap = window.v2StorageSnapshot();
+    return {
+      sched,
+      allowed: !!(window.v2StorageProbeAllowed && window.v2StorageProbeAllowed()),
+      probeOk: snap.probe && snap.probe.ok === true,
+      skipped: !!(snap.probe && snap.probe.skipped),
+      probeKeyPresent: localStorage.getItem('daf_v2_storage_probe') != null,
+      clients: (DB.getClients() || []).length,
+      clientsBefore
+    };
+  });
+  assert(afterBoot.sched && afterBoot.sched.scheduled === true, 'probe planifié après cloud');
+  assert(afterBoot.allowed === true, 'probe autorisé après cloud');
+  assert(afterBoot.probeOk === true, 'probe ok après cloud');
+  assert(afterBoot.skipped !== true, 'probe réellement exécuté');
+  assert(afterBoot.probeKeyPresent === false, 'clé probe retirée');
+  assert(afterBoot.clients === afterBoot.clientsBefore, 'probe ne touche pas aux données métier');
+
+  // Lecture seule : pas de probe
+  const ro = await page.evaluate(() => {
+    const prev = window.v2CloudIsReadOnly;
+    window.v2CloudIsReadOnly = function () { return true; };
+    const r = window.v2StorageProbeAfterCloudBoot({ force: true });
+    const snap = window.v2StorageSnapshot();
+    window.v2CloudIsReadOnly = prev;
+    return { r, skipped: !!(snap.probe && snap.probe.skipped) };
+  });
+  assert(ro.r && ro.r.scheduled === false, 'pas de probe en lecture seule');
 
   // Ouvrir Plus → jauge
   await page.evaluate(() => {
@@ -245,9 +292,11 @@ async function run() {
     del.forEach((k) => localStorage.removeItem(k));
   });
 
-  const report = { seed, gaugeBefore, fill, afterHelp, ok: true };
+  const report = { beforeBoot, afterBoot, seed, gaugeBefore, fill, afterHelp, ok: true };
   fs.writeFileSync(MEDIA + '/stockage-jauge-playwright.json', JSON.stringify(report, null, 2));
-  console.log(JSON.stringify({ ok: true, seed, fillSummary: {
+  console.log(JSON.stringify({ ok: true, beforeBoot, afterBootSummary: {
+    scheduled: afterBoot.sched && afterBoot.sched.scheduled, allowed: afterBoot.allowed, probeOk: afterBoot.probeOk
+  }, seed, fillSummary: {
     hit70: fill.hit70, hit90: fill.hit90, quota: fill.quota,
     banner: fill.bannerVisible, clients: fill.clients, geoKeys: fill.geoKeys, mode: seed.mode
   } }, null, 2));

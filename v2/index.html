@@ -848,7 +848,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-07-v2-stockage-jauge-001';
+const APP_BUILD='2026-12-07-v2-stockage-jauge-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1512,6 +1512,9 @@ const DB = (() => {
   var _lastFail = null;
   var _bannerBound = false;
   var _gaugeTimer = null;
+  // Probe d’écriture : interdit avant la fin du load cloud (cloud-first)
+  var _probeAllowed = false;
+  var _bootProbeDone = false;
 
   function utf16Bytes(str){
     // localStorage compte en UTF-16 (2 octets / code unit JS)
@@ -1540,20 +1543,62 @@ const DB = (() => {
     if(pct >= WARN_PCT) return 'warn';
     return 'ok';
   }
-  function probeWrite(){
+  function probeWrite(opts){
+    opts = opts || {};
+    // Avant le boot cloud : ne jamais écrire (évite de sonder pendant le pull)
+    if(!_probeAllowed && !opts.force){
+      return { ok: true, error: null, skipped: true };
+    }
+    // Hors ligne / lecture seule : pas de test d’écriture
+    try{
+      if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()){
+        return { ok: true, error: null, skipped: true, readOnly: true };
+      }
+    }catch(_ro){}
     var key = 'daf_v2_storage_probe';
     var payload = 'x';
     try{
-      // ~32 Ko de code units → 64 Ko UTF-16
+      // Bloc synthétique uniquement — retiré aussitôt (finally). ~32 Ko code units → 64 Ko UTF-16.
       payload = new Array(16 * 1024 + 1).join('x');
       localStorage.setItem(key, payload);
-      localStorage.removeItem(key);
       return { ok: true, error: null };
     }catch(e){
-      try{ localStorage.removeItem(key); }catch(_e){}
       return { ok: false, error: e };
+    }finally{
+      try{ localStorage.removeItem(key); }catch(_e){}
     }
   }
+  /**
+   * Une fois par démarrage, APRÈS la fin du load cloud (finishBoot).
+   * Non bloquant (setTimeout 0) — n’attend pas l’affichage.
+   * Ignoré en lecture seule / hors ligne.
+   */
+  window.v2StorageProbeAfterCloudBoot = function(opts){
+    opts = opts || {};
+    if(opts.readOnly) return { scheduled: false, reason: 'readonly' };
+    try{
+      if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()){
+        return { scheduled: false, reason: 'readonly' };
+      }
+    }catch(_ro2){}
+    if(_bootProbeDone && !opts.force) return { scheduled: false, reason: 'already' };
+    _probeAllowed = true;
+    setTimeout(function(){
+      try{
+        if(typeof window.v2CloudIsReadOnly === 'function' && window.v2CloudIsReadOnly()) return;
+        _bootProbeDone = true;
+        var probe = probeWrite({ force: true });
+        if(probe && probe.ok === false){
+          window.v2StorageNoteWrite(false, 'daf_v2_storage_probe', probe.error || new Error('probe-fail'));
+        }else{
+          // Rafraîchir la jauge si visible (sans bloquer)
+          scheduleStorageRefresh();
+        }
+      }catch(_p){}
+    }, 0);
+    return { scheduled: true };
+  };
+  window.v2StorageProbeAllowed = function(){ return !!_probeAllowed; };
   function showStorageBanner(msg){
     var el = document.getElementById('v2-storage-banner');
     var m = document.getElementById('v2-storage-banner-msg');
@@ -20164,6 +20209,14 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       try{if(typeof v2RevealBootUI==='function')v2RevealBootUI();}catch(eR2){}
     }
     if(!opts.readOnly)startHeartbeat();
+    // Probe stockage : une fois après load cloud, jamais avant, jamais en lecture seule, non bloquant
+    if(!opts.readOnly){
+      try{
+        if(typeof window.v2StorageProbeAfterCloudBoot==='function'){
+          window.v2StorageProbeAfterCloudBoot({readOnly:false, source:'finishBoot'});
+        }
+      }catch(eProbe){}
+    }
     // Pas de flush auto au boot : évite d’écraser le cloud avec un cache local stale/vide
   }
 

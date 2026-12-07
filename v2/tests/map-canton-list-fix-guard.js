@@ -108,9 +108,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-07-v2-stockage-jauge-001'") >= 0, 'APP_BUILD');
-assert(sw.indexOf('2026-12-07-v2-stockage-jauge-001') >= 0, 'SW');
-assert(ver.build === '2026-12-07-v2-stockage-jauge-001', 'version');
+assert(html.indexOf("APP_BUILD='2026-12-07-v2-stockage-jauge-002'") >= 0, 'APP_BUILD');
+assert(sw.indexOf('2026-12-07-v2-stockage-jauge-002') >= 0, 'SW');
+assert(ver.build === '2026-12-07-v2-stockage-jauge-002', 'version');
 
 assert(mapJs.indexOf("N’écrit plus mapExtent='canton'") >= 0 || mapJs.indexOf("ne pas passer en 'canton'") >= 0, 'commentaire fix');
 assert(/function focusMapOnCanton[\s\S]{0,800}mapFocusCanton === name/.test(mapJs), 'toggle re-clic');
