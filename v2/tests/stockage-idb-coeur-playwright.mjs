@@ -185,7 +185,46 @@ async function run() {
   assert(/Client synthétique 0/.test(st.firstNom || ''), 'client content');
   assert(st.stubIdb, 'LS lightened to stub');
   assert(st.idbOk, 'IDB holds 120 clients');
+
+  // Panel Plus + toast session flag
+  const ui = await page.evaluate(() => {
+    try {
+      const g = document.getElementById('v2-auth-gate');
+      if (g) g.style.display = 'none';
+      if (typeof showScreen === 'function') showScreen('more');
+      if (typeof window.v2PaintCoreIdbPanel === 'function') window.v2PaintCoreIdbPanel();
+    } catch (e) {}
+    const panel = document.getElementById('v2-core-idb-panel');
+    return {
+      toastFlag: sessionStorage.getItem('daf_v2_core_opt_toast') === '1',
+      panelText: panel ? panel.innerText : '',
+      hasRollback: !!(panel && panel.querySelector('#v2-core-idb-rollback'))
+    };
+  });
+  assert(ui.toastFlag, 'toast session flag after migrate');
+  assert(/Stockage optimisé/.test(ui.panelText), 'panel shows Stockage optimisé');
+  assert(ui.hasRollback, 'rollback button visible');
+  await page.waitForTimeout(400);
   await page.screenshot({ path: MEDIA + '/stockage-idb-coeur-01-migrated.png', fullPage: false });
+
+  // Rollback manuel
+  const rb = await page.evaluate(async () => {
+    const res = await window.v2CoreIdbRollbackToLs();
+    const s = window.v2CoreIdbStatus();
+    const raw = localStorage.getItem('daf_v2_base1_clients');
+    let parsed = null;
+    try { parsed = JSON.parse(raw); } catch (e) {}
+    return {
+      res,
+      s,
+      clientsRestored: Array.isArray(parsed) && parsed.length === 120,
+      notStub: !(parsed && parsed._v2idb === 1)
+    };
+  });
+  assert(rb.s.mode === 'ls', 'rollback → mode ls');
+  assert(!rb.s.flag, 'ready flag cleared');
+  assert(rb.clientsRestored && rb.notStub, 'clients full in LS after rollback');
+  await page.screenshot({ path: MEDIA + '/stockage-idb-coeur-04-rollback.png', fullPage: false });
   await ctx.close();
 
   // 2) Reprise après interruption (flag migrating + done partiel)

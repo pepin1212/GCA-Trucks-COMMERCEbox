@@ -1595,6 +1595,15 @@ const DB = (() => {
       }catch(eLight){
         _coreLightened = false;
       }
+      try{
+        // Confirmation visible une fois après migration réussie
+        if(typeof sessionStorage !== 'undefined' && sessionStorage.getItem('daf_v2_core_opt_toast') !== '1'){
+          sessionStorage.setItem('daf_v2_core_opt_toast', '1');
+          setTimeout(function(){
+            try{ if(typeof toast === 'function') toast('Stockage optimisé'); }catch(_t){}
+          }, 400);
+        }
+      }catch(_toast){}
       return { mode: 'idb', migrated: true, results: results, lightened: _coreLightened };
     }).catch(function(err){
       // Échec / interruption : rester en LS, flag migrating conservé pour reprise
@@ -1605,6 +1614,46 @@ const DB = (() => {
       }catch(_w){}
       _coreReady = true;
       return { mode: 'ls', reason: String(err && err.message || err), partial: mig };
+    });
+  }
+  /** Retour manuel à l’ancien mode : réécrit le cœur complet en localStorage depuis IDB/mémoire. */
+  function rollbackCoreToLs(base){
+    base = base || 'base1';
+    var keys = CORE_KEYS.slice();
+    function restoreLeaf(leaf){
+      var full = 'daf_v2_' + base + '_' + leaf;
+      var fromMem = Object.prototype.hasOwnProperty.call(LS._mem, full) ? LS._mem[full] : undefined;
+      if(!_idb){
+        if(fromMem !== undefined){
+          try{ localStorage.setItem(full, JSON.stringify(fromMem)); LS._mem[full] = fromMem; }catch(e){}
+        }
+        return Promise.resolve(true);
+      }
+      return idbGet(coreIdbKey(base, leaf)).then(function(wrap){
+        var val = (wrap && typeof wrap === 'object' && Object.prototype.hasOwnProperty.call(wrap, 'v'))
+          ? wrap.v
+          : (fromMem !== undefined ? fromMem : null);
+        try{
+          localStorage.setItem(full, JSON.stringify(val));
+          LS._mem[full] = val;
+          return true;
+        }catch(e){
+          return false;
+        }
+      });
+    }
+    return Promise.all(keys.map(restoreLeaf)).then(function(oks){
+      var ok = oks.every(Boolean);
+      fallbackCoreToLs('manual-rollback');
+      _coreMode = 'ls';
+      _coreReady = true;
+      try{ sessionStorage.removeItem('daf_v2_core_opt_toast'); }catch(_s){}
+      return { mode: 'ls', ok: ok, rolledBack: true };
+    }).catch(function(err){
+      fallbackCoreToLs('manual-rollback-fail');
+      _coreMode = 'ls';
+      _coreReady = true;
+      return { mode: 'ls', ok: false, reason: String(err && err.message || err) };
     });
   }
   function persistCoreLeaf(base, leaf, val){
@@ -1633,6 +1682,7 @@ const DB = (() => {
     getCoreMode(){ return _coreMode; },
     isCoreReady(){ return !!_coreReady; },
     migrateCoreToIdb: migrateCoreToIdb,
+    rollbackCoreToLs: rollbackCoreToLs,
     initStorage(cb){
       var self=this, base=self.getBase();
       idbOpen().then(function(){
@@ -1787,6 +1837,51 @@ window.v2CoreIdbRemigrate = function(){
     return DB.migrateCoreToIdb(DB.getBase());
   }
   return Promise.resolve({ mode: 'ls', reason: 'no-api' });
+};
+window.v2CoreIdbRollbackToLs = function(){
+  if(DB && typeof DB.rollbackCoreToLs === 'function'){
+    return DB.rollbackCoreToLs(DB.getBase()).then(function(res){
+      try{
+        if(typeof toast === 'function') toast(res && res.ok !== false ? 'Retour au stockage classique' : 'Retour partiel — vérifiez le détail');
+      }catch(_t){}
+      try{ if(typeof window.v2StorageRefresh === 'function') window.v2StorageRefresh(); }catch(_r){}
+      try{ if(typeof window.v2PaintCoreIdbPanel === 'function') window.v2PaintCoreIdbPanel(); }catch(_p){}
+      try{ if(typeof renderMore === 'function' && typeof currentScreen !== 'undefined' && currentScreen === 'more') renderMore(); }catch(_m){}
+      return res;
+    });
+  }
+  return Promise.resolve({ mode: 'ls', ok: false, reason: 'no-api' });
+};
+window.v2PaintCoreIdbPanel = function(){
+  var el = document.getElementById('v2-core-idb-panel');
+  if(!el) return;
+  var st = (typeof window.v2CoreIdbStatus === 'function') ? window.v2CoreIdbStatus() : {};
+  var mode = (st && st.mode) || '?';
+  if(mode === 'idb' && st.flag){
+    el.style.borderColor = 'rgba(58,184,122,.45)';
+    el.style.background = 'rgba(58,184,122,.08)';
+    el.innerHTML = '<div style="font-weight:800;color:var(--green);margin-bottom:4px;">Stockage optimisé</div>'
+      + '<div style="font-size:10px;color:var(--text3);margin-bottom:8px;">Cœur métier en IndexedDB (localStorage allégé). Cloud / SYNC inchangés.</div>'
+      + '<button type="button" class="btn btn-secondary btn-sm" id="v2-core-idb-rollback" style="font-size:10px;">Revenir au stockage classique</button>';
+    var btn = document.getElementById('v2-core-idb-rollback');
+    if(btn && !btn._bound){
+      btn._bound = true;
+      btn.onclick = function(){
+        if(!confirm('Revenir au mode localStorage classique ? Les données restent ; le cœur est recopie depuis IndexedDB.')) return;
+        try{ if(typeof window.v2CoreIdbRollbackToLs === 'function') window.v2CoreIdbRollbackToLs(); }catch(e){}
+      };
+    }
+  }else if(st && st.migrating){
+    el.style.borderColor = 'rgba(224,120,48,.45)';
+    el.style.background = 'var(--orange-bg)';
+    el.innerHTML = '<div style="font-weight:800;color:var(--orange);">Migration stockage en cours…</div>'
+      + '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Ne fermez pas l’app. Reprise automatique au prochain démarrage si interruption.</div>';
+  }else{
+    el.style.borderColor = '';
+    el.style.background = 'var(--bg3)';
+    el.innerHTML = '<div style="font-weight:700;color:var(--text2);">Stockage classique (localStorage)</div>'
+      + '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Le cœur passera en IndexedDB au prochain démarrage si disponible.</div>';
+  }
 };
 
 // ===== STOCKAGE : jauge LS + geoCache IndexedDB (non destructif) =====
@@ -2221,6 +2316,7 @@ window.v2CoreIdbRemigrate = function(){
     if(!snap) return;
     updateStoragePill(snap);
     showHdrTools();
+    try{ if(typeof window.v2PaintCoreIdbPanel === 'function') window.v2PaintCoreIdbPanel(); }catch(_pc){}
     var el = document.getElementById('v2-storage-gauge');
     if(el){
       var pctLabel = Math.min(100, Math.round(snap.ls.pct * 100));
@@ -11030,10 +11126,11 @@ function renderMore(){
   const xlsxOk=typeof XLSX!=='undefined';var html='';html+=renderXlsxStatus(xlsxOk);html+=renderImportCard(xlsxOk);html+=renderOriginExcelCard();html+=renderBasesCard();
   html+=`<div class="card"><div class="card-title">Nouveau client</div><button class="btn btn-primary" id="btn-new-client" style="width:100%;">Créer un client</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Minimum <strong>Nom + SIRET</strong>. <strong>Remplir auto</strong> via registre. Si SIRET déjà connu → choisir la fiche (reprise projet). Si immat. orphelines → indicateur + confirmation de rattachement. <strong>Effacer</strong> annule l’auto.</div></div>`;
   html+=`<div class="card"><div class="card-title">💾 Secours JSON</div><button class="btn btn-primary" id="btn-export-json" style="width:100%;margin-bottom:6px;">Exporter sauvegarde JSON</button><input type="file" id="file-restore" accept=".json" style="display:none;"><button class="btn btn-secondary" id="btn-restore-json" style="width:100%;">Charger sauvegarde JSON</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Le cloud V2 enregistre tout seul. Ce JSON est un <strong>secours</strong> (clients, fiches, immatriculations, possession, projets, affaires, commissions, archives, groupes, contacts, exclusions, Plan de ventes, journal Activité). Charger un JSON remplace la base locale puis re-sync cloud.</div></div>`;
-  html+=`<div class="card"><div class="card-title">💽 Stockage appareil</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage : quota WebKit ≈ 5&nbsp;Mo en UTF-16 (2&nbsp;octets/caractère), recalibrée par test d’écriture. Tableau « ce qui prend de la place » ci-dessus. Alerte 70&nbsp;% / critique 90&nbsp;%. Actions sûres : journal, cache d’adresses, contours MAP (recréables).</div></div>`;
+  html+=`<div class="card"><div class="card-title">💽 Stockage appareil</div><div id="v2-core-idb-panel" style="margin:0 0 8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg3);font-size:11px;line-height:1.45;color:var(--text2);">État cœur…</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage : quota WebKit ≈ 5&nbsp;Mo en UTF-16 (2&nbsp;octets/caractère), recalibrée par test d’écriture. Tableau « ce qui prend de la place » ci-dessus. Alerte 70&nbsp;% / critique 90&nbsp;%. Actions sûres : journal, cache d’adresses, contours MAP (recréables).</div></div>`;
   html+=`<div class="card"><div class="card-title">🔍 Qualité</div><button class="btn btn-secondary" id="btn-open-qualite" style="width:100%;">Ouvrir Qualité complète</button></div>`;
   html+=`<div class="card"><div class="card-title">📖 Mode d'emploi</div><button class="btn btn-secondary" id="btn-mode-emploi" style="width:100%;">Ouvrir le mode d'emploi complet</button></div>`;
   $('more-content').innerHTML=html;bindImportEvents();bindBasesEvents();
+  try{if(typeof window.v2PaintCoreIdbPanel==='function')window.v2PaintCoreIdbPanel();}catch(eCore){}
   try{if(typeof window.v2StorageRefresh==='function')window.v2StorageRefresh();}catch(eSt){}
   safeOn('btn-open-qualite','click',function(){try{renderQualite();}catch(e){toast('Erreur ouverture Qualité');console.error(e);}});safeOn('btn-mode-emploi','click',function(){try{(window.renderModeEmploi||renderModeEmploi)();}catch(e){toast('Erreur mode d’emploi');console.error(e);}});safeOn('btn-new-client','click',function(){openCreateClientFiche();});safeOn('btn-export-json','click',exportBackupJSONDirect);safeOn('btn-restore-json','click',function(){var f=$('file-restore');if(f)f.click();});safeOn('file-restore','change',function(e){var f=e.target.files[0];e.target.value='';if(f)restoreJSON(f);});
   safeOn('btn-export-origin-xlsx','click',exportTwoOriginExcels);
