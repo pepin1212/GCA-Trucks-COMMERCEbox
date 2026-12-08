@@ -912,7 +912,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-08-v2-map-pdm-001';
+const APP_BUILD='2026-12-08-v2-map-pdm-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -5060,7 +5060,8 @@ function _mapUnifiedPassKey(){
     return (typeof _toursDataCacheKeyFn==='function'?_toursDataCacheKeyFn():'')
       +'|a:'+((window.v2MapState&&window.v2MapState.actifs)||'actifs')
       +'|p:'+((window.v2MapState&&window.v2MapState.projetMask)||'neutral')
-      +'|v:'+(((window.v2MapState&&window.v2MapState.visitFilter)||[]).join(','));
+      +'|v:'+(((window.v2MapState&&window.v2MapState.visitFilter)||[]).join(','))
+      +'|t:'+((typeof GF==='object'&&GF.toursTypeFilter)||'tous');
   }catch(e){return String(Date.now());}
 }
 /** Une seule passe passesUnifiedMapClient → rows + set, invalidée par clé d'état. */
@@ -6502,14 +6503,22 @@ window.v2MapPdmCompute = function(opts){
   function yearOk(v){ return String(marketYearKey(v)) === year; }
 
   // Clients MAP (mêmes filtres que liste/pins via passesUnifiedMapClient)
+  // Aligner temporairement GF.toursTypeFilter sur opts.type pour la cohérence pins/PDM
   var allClients = [];
   try{ allClients = (DB && DB.getClients) ? (DB.getClients() || []) : []; }catch(eC){ allClients = []; }
-  var mapClients = allClients.filter(function(c){
-    try{
-      if(typeof passesUnifiedMapClient === 'function' && !passesUnifiedMapClient(c)) return false;
-    }catch(eP){}
-    return true;
-  });
+  var prevTfPdm = (typeof GF === 'object' && GF.toursTypeFilter) || 'tous';
+  var mapClients = [];
+  try{
+    if(typeof GF === 'object') GF.toursTypeFilter = type;
+    mapClients = allClients.filter(function(c){
+      try{
+        if(typeof passesUnifiedMapClient === 'function' && !passesUnifiedMapClient(c)) return false;
+      }catch(eP){}
+      return true;
+    });
+  }finally{
+    try{ if(typeof GF === 'object') GF.toursTypeFilter = prevTfPdm; }catch(eR){}
+  }
   var clients13 = mapClients.filter(clientDept13);
 
   var vehFilter = function(v){ return typeOk(v) && yearOk(v); };
@@ -8195,9 +8204,31 @@ function bindEvents(){
     GF.toursMaskPlanInclus=cycleToursMaskState(GF.toursMaskPlanInclus||'neutral');
     refreshUnifiedMapFilters();
   });
-  safeOn('btn-tours-type-tous','click',function(){GF.toursTypeFilter='tous';invalidateCache();refreshUnifiedMapFilters();});
-  safeOn('btn-tours-type-trac','click',function(){GF.toursTypeFilter=GF.toursTypeFilter==='tracteur'?'tous':'tracteur';invalidateCache();refreshUnifiedMapFilters();});
-  safeOn('btn-tours-type-port','click',function(){GF.toursTypeFilter=GF.toursTypeFilter==='porteur'?'tous':'porteur';invalidateCache();refreshUnifiedMapFilters();});
+  function _syncMapTypeFilterUi(tf){
+    tf=tf||'tous';
+    try{var el=$('map-pdm-type');if(el)el.value=tf;}catch(e1){}
+    try{
+      if(window.v2MapState){
+        if(!window.v2MapState.pdmOpts)window.v2MapState.pdmOpts={};
+        window.v2MapState.pdmOpts.type=tf;
+      }
+    }catch(e2){}
+    try{if(typeof window.v2MapInvalidatePinPassCache==='function')window.v2MapInvalidatePinPassCache();}catch(e3){}
+  }
+  safeOn('btn-tours-type-tous','click',function(){
+    GF.toursTypeFilter='tous';_syncMapTypeFilterUi('tous');
+    invalidateCache();refreshUnifiedMapFilters();
+  });
+  safeOn('btn-tours-type-trac','click',function(){
+    GF.toursTypeFilter=GF.toursTypeFilter==='tracteur'?'tous':'tracteur';
+    _syncMapTypeFilterUi(GF.toursTypeFilter);
+    invalidateCache();refreshUnifiedMapFilters();
+  });
+  safeOn('btn-tours-type-port','click',function(){
+    GF.toursTypeFilter=GF.toursTypeFilter==='porteur'?'tous':'porteur';
+    _syncMapTypeFilterUi(GF.toursTypeFilter);
+    invalidateCache();refreshUnifiedMapFilters();
+  });
   // Créer client / + Groupe : boutons re-créés à chaque renderMarche → délégation (pas safeOn one-shot)
   if(!document._marcheCreateActionsDelegated){
     document._marcheCreateActionsDelegated=true;
@@ -10065,6 +10096,27 @@ function passesUnifiedMapClient(c){
       if(!hit)return false;
     }
   }catch(eVe){}
+  // Type tracteur / porteur : masquer sites sans véhicule du type (pins + liste + PDM)
+  // « tous » = comportement historique (pas de filtre véhicule sur la présence du pin)
+  try{
+    var tf=(typeof GF==='object'&&GF.toursTypeFilter)||'tous';
+    if(tf==='tracteur'||tf==='porteur'){
+      var skT=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
+      var hasType=false;
+      if(typeof getVehiclesForCalc==='function'){
+        hasType=((getVehiclesForCalc(c.tva,skT)||[]).length>0);
+      }else{
+        var listTy=(typeof _getSiteVeh==='function'?_getSiteVeh(c.tva,skT):[])||[];
+        hasType=listTy.some(function(v){
+          try{
+            if(typeof vehicleIsPossessed==='function'&&!vehicleIsPossessed(v))return false;
+            return typeof matchesToursVehicle==='function'?matchesToursVehicle(v):true;
+          }catch(e1){return false;}
+        });
+      }
+      if(!hasType)return false;
+    }
+  }catch(eTy){}
   return true;
 }
 function refreshUnifiedMapFilters(){

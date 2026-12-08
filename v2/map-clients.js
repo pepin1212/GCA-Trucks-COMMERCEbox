@@ -538,7 +538,8 @@
           vk = (typeof _toursDataCacheKeyFn === 'function' ? _toursDataCacheKeyFn() : '')
             + '|a:' + (MAP_STATE.actifs || 'actifs')
             + '|p:' + (MAP_STATE.projetMask || 'neutral')
-            + '|v:' + (MAP_STATE.visitFilter || []).join(',');
+            + '|v:' + (MAP_STATE.visitFilter || []).join(',')
+            + '|t:' + ((typeof GF === 'object' && GF.toursTypeFilter) || 'tous');
         } catch (eK) { vk = String(Date.now()); }
         if (!MAP_STATE._pinPassCache || MAP_STATE._pinPassCache.key !== vk) {
           var set = Object.create(null);
@@ -6076,9 +6077,16 @@
     MAP_STATE.pdmOpts.type = (typeEl && typeEl.value) || 'tous';
     var mn = minEl ? parseInt(minEl.value, 10) : 5;
     MAP_STATE.pdmOpts.minTotal = isFinite(mn) ? Math.max(0, mn) : 5;
-    // Aligner le filtre type MAP (KPI / scores) — les pins restent au niveau client
+    // Aligner le filtre type MAP (pins + liste + KPI + PDM)
     try {
-      if (typeof GF === 'object') GF.toursTypeFilter = MAP_STATE.pdmOpts.type || 'tous';
+      if (typeof GF === 'object') {
+        var prevTf = GF.toursTypeFilter || 'tous';
+        GF.toursTypeFilter = MAP_STATE.pdmOpts.type || 'tous';
+        if (prevTf !== GF.toursTypeFilter) {
+          try { if (typeof invalidateCache === 'function') invalidateCache(); } catch (eI) {}
+          try { invalidatePinPassCache(); } catch (eP) {}
+        }
+      }
     } catch (eT) {}
     return MAP_STATE.pdmOpts;
   }
@@ -6223,6 +6231,13 @@
       if (!el) return;
       el.addEventListener('change', function () {
         if (!MAP_STATE.pdmOn) return;
+        readPdmOptsFromUi();
+        try {
+          if (typeof invalidateCache === 'function') invalidateCache();
+        } catch (eI) {}
+        try { invalidatePinPassCache(); } catch (eP) {}
+        try { refreshAll(); } catch (eR) {}
+        try { if (typeof renderTours === 'function') renderTours(); } catch (eT) {}
         refreshPdmMode({ fromUi: true });
       });
     });

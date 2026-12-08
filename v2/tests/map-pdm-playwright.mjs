@@ -300,7 +300,7 @@ async function run() {
 
   report.filterNotes = [
     'Filtres MAP clients (Plan, Exclus OFF, Accessibles, Actifs, visite, projet, profils, vendeurs) : appliqués via passesUnifiedMapClient sur le PDM.',
-    'Filtre type Tracteurs/Porteurs (GF.toursTypeFilter) : appliqué aux véhicules du PDM et synchronisé depuis le panneau PDM. Attention : ce filtre n’enlève PAS les pins clients sur la carte (il filtre stats/KPI/parc), comportement historique MAP.',
+    'Filtre type Tracteurs/Porteurs (GF.toursTypeFilter) : appliqué aux véhicules du PDM, aux KPI, à la liste et aux pins (sites sans véhicule du type masqués). « tous » = comportement historique.',
     'Portée Rayon / Hors 13 / Tout : le PDM force la vue « Tout » à l’activation pour afficher le 13 ; le calcul reste limité au département 13.'
   ];
 
