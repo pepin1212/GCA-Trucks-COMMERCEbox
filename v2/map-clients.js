@@ -661,7 +661,9 @@
         clients.forEach(function (c) {
           if (cantonOfClient(c) !== name) return;
           var lat = +c.geoLat, lng = +c.geoLng;
-          if (isFinite(lat) && isFinite(lng)) latlngs.push([lat, lng]);
+          if (isFinite(lat) && isFinite(lng) && geoCoordsMatchDept(lat, lng, deptHintFromClient(c))) {
+            latlngs.push([lat, lng]);
+          }
         });
       } catch (eC) {}
     }
@@ -1875,7 +1877,9 @@
         clients.forEach(function (c) {
           if (cantonOfClient(c) !== name) return;
           var lat = +c.geoLat, lng = +c.geoLng;
-          if (isFinite(lat) && isFinite(lng)) latlngs.push([lat, lng]);
+          if (isFinite(lat) && isFinite(lng) && geoCoordsMatchDept(lat, lng, deptHintFromClient(c))) {
+            latlngs.push([lat, lng]);
+          }
         });
       } catch (eC) {}
     }
@@ -2750,17 +2754,31 @@
       });
     return _dept13Load;
   }
+  function deptHintFromClient(c) {
+    try {
+      var d = deptCodeFromClient(c);
+      if (d) return d;
+    } catch (e0) {}
+    try {
+      if (c && (c.cp || c.codePostal)) return deptCodeFromCp(c.cp || c.codePostal);
+    } catch (e1) {}
+    return null;
+  }
   function geoLatLngOfClient(c, geoOpt) {
-    if (geoOpt && geoOpt.status === 'ok' && isFinite(+geoOpt.lat) && isFinite(+geoOpt.lng)) {
+    var deptH = deptHintFromClient(c);
+    if (geoOpt && geoOpt.status === 'ok' && isFinite(+geoOpt.lat) && isFinite(+geoOpt.lng)
+      && geoCoordsMatchDept(+geoOpt.lat, +geoOpt.lng, deptH)) {
       return { lat: +geoOpt.lat, lng: +geoOpt.lng };
     }
-    if (c && c.geoLat != null && c.geoLng != null && isFinite(+c.geoLat) && isFinite(+c.geoLng)) {
+    if (c && c.geoLat != null && c.geoLng != null && isFinite(+c.geoLat) && isFinite(+c.geoLng)
+      && geoCoordsMatchDept(+c.geoLat, +c.geoLng, deptH)) {
       return { lat: +c.geoLat, lng: +c.geoLng };
     }
     try {
       var sk = siteKeyOf(c);
       var g = getGeoCache()['site:' + sk];
-      if (g && g.status === 'ok' && isFinite(+g.lat) && isFinite(+g.lng)) {
+      if (g && g.status === 'ok' && isFinite(+g.lat) && isFinite(+g.lng)
+        && geoCoordsMatchDept(+g.lat, +g.lng, deptH)) {
         return { lat: +g.lat, lng: +g.lng };
       }
     } catch (e) {}
@@ -2854,8 +2872,10 @@
     var lat0 = MAP_STATE.searchActive ? MAP_STATE.searchLat : MAP_STATE.myLat;
     var lng0 = MAP_STATE.searchActive ? MAP_STATE.searchLng : MAP_STATE.myLng;
     var rKm = radiusThresholdKm();
+    var deptH = deptHintFromClient(c);
     function within(geo) {
       if (!(geo && geo.status === 'ok' && isFinite(+geo.lat) && isFinite(+geo.lng))) return false;
+      if (!geoCoordsMatchDept(+geo.lat, +geo.lng, deptH)) return false;
       var d = haversineKm(lat0, lng0, +geo.lat, +geo.lng);
       return distMatchesRadius(d, rKm);
     }
@@ -2865,7 +2885,8 @@
     } catch (eM) { mainOui = true; }
     if (mainOui) {
       var geo = cache['site:' + sk] || null;
-      if ((!geo || geo.status !== 'ok') && c.geoLat != null && c.geoLng != null) {
+      if ((!geo || geo.status !== 'ok') && c.geoLat != null && c.geoLng != null
+        && geoCoordsMatchDept(+c.geoLat, +c.geoLng, deptH)) {
         geo = { lat: +c.geoLat, lng: +c.geoLng, status: 'ok' };
       }
       if (within(geo)) return true;
@@ -2934,8 +2955,12 @@
       var ck = 'site:' + sk;
       var addrKey = addrKeyFromParts(main.adresse, main.cp, main.ville);
       var geo = cache[ck] || null;
+      var deptH = deptHintFromClient(c);
+      // Lecture : ignorer coords aberrantes (hors France / hors département) — pas d’affichage pin
+      if (geo && geo.status === 'ok' && !geoEntryCoordsValid(geo, deptH)) geo = null;
       if (!geo && c.geoLat != null && c.geoLng != null && c.geoAddrKey === addrKey) {
-        geo = { lat: +c.geoLat, lng: +c.geoLng, at: c.geoAt, score: c.geoScore, quality: c.geoQuality, addrKey: c.geoAddrKey, status: 'ok' };
+        var seed = { lat: +c.geoLat, lng: +c.geoLng, at: c.geoAt, score: c.geoScore, quality: c.geoQuality, addrKey: c.geoAddrKey, status: 'ok' };
+        if (geoEntryCoordsValid(seed, deptH)) geo = seed;
       }
       var extras = extrasRoot
         ? (extrasRoot[sk] || [])
@@ -3010,9 +3035,12 @@
         var a = pe.addr || {};
         var ek = 'extra:' + sk + ':' + pe.idx;
         var eg = cache[ek] || null;
+        if (eg && eg.status === 'ok' && !geoEntryCoordsValid(eg, deptH)) eg = null;
         var gps = parseGpsText(a.address);
-        if (!eg && gps) eg = { lat: gps.lat, lng: gps.lng, at: Date.now(), score: 1, quality: 'gps', addrKey: String(a.address || ''), status: 'ok' };
-        if (!eg && a.lat != null && a.lng != null) {
+        if (!eg && gps && geoCoordsMatchDept(gps.lat, gps.lng, deptH)) {
+          eg = { lat: gps.lat, lng: gps.lng, at: Date.now(), score: 1, quality: 'gps', addrKey: String(a.address || ''), status: 'ok' };
+        }
+        if (!eg && a.lat != null && a.lng != null && geoCoordsMatchDept(+a.lat, +a.lng, deptH)) {
           eg = { lat: +a.lat, lng: +a.lng, at: a.geoAt || Date.now(), score: a.geoScore || 1, quality: a.geoQuality || 'stored', addrKey: String(a.address || ''), status: 'ok' };
         }
         points.push({
@@ -3033,19 +3061,34 @@
 
   function withCoords(points) {
     return points.filter(function (p) {
-      return p.geo && p.geo.status === 'ok' && isFinite(+p.geo.lat) && isFinite(+p.geo.lng);
+      if (!(p.geo && p.geo.status === 'ok' && isFinite(+p.geo.lat) && isFinite(+p.geo.lng))) return false;
+      var d = null;
+      try { d = deptHintFromClient(p.client) || deptCodeFromCp(p.cp) || null; } catch (eW) { d = null; }
+      return geoCoordsMatchDept(+p.geo.lat, +p.geo.lng, d);
     });
   }
   function pointsNeedingGeocode(points) {
     return points.filter(function (p) {
       if (!p.address && !(p.adresse || p.ville)) return false;
       var g = p.geo;
-      if (g && g.status === 'ok' && g.lat != null && g.addrKey === p.addrKey) return false;
+      var d = null;
+      try { d = deptHintFromClient(p.client) || deptCodeFromCp(p.cp) || null; } catch (eN) { d = null; }
+      // Coords OK mais hors zone → à regéocoder (lecture les ignore déjà)
+      if (g && g.status === 'ok' && g.lat != null && g.addrKey === p.addrKey) {
+        if (geoCoordsMatchDept(+g.lat, +g.lng, d)) return false;
+        return true;
+      }
       if (g && g.status === 'fail' && g.addrKey === p.addrKey) return false;
       return true;
     });
   }
   function failedAddresses(points) {
+    // Toujours partir des points carte (évite failedAddresses() sans args → throw
+    // puis repli erroné sur geocodeProgress.fails → faux « N introuvables »).
+    if (!points) {
+      try { points = collectMapPoints(); } catch (eC) { points = []; }
+    }
+    if (!points || !points.length) return [];
     return points.filter(function (p) {
       return p.geo && p.geo.status === 'fail' && p.geo.addrKey === p.addrKey;
     });
@@ -3118,6 +3161,43 @@
       return null;
     });
   }
+  /** Bbox France métropolitaine + Corse (approx). */
+  function geoCoordsInFrance(lat, lng) {
+    lat = +lat; lng = +lng;
+    if (!isFinite(lat) || !isFinite(lng)) return false;
+    // Lat/lng inversés typiques (ex. 5.37, 43.29) → hors France « normale »
+    if (Math.abs(lat) <= 12 && Math.abs(lng) >= 40 && Math.abs(lng) <= 52) return false;
+    if (lat < 41.2 || lat > 51.2) return false;
+    if (lng < -5.5 || lng > 9.8) return false;
+    return true;
+  }
+  /** Bboxes grossières par département (anti-dispersion hors zone). */
+  var GEO_DEPT_BBOX = {
+    '13': { minLat: 43.05, maxLat: 43.95, minLng: 4.55, maxLng: 5.85 },
+    '83': { minLat: 42.85, maxLat: 43.85, minLng: 5.55, maxLng: 6.95 },
+    '84': { minLat: 43.55, maxLat: 44.55, minLng: 4.55, maxLng: 5.85 },
+    '04': { minLat: 43.65, maxLat: 44.75, minLng: 5.45, maxLng: 6.95 },
+    '05': { minLat: 44.35, maxLat: 45.15, minLng: 5.85, maxLng: 7.15 },
+    '06': { minLat: 43.45, maxLat: 44.15, minLng: 6.65, maxLng: 7.55 }
+  };
+  function geoCoordsMatchDept(lat, lng, dept) {
+    if (!geoCoordsInFrance(lat, lng)) return false;
+    var d = String(dept || '').toUpperCase();
+    if (!d) return true;
+    var b = GEO_DEPT_BBOX[d];
+    if (!b) return true; // dept inconnu : France suffit
+    return lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng;
+  }
+  function geoEntryCoordsValid(entry, deptHint) {
+    if (!entry || entry.status !== 'ok') return true; // fail/vide : pas de coords à valider
+    var lat = entry.lat, lng = entry.lng;
+    if (lat == null || lng == null) return false;
+    return geoCoordsMatchDept(+lat, +lng, deptHint);
+  }
+  window.v2GeoCoordsInFrance = geoCoordsInFrance;
+  window.v2GeoCoordsMatchDept = geoCoordsMatchDept;
+  window.v2GeoEntryCoordsValid = geoEntryCoordsValid;
+
   function geocodeNominatim(query, opts) {
     opts = opts || {};
     var dept = String(opts.dept || '').toUpperCase() || null;
@@ -3126,7 +3206,8 @@
     var wait = Math.max(0, 1100 - (Date.now() - NOMINATIM_LAST));
     return new Promise(function (resolve) { setTimeout(resolve, wait); }).then(function () {
       NOMINATIM_LAST = Date.now();
-      var url = 'https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=3&countrycodes=fr,be,lu,ch&q=' + encodeURIComponent(q);
+      // France uniquement (plus be/lu/ch) — évite pins hors pays
+      var url = 'https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&countrycodes=fr&q=' + encodeURIComponent(q);
       return fetch(url, {
         headers: {
           Accept: 'application/json',
@@ -3139,18 +3220,23 @@
       return r.json();
     }).then(function (arr) {
       if (!arr || !arr.length) return null;
-      var hit = arr[0];
+      var hit = null;
       if (dept) {
+        // Exiger un CP du bon département (ne plus accepter !pc)
         var filtered = arr.filter(function (h) {
           var a = h.address || {};
-          var pc = String(a.postcode || '');
-          return !pc || deptCodeFromCp(pc) === dept;
+          var pc = String(a.postcode || '').replace(/\s/g, '');
+          return pc && deptCodeFromCp(pc) === dept;
         });
-        if (filtered.length) hit = filtered[0];
-        else return null;
+        if (!filtered.length) return null;
+        hit = filtered[0];
+      } else {
+        hit = arr[0];
       }
+      var lat = parseFloat(hit.lat), lng = parseFloat(hit.lon);
+      if (!geoCoordsMatchDept(lat, lng, dept)) return null;
       return {
-        lat: parseFloat(hit.lat), lng: parseFloat(hit.lon),
+        lat: lat, lng: lng,
         score: hit.importance != null ? +hit.importance : 0.5,
         quality: 'nominatim', source: 'nominatim',
         label: hit.display_name || query,
@@ -3161,7 +3247,11 @@
   function geocodeQuery(query, opts) {
     opts = opts || {};
     var gps = parseGpsText(query);
-    if (gps) return Promise.resolve(Object.assign({ label: query }, gps));
+    if (gps) {
+      var deptG = String(opts.dept || deptCodeFromCp(opts.postcode) || '').toUpperCase() || null;
+      if (!geoCoordsMatchDept(gps.lat, gps.lng, deptG)) return Promise.resolve(null);
+      return Promise.resolve(Object.assign({ label: query }, gps));
+    }
     return geocodeBan(query, opts).catch(function () { return null; }).then(function (ban) {
       if (ban && ban.score >= 0.4) return ban;
       return geocodeNominatim(query, opts).catch(function () { return ban; }).then(function (nom) {
@@ -3170,10 +3260,13 @@
     }).then(function (res) {
       if (!res) return null;
       var dept = String(opts.dept || deptCodeFromCp(opts.postcode) || '').toUpperCase() || null;
-      if (!dept) return res;
+      if (!dept) {
+        return geoCoordsInFrance(res.lat, res.lng) ? res : null;
+      }
       // Rejet si le hit BAN/Nominatim sort du département du CP client
       if (res.postcode && deptCodeFromCp(res.postcode) && deptCodeFromCp(res.postcode) !== dept) return null;
       if (res.citycode && String(res.citycode).indexOf(dept) !== 0 && !/^(2A|2B)/i.test(res.citycode)) return null;
+      if (!geoCoordsMatchDept(res.lat, res.lng, dept)) return null;
       return res;
     });
   }
@@ -3196,6 +3289,16 @@
   function writeGeoResult(p, result) {
     if (isReadOnly()) return false;
     if (!GEO_WRITE.settings) beginGeoWriteSession();
+    // Garde anti-corruption : ne jamais écrire de coords hors France / hors département attendu
+    if (result) {
+      var deptW = null;
+      try {
+        deptW = deptCodeFromClient(p && p.client) || deptCodeFromCp(p && (p.cp || (p.client && (p.client.cp || p.client.codePostal)))) || null;
+      } catch (eD) { deptW = null; }
+      if (!geoCoordsMatchDept(result.lat, result.lng, deptW)) {
+        result = null;
+      }
+    }
     var entry = result ? {
       lat: result.lat, lng: result.lng, at: Date.now(),
       score: result.score != null ? result.score : null,
@@ -3252,6 +3355,195 @@
     scheduleGeoPersist();
     return true;
   }
+
+  /**
+   * Audit / réparation sûre du geoCache : détecte les coords hors France / hors département
+   * attendu et les remet « à regéocoder » (status=fail). Ne touche PAS fiches CRM / projets / notes.
+   * opts.apply=false → rapport dry-run ; true → écrit le cache (+ efface geoLat client si bad).
+   */
+  function auditRepairGeoCache(opts) {
+    opts = opts || {};
+    var apply = !!opts.apply;
+    var report = {
+      at: new Date().toISOString(),
+      apply: apply,
+      total: 0,
+      ok: 0,
+      fail: 0,
+      other: 0,
+      invalid: 0,
+      repaired: 0,
+      clientsCleared: 0,
+      samples: [],
+      beforeInvalid: 0,
+      afterInvalid: 0
+    };
+    var cache = {};
+    try { cache = getGeoCache() || {}; } catch (eG) { cache = {}; }
+    if (!cache || typeof cache !== 'object') cache = {};
+    var clients = [];
+    try { clients = (DB && DB.getClients) ? (DB.getClients() || []) : []; } catch (eC) { clients = []; }
+    var bySk = Object.create(null);
+    for (var ci = 0; ci < clients.length; ci++) {
+      try {
+        var sk0 = siteKeyOf(clients[ci]);
+        if (sk0) bySk[sk0] = clients[ci];
+      } catch (eSk) {}
+    }
+    var keys = Object.keys(cache);
+    var clientsDirty = false;
+    var settingsDirty = false;
+    var st = null;
+    try { st = getSettings() || {}; } catch (eS) { st = {}; }
+
+    function markFail(key, entry, reason) {
+      var next = {
+        lat: null, lng: null, at: Date.now(), score: null,
+        quality: 'invalid-zone', addrKey: (entry && entry.addrKey) || '',
+        status: 'fail', reason: reason || 'hors-zone'
+      };
+      if (typeof window.v2GeoCacheSetEntry === 'function') {
+        window.v2GeoCacheSetEntry(key, next);
+      } else {
+        if (!st.geoCache) st.geoCache = {};
+        st.geoCache[key] = next;
+        settingsDirty = true;
+      }
+      report.repaired++;
+      // Effacer geoLat client si site:… (sinon pin repli client)
+      if (key.indexOf('site:') === 0) {
+        var sk = key.slice(5);
+        var c = bySk[sk];
+        if (c && (c.geoLat != null || c.geoLng != null)) {
+          c.geoLat = null; c.geoLng = null; c.geoAt = null;
+          c.geoScore = null; c.geoQuality = null;
+          clientsDirty = true;
+          report.clientsCleared++;
+        }
+      }
+      if (key.indexOf('extra:') === 0) {
+        try {
+          var parts = key.split(':');
+          var esk = parts[1];
+          var eidx = parseInt(parts[2], 10);
+          st.extraAddresses = st.extraAddresses || {};
+          var arr = (st.extraAddresses[esk] || []).slice();
+          if (arr[eidx]) {
+            arr[eidx] = Object.assign({}, arr[eidx], {
+              lat: null, lng: null, geoAt: null, geoScore: null, geoQuality: null
+            });
+            st.extraAddresses[esk] = arr;
+            settingsDirty = true;
+          }
+        } catch (eEx) {}
+      }
+    }
+
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var entry = cache[key];
+      report.total++;
+      if (!entry || typeof entry !== 'object') { report.other++; continue; }
+      if (entry.status === 'fail') { report.fail++; continue; }
+      if (entry.status !== 'ok') { report.other++; continue; }
+      report.ok++;
+      var dept = null;
+      if (key.indexOf('site:') === 0) {
+        var cSite = bySk[key.slice(5)];
+        dept = deptHintFromClient(cSite);
+      } else if (key.indexOf('extra:') === 0) {
+        var cEx = bySk[key.split(':')[1]];
+        dept = deptHintFromClient(cEx);
+      }
+      if (geoEntryCoordsValid(entry, dept)) continue;
+      report.invalid++;
+      if (report.samples.length < 25) {
+        report.samples.push({
+          key: key,
+          lat: entry.lat, lng: entry.lng,
+          dept: dept || '',
+          addrKey: entry.addrKey || ''
+        });
+      }
+      if (apply) markFail(key, entry, 'hors-zone');
+    }
+    report.beforeInvalid = report.invalid;
+
+    if (apply) {
+      try {
+        if (clientsDirty && DB && DB.saveClients) DB.saveClients(clients);
+      } catch (eSaveC) {}
+      try {
+        if (settingsDirty && DB && DB.saveSettings) DB.saveSettings(st);
+      } catch (eSaveS) {}
+      try {
+        if (typeof window.v2GeoCacheFlush === 'function') window.v2GeoCacheFlush();
+      } catch (eFlush) {}
+      // Recompte after
+      var afterCache = {};
+      try { afterCache = getGeoCache() || {}; } catch (eA) { afterCache = {}; }
+      var afterInvalid = 0;
+      Object.keys(afterCache).forEach(function (k) {
+        var e = afterCache[k];
+        if (!e || e.status !== 'ok') return;
+        var d2 = null;
+        if (k.indexOf('site:') === 0) d2 = deptHintFromClient(bySk[k.slice(5)]);
+        else if (k.indexOf('extra:') === 0) d2 = deptHintFromClient(bySk[k.split(':')[1]]);
+        if (!geoEntryCoordsValid(e, d2)) afterInvalid++;
+      });
+      report.afterInvalid = afterInvalid;
+      try {
+        if (MAP_STATE && MAP_STATE._hors13Cache) MAP_STATE._hors13Cache = Object.create(null);
+        if (typeof softRefreshMapNow === 'function') softRefreshMapNow({ regeocode: false });
+        else if (typeof refreshAll === 'function') refreshAll();
+      } catch (eRef) {}
+    } else {
+      report.afterInvalid = report.invalid;
+    }
+    return report;
+  }
+
+  function promptRepairInvalidGeo() {
+    if (isReadOnly()) {
+      toastSafe('Lecture seule — réparation impossible');
+      return;
+    }
+    var dry;
+    try { dry = auditRepairGeoCache({ apply: false }); } catch (eD) {
+      toastSafe('Audit geoCache impossible');
+      return;
+    }
+    var msg = 'Audit cache d’adresses\n\n'
+      + 'Entrées : ' + dry.total + '\n'
+      + 'OK : ' + dry.ok + ' · fails : ' + dry.fail + '\n'
+      + 'Hors zone (à remettre à géocoder) : ' + dry.invalid + '\n\n'
+      + (dry.samples && dry.samples.length
+        ? ('Exemples :\n' + dry.samples.slice(0, 5).map(function (s) {
+          return '• ' + s.key + ' → ' + s.lat + ',' + s.lng + (s.dept ? ' (dept ' + s.dept + ')' : '');
+        }).join('\n') + '\n\n')
+        : '')
+      + 'Confirmer pour marquer ces entrées « à regéocoder » ?\n'
+      + '(fiches / projets / notes inchangés)';
+    var ok = false;
+    try { ok = window.confirm(msg); } catch (eC) { ok = false; }
+    if (!ok) {
+      toastSafe('Réparation annulée');
+      return dry;
+    }
+    var done;
+    try { done = auditRepairGeoCache({ apply: true }); } catch (eA) {
+      toastSafe('Réparation échouée');
+      return dry;
+    }
+    toastSafe('Réparé : ' + done.repaired + ' entrée(s) → à regéocoder');
+    try {
+      if (typeof updateGeocodeUi === 'function') {
+        updateGeocodeUi('Coords hors zone remises à géocoder (' + done.repaired + '). Relance possible.', { state: 'warn' });
+      }
+    } catch (eU) {}
+    return done;
+  }
+
   function formatEta(ms) {
     if (!isFinite(ms) || ms < 0) return '';
     var sec = Math.round(ms / 1000);
@@ -3293,12 +3585,13 @@
     try { onMapChromeHeightChanged(); } catch (e) {}
   }
   function countFailedAddresses() {
+    // Source de vérité = cache geo des points visibles, pas le compteur de batch
+    // (geocodeProgress.fails peut rester collé après un batch à cache vide / migration).
     var fails = 0;
-    try { fails = failedAddresses().length; } catch (e0) { fails = 0; }
-    if (!fails) {
-      var progF = Number((MAP_STATE.geocodeProgress || {}).fails) || 0;
-      if (progF > 0) fails = progF;
-    }
+    try { fails = failedAddresses(collectMapPoints()).length; } catch (e0) { fails = 0; }
+    try {
+      if (MAP_STATE.geocodeProgress) MAP_STATE.geocodeProgress.fails = fails;
+    } catch (eP) {}
     return fails;
   }
   function countOrphanImmat() {
@@ -3479,19 +3772,45 @@
       updateGeocodeUi('Géocodage des adresses en cours…', { state: 'busy' });
       return;
     }
-    // Attendre la migration geoCache IDB avant de décider « tout manque » (évite rafale BAN)
+    // Attendre la migration geoCache IDB avant de décider « tout manque » (évite rafale BAN
+    // et surtout l’écriture de status:fail sur une mem vide qui écrase l’IDB).
     if (typeof window.v2GeoCacheIsReady === 'function' && !window.v2GeoCacheIsReady()) {
       MAP_STATE._geoReadyWait = (MAP_STATE._geoReadyWait || 0) + 1;
-      if (MAP_STATE._geoReadyWait <= 40) {
+      var flaggedIdb = false;
+      try { flaggedIdb = localStorage.getItem('daf_v2_geocache_idb_ready') === '1'; } catch (eF) {}
+      // Si flag IDB présent : ne jamais fail-open tant que le cache n’est pas chargé
+      // (sinon géocode « tout manque » → persist écrase les milliers d’entrées OK).
+      if (flaggedIdb || MAP_STATE._geoReadyWait <= 80) {
         updateGeocodeUi('Chargement du cache adresses…', { state: 'busy' });
-        setTimeout(function () { runGeocodeBatch(!!force); }, 150);
+        setTimeout(function () { runGeocodeBatch(!!force); }, 200);
         return;
       }
-      // Timeout ~6 s : continuer quand même (fail-open)
       MAP_STATE._geoReadyWait = 0;
     } else {
       MAP_STATE._geoReadyWait = 0;
     }
+    // Garde-fou : flag IDB + cache mémoire encore vide → ne pas géocoder/écrire
+    try {
+      var flagged2 = localStorage.getItem('daf_v2_geocache_idb_ready') === '1';
+      var gcNow = getGeoCache();
+      var gcN = gcNow && typeof gcNow === 'object' ? Object.keys(gcNow).length : 0;
+      if (flagged2 && gcN === 0 && typeof window.v2GeoCacheIsReady === 'function' && window.v2GeoCacheIsReady()) {
+        // Ready mais vide alors que flag dit migré : tenter rechargement, pas de storm BAN
+        try {
+          if (typeof window.v2GeoCacheMigrate === 'function') {
+            window.v2GeoCacheMigrate(true).then(function () {
+              setTimeout(function () { runGeocodeBatch(!!force); }, 100);
+            });
+            updateGeocodeUi('Rechargement du cache adresses…', { state: 'busy' });
+            return;
+          }
+        } catch (eM) {}
+      }
+      if (flagged2 && gcN === 0) {
+        updateGeocodeUi('Cache adresses IDB en cours de chargement…', { state: 'warn' });
+        return;
+      }
+    } catch (eG) {}
     if (isReadOnly() || !navigator.onLine) {
       var offlineMsg = isReadOnly()
         ? 'Hors ligne — géocodage en pause (lecture seule)'
@@ -5664,6 +5983,10 @@
       }
       else if (t.id === 'map-btn-follow' || (t.closest && t.closest('#map-btn-follow'))) toggleFollow();
       else if (t.id === 'map-btn-geocode' || (t.closest && t.closest('#map-btn-geocode'))) runGeocodeBatch(true);
+      else if (t.id === 'map-btn-geo-repair' || (t.closest && t.closest('#map-btn-geo-repair'))) {
+        e.preventDefault();
+        promptRepairInvalidGeo();
+      }
       else if (t.id === 'map-btn-pdm' || (t.closest && t.closest('#map-btn-pdm'))) {
         e.preventDefault();
         togglePdmMode();
@@ -5956,6 +6279,13 @@
     if (geoBtn) {
       geoBtn.disabled = isReadOnly();
       geoBtn.title = isReadOnly() ? 'Hors ligne — écriture coffre interdite' : 'Relancer le géocodage';
+    }
+    var repairBtn = $('map-btn-geo-repair');
+    if (repairBtn) {
+      repairBtn.disabled = isReadOnly();
+      repairBtn.title = isReadOnly()
+        ? 'Hors ligne — réparation interdite'
+        : 'Détecter coords hors zone (France / département) et les remettre à géocoder';
     }
     // Reprise UI si un batch tourne encore en arrière-plan après un changement d’onglet
     if (MAP_STATE.geocodeBusy) {
@@ -6583,6 +6913,10 @@
     }
     function addLabel(latlng, z, zoneBounds) {
       if (!latlng) return;
+      // Mode cantons : ne pas étiqueter chaque commune « orpheline » hors canton CRM
+      // (sinon la carte se remplit de « 0,0 % » et masque les vraies PDM — régression Alain pdm2).
+      // Contour + tap restent actifs ; le % s’affiche dans le rapport.
+      if (z && z.meta && z.meta.orphan) return;
       try {
         var html = '<span class="map-pdm-label-inner">' + pdmFmt(z.pdm) + '</span>';
         var icon = L.divIcon({
@@ -6901,6 +7235,8 @@
   };
   window.v2MapState = MAP_STATE;
   window.v2MapCollectPoints = collectMapPoints;
+  window.v2GeoCacheAuditRepair = auditRepairGeoCache;
+  window.v2GeoCachePromptRepair = promptRepairInvalidGeo;
   /**
    * Garde runtime :
    * - au moins une épingle SVG / cluster si points géocodés OUI
