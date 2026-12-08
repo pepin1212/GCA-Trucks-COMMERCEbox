@@ -999,8 +999,9 @@
       if (geom.type === 'Polygon') pushPoly(geom.coordinates);
       else if (geom.type === 'MultiPolygon') {
         var polys = geom.coordinates || [];
-        // Marseille a ~47 polygones : plafonner pour le SVG iPhone
-        var lim = polys.length > 40 ? 28 : polys.length;
+        // Marseille a ~47 polygones : plafonner pour le SVG iPhone,
+        // sauf demande haute fidélité (PDM maxPts≥70 → tous les polygones).
+        var lim = (maxPts >= 70 || polys.length <= 40) ? polys.length : 28;
         for (var i = 0; i < lim; i++) pushPoly(polys[i]);
       }
     } catch (eG) {}
@@ -4182,8 +4183,41 @@
     var blob = foldSearch([p.label, p.address, p.ville, p.canton].filter(Boolean).join(' '));
     return blob.indexOf(foldSearch(q)) >= 0;
   }
+  function clearPdmClientOverlays() {
+    // Masque pins + clusters + halo sélection + picker (mode PDM)
+    try {
+      var cluster = MAP_STATE.cluster;
+      var byKey = MAP_STATE.markersByKey || {};
+      Object.keys(byKey).forEach(function (k) {
+        try {
+          if (cluster) cluster.removeLayer(byKey[k]);
+          else if (MAP_STATE.map) MAP_STATE.map.removeLayer(byKey[k]);
+        } catch (eR) {}
+        delete byKey[k];
+      });
+      MAP_STATE.markersByKey = {};
+      MAP_STATE.markerSigByKey = {};
+      MAP_STATE._lastMarkerCount = 0;
+    } catch (eM) {}
+    try {
+      if (MAP_STATE._selHighlight && MAP_STATE.map) MAP_STATE.map.removeLayer(MAP_STATE._selHighlight);
+    } catch (eH) {}
+    MAP_STATE._selHighlight = null;
+    try { hideSamePointPick(); } catch (eP) {}
+    try {
+      if (MAP_STATE._selPopup && MAP_STATE.map) MAP_STATE.map.closePopup(MAP_STATE._selPopup);
+    } catch (ePop) {}
+    MAP_STATE._selPopup = null;
+  }
+
   function refreshMapMarkers(pointsOpt) {
     if (!MAP_STATE.map || !window.L) return;
+    // Mode PDM : aucun pin / cluster / pointeur client (restore via refreshAll à l’off)
+    if (MAP_STATE.pdmOn) {
+      clearPdmClientOverlays();
+      try { updateMeMarker(); } catch (eMe) {}
+      return;
+    }
     var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     if (!MAP_STATE.myCanton && MAP_STATE.mapExtent === 'canton') resolveMyCanton(pointsOpt);
     var all = withCoords(pointsOpt || collectMapPoints());
@@ -4827,6 +4861,7 @@
     return null;
   }
   function paintSelHalo(lat, lng) {
+    if (MAP_STATE.pdmOn) return; // pas de halo en mode PDM
     try {
       if (MAP_STATE._selHighlight) MAP_STATE.map.removeLayer(MAP_STATE._selHighlight);
     } catch (eH0) {}
@@ -6073,7 +6108,9 @@
     var minEl = $('map-pdm-min');
     MAP_STATE.pdmOpts.mode = (modeEl && modeEl.value === 'villes') ? 'villes' : 'cantons';
     MAP_STATE.pdmOpts.brand = (brandEl && brandEl.value) || 'DAF';
-    MAP_STATE.pdmOpts.year = (yearEl && yearEl.value) || MAP_STATE.pdmOpts.year;
+    var yv = yearEl && yearEl.value;
+    if (yv === 'toutes' || yv === 'Toutes') yv = 'all';
+    MAP_STATE.pdmOpts.year = yv || MAP_STATE.pdmOpts.year;
     MAP_STATE.pdmOpts.type = (typeEl && typeEl.value) || 'tous';
     var mn = minEl ? parseInt(minEl.value, 10) : 5;
     MAP_STATE.pdmOpts.minTotal = isFinite(mn) ? Math.max(0, mn) : 5;
@@ -6113,32 +6150,43 @@
     if (yearEl) {
       var years = (data && data.years) || [];
       var yCur = MAP_STATE.pdmOpts.year;
-      if (yCur == null && years.length) yCur = years[years.length - 1];
-      if (!years.length && yCur != null) years = [String(yCur)];
-      yearEl.innerHTML = years.map(function (y) {
+      if (yCur == null || yCur === '') yCur = 'all';
+      if (yCur === 'toutes' || yCur === 'Toutes') yCur = 'all';
+      if (!years.length && yCur !== 'all') years = [String(yCur)];
+      var optsHtml = '<option value="all"' + (String(yCur) === 'all' ? ' selected' : '') + '>Toutes</option>';
+      optsHtml += years.map(function (y) {
         return '<option value="' + String(y) + '"' + (String(y) === String(yCur) ? ' selected' : '') + '>' + String(y) + '</option>';
       }).join('');
+      yearEl.innerHTML = optsHtml;
       MAP_STATE.pdmOpts.year = yearEl.value || yCur;
     }
+  }
+  function pdmFmt(pct) {
+    try {
+      if (typeof window.v2PdmFormatFr === 'function') return window.v2PdmFormatFr(pct);
+    } catch (e) {}
+    var n = (pct == null || !isFinite(pct)) ? 0 : Number(pct);
+    return n.toFixed(1).replace('.', ',') + ' %';
   }
   function renderPdmLegend(data) {
     var leg = $('map-pdm-legend');
     var unp = $('map-pdm-unplaced');
     if (!leg) return;
     if (!data) { leg.innerHTML = ''; if (unp) unp.textContent = ''; return; }
-    var span = Math.max(8, Math.max(Math.abs(data.maxPdm - data.pivot), Math.abs(data.pivot - data.minPdm), 1));
-    leg.innerHTML = '<div><strong>' + (data.brand || 'DAF') + ' · ' + (data.year || '') + '</strong>'
+    var yLab = data.yearLabel || (data.year === 'all' ? 'Toutes années' : data.year);
+    leg.innerHTML = '<div><strong>' + (data.brand || 'DAF') + ' · ' + yLab + '</strong>'
       + ' · ' + (data.mode === 'villes' ? 'Villes' : 'Cantons') + ' (13)</div>'
       + '<div class="map-pdm-bar" aria-hidden="true">'
       + '<span style="background:#b91c1c"></span><span style="background:#fecaca"></span>'
       + '<span style="background:#bbf7d0"></span><span style="background:#047857"></span>'
       + '</div>'
-      + '<div>Pivot (PDM global filtré) : <strong>' + data.pivot + '%</strong>'
-      + ' · min ' + data.minPdm + '% · max ' + data.maxPdm + '%</div>'
-      + '<div><span class="map-pdm-swatch" style="background:#9ca3af"></span>Pas assez de données (&lt; '
-      + data.minTotal + ' véh.)</div>'
+      + '<div>Pivot (PDM global filtré) : <strong>' + pdmFmt(data.pivot) + '</strong>'
+      + ' · min ' + pdmFmt(data.minPdm) + ' · max ' + pdmFmt(data.maxPdm) + '</div>'
+      + '<div><span class="map-pdm-swatch" style="background:#9ca3af"></span>Peu / pas de données (&lt; '
+      + data.minTotal + ' véh.) — chiffre 0,0 % conservé</div>'
       + '<div style="font-size:9px;color:var(--text3);margin-top:2px;">'
-      + data.globalBrand + ' / ' + data.globalTotal + ' immat. · calcul ' + (data.ms || 0) + ' ms</div>';
+      + data.globalBrand + ' / ' + data.globalTotal + ' immat. · calcul ' + (data.ms || 0) + ' ms</div>'
+      + (data.noteYearAll ? '<div style="font-size:9px;color:var(--text3);">' + data.noteYearAll + '</div>' : '');
     if (unp) {
       unp.textContent = (data.unplaced || 0)
         ? (data.unplaced + ' immat. non placées (sans fiche / hors 13 / sans canton-ville)')
@@ -6150,77 +6198,517 @@
     if (!tip) return;
     if (!zone) { tip.hidden = true; tip.innerHTML = ''; return; }
     tip.hidden = false;
-    var pct = zone.insufficient ? '—' : (zone.pdm + '%');
+    var pct = pdmFmt(zone.pdm);
     tip.innerHTML = '<strong>' + String(zone.label || '') + '</strong><br>'
       + 'PDM : <strong>' + pct + '</strong> · '
-      + zone.brandN + ' / ' + zone.totalN + ' véhicules'
-      + (zone.insufficient ? ' <span style="color:var(--text3)">(seuil)</span>' : '');
+      + (zone.brandN || 0) + ' / ' + (zone.totalN || 0) + ' véhicules'
+      + (zone.insufficient
+        ? ' <span style="color:var(--text3)">(peu / pas de données — seuil)</span>'
+        : '');
   }
-  function paintPdmZones(data, fcByCode, fcByNorm) {
+
+  function hidePdmRapport() {
+    var box = $('map-pdm-rapport');
+    if (!box) return;
+    box.hidden = true;
+    box.classList.remove('open');
+    var body = $('map-pdm-rapport-body');
+    if (body) body.innerHTML = '';
+  }
+  function pdmGapHtml(localPct, sectorPct) {
+    var a = (localPct == null || !isFinite(localPct)) ? 0 : Number(localPct);
+    var b = (sectorPct == null || !isFinite(sectorPct)) ? 0 : Number(sectorPct);
+    var d = Math.round((a - b) * 10) / 10;
+    var cls = d > 0 ? 'up' : (d < 0 ? 'down' : 'flat');
+    var sign = d > 0 ? '+' : '';
+    var txt = sign + d.toFixed(1).replace('.', ',') + ' pts';
+    return '<span class="map-pdm-rap-gap ' + cls + '">' + txt + '</span>';
+  }
+  function pdmRapportRow(name, zone, sectorPct, opts) {
+    opts = opts || {};
+    var pct = zone && zone.pdm != null ? zone.pdm : 0;
+    var brandN = zone && zone.brandN != null ? zone.brandN : 0;
+    var totalN = zone && zone.totalN != null ? zone.totalN : 0;
+    var gap = opts.noGap ? '' : pdmGapHtml(pct, sectorPct);
+    var insuf = zone && zone.insufficient
+      ? '<span class="map-pdm-rap-meta"> · peu de données</span>'
+      : '';
+    return '<div class="map-pdm-rap-row">'
+      + '<div class="map-pdm-rap-name">' + String(name || '')
+      + '<div class="map-pdm-rap-meta">' + brandN + ' / ' + totalN + ' véh.' + insuf + '</div></div>'
+      + '<div style="display:flex;align-items:baseline;">'
+      + '<span class="map-pdm-rap-pct">' + pdmFmt(pct) + '</span>'
+      + gap
+      + '</div></div>';
+  }
+  /**
+   * Canton(s) CRM d’une ville — réutilise l’index MAP (clients → canton/ville),
+   * pas de nouvelle source. Ambigu si plusieurs cantons matchent.
+   */
+  function findCantonsForPdmVille(villeLabel, meta) {
+    var names = [];
+    var seen = Object.create(null);
+    var code = meta && meta.code ? String(meta.code) : '';
+    var cp = meta && meta.cp ? String(meta.cp).replace(/\s/g, '').slice(0, 5) : '';
+    var nk = contourNormName(villeLabel || (meta && meta.ville) || '');
+    function add(n) {
+      n = String(n || '').trim();
+      if (!n || n === 'Sans canton' || seen[n]) return;
+      seen[n] = 1;
+      names.push(n);
+    }
+    try {
+      var idx = ensureCantonCommunesIndex();
+      Object.keys(idx.map || {}).forEach(function (cantName) {
+        (idx.map[cantName].villes || []).forEach(function (v) {
+          var vCode = v.code ? String(v.code) : '';
+          if (!vCode && v.ville) {
+            try {
+              var can = canonicalizeVilleForInsee(v.ville, v.cp);
+              if (can && can.code) vCode = String(can.code);
+            } catch (eC) {}
+          }
+          var match = false;
+          if (code && vCode && code === vCode) match = true;
+          else if (nk && contourNormName(v.ville) === nk) {
+            // Homonyme (Vitrolles…) : CP doit coller si les deux sont connus
+            var vCp = String(v.cp || '').replace(/\s/g, '').slice(0, 5);
+            if (cp && vCp && cp !== vCp) match = false;
+            else match = true;
+          }
+          if (match) add(cantName);
+        });
+      });
+    } catch (eI) {}
+    // Complément : clients DB même ville → canton (filtre 13)
+    try {
+      var clients = (DB && DB.getClients) ? (DB.getClients() || []) : [];
+      for (var i = 0; i < clients.length; i++) {
+        var c = clients[i];
+        if (!c) continue;
+        var cVille = String(c.ville || '').trim();
+        if (!cVille) continue;
+        var cNk = contourNormName(cVille);
+        var cCp = String(c.cp || c.codePostal || '').replace(/\s/g, '').slice(0, 5);
+        var ok = false;
+        if (code) {
+          try {
+            var can2 = canonicalizeVilleForInsee(cVille, cCp);
+            if (can2 && can2.code && String(can2.code) === code) ok = true;
+          } catch (e2) {}
+        }
+        if (!ok && nk && cNk === nk) {
+          if (cp && cCp && cp !== cCp) ok = false;
+          else ok = true;
+        }
+        if (ok) add(cantonOfClient(c));
+      }
+    } catch (eD) {}
+    return { names: names, ambiguous: names.length > 1, missing: names.length === 0 };
+  }
+  function pdmZoneByCantonLabel(label) {
+    var data = MAP_STATE.pdmData;
+    if (!data) return pdmEmptyZone(label, {});
+    // Mode cantons : zone déjà calculée
+    if (data.mode !== 'villes') {
+      if (data.zones) {
+        for (var i = 0; i < data.zones.length; i++) {
+          if (data.zones[i] && data.zones[i].label === label) return data.zones[i];
+        }
+      }
+      return pdmEmptyZone(label, {});
+    }
+    // Mode villes : agréger les villes du canton (mêmes volumes déjà en zones)
+    var brandN = 0, totalN = 0;
+    var villes = pdmVilleZonesInCanton(label);
+    for (var j = 0; j < villes.length; j++) {
+      brandN += (villes[j].zone && villes[j].zone.brandN) || 0;
+      totalN += (villes[j].zone && villes[j].zone.totalN) || 0;
+    }
+    var pct = (typeof window.v2PdmPct1 === 'function')
+      ? window.v2PdmPct1(brandN, totalN)
+      : (totalN > 0 ? Math.round(brandN / totalN * 1000) / 10 : 0);
+    return {
+      key: 'canton-agg:' + label,
+      label: label,
+      brandN: brandN,
+      totalN: totalN,
+      pdm: pct,
+      insufficient: totalN < (data.minTotal || 5),
+      meta: { aggregated: true }
+    };
+  }
+  function pdmVilleZonesInCanton(cantonLabel) {
+    var out = [];
+    try {
+      var info = resolveCantonCommunes(cantonLabel);
+      var data = MAP_STATE.pdmData;
+      var byNorm = Object.create(null);
+      var byCode = Object.create(null);
+      (data && data.zones || []).forEach(function (z) {
+        if (z.meta && z.meta.code) byCode[String(z.meta.code)] = z;
+        var nk = contourNormName((z.meta && z.meta.ville) || z.label || '');
+        if (nk) byNorm[nk] = z;
+      });
+      (info.villes || []).forEach(function (v) {
+        var c = v.code ? String(v.code) : '';
+        if (!c) {
+          try {
+            var can = canonicalizeVilleForInsee(v.ville, v.cp);
+            if (can && can.code) c = String(can.code);
+          } catch (e) {}
+        }
+        var z = (c && byCode[c]) || byNorm[contourNormName(v.ville)] || null;
+        out.push({
+          ville: v.ville || (z && z.label) || '?',
+          zone: z || pdmEmptyZone(v.ville || '?', { code: c, cp: v.cp })
+        });
+      });
+    } catch (eV) {}
+    out.sort(function (a, b) {
+      return (b.zone.totalN || 0) - (a.zone.totalN || 0)
+        || String(a.ville).localeCompare(String(b.ville), 'fr');
+    });
+    return out;
+  }
+  function showPdmRapport(zone) {
+    var box = $('map-pdm-rapport');
+    if (!box) { showPdmTip(zone); return; }
+    if (!zone) { hidePdmRapport(); showPdmTip(null); return; }
+    var data = MAP_STATE.pdmData;
+    if (!data) { hidePdmRapport(); return; }
+    var sector = {
+      label: 'Secteur 13 (filtré)',
+      pdm: data.pivot || 0,
+      brandN: data.globalBrand || 0,
+      totalN: data.globalTotal || 0,
+      insufficient: false
+    };
+    var yLab = data.yearLabel || (data.year === 'all' ? 'Toutes années' : data.year);
+    var titleEl = $('map-pdm-rapport-title');
+    var subEl = $('map-pdm-rapport-sub');
+    var body = $('map-pdm-rapport-body');
+    if (titleEl) titleEl.textContent = 'PDM · ' + String(zone.label || '');
+    if (subEl) {
+      subEl.textContent = (data.brand || 'DAF') + ' · ' + yLab
+        + ' · ' + (data.type === 'tracteur' ? 'Tracteurs' : (data.type === 'porteur' ? 'Porteurs' : 'Ensemble'));
+    }
+    var html = '';
+    var mode = data.mode || 'cantons';
+    var asVille = mode === 'villes' || !!(zone.meta && (zone.meta.orphan || zone.meta.code));
+    if (asVille) {
+      // Clic ville : ville + canton(s) + secteur
+      html += pdmRapportRow('Ville · ' + (zone.label || ''), zone, sector.pdm);
+      var found = findCantonsForPdmVille(zone.label, zone.meta || {});
+      if (found.missing) {
+        html += '<div class="map-pdm-rap-warn">Canton CRM introuvable pour cette ville (hors index MAP).</div>';
+      } else if (found.ambiguous) {
+        html += '<div class="map-pdm-rap-warn">Plusieurs cantons possibles : '
+          + found.names.map(function (n) { return String(n); }).join(', ')
+          + ' — correspondance ambiguë.</div>';
+        found.names.slice(0, 3).forEach(function (cn) {
+          html += pdmRapportRow('Canton · ' + cn, pdmZoneByCantonLabel(cn), sector.pdm);
+        });
+      } else {
+        html += pdmRapportRow('Canton · ' + found.names[0], pdmZoneByCantonLabel(found.names[0]), sector.pdm);
+      }
+      html += pdmRapportRow(sector.label, sector, sector.pdm, { noGap: true });
+    } else {
+      // Clic canton : canton vs secteur + villes courtes
+      html += pdmRapportRow('Canton · ' + (zone.label || ''), zone, sector.pdm);
+      html += pdmRapportRow(sector.label, sector, sector.pdm, { noGap: true });
+      var villes = pdmVilleZonesInCanton(zone.label);
+      if (villes.length) {
+        var lim = Math.min(6, villes.length);
+        var bits = [];
+        for (var vi = 0; vi < lim; vi++) {
+          bits.push(String(villes[vi].ville) + ' ' + pdmFmt(villes[vi].zone.pdm));
+        }
+        html += '<div class="map-pdm-rap-villes"><strong>Villes</strong> · '
+          + bits.join(' · ')
+          + (villes.length > lim ? ' · +' + (villes.length - lim) : '')
+          + '</div>';
+      }
+    }
+    if (body) body.innerHTML = html;
+    box.hidden = false;
+    box.classList.add('open');
+    showPdmTip(zone);
+  }
+  function bindPdmRapportOnce() {
+    if (MAP_STATE._pdmRapportBound) return;
+    MAP_STATE._pdmRapportBound = true;
+    var btn = $('map-pdm-rapport-close');
+    if (btn) {
+      btn.addEventListener('click', function (e) {
+        try { e.preventDefault(); e.stopPropagation(); } catch (eS) {}
+        hidePdmRapport();
+      });
+    }
+  }
+
+  /** Point intérieur d’un anneau (grille) — mieux que le centre de boîte pour formes concaves. */
+  function pdmRingInteriorPoint(latlngs) {
+    if (!latlngs || latlngs.length < 3) return null;
+    var minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+    for (var i = 0; i < latlngs.length; i++) {
+      var la = +latlngs[i][0], ln = +latlngs[i][1];
+      if (!(isFinite(la) && isFinite(ln))) continue;
+      if (la < minLat) minLat = la; if (la > maxLat) maxLat = la;
+      if (ln < minLng) minLng = ln; if (ln > maxLng) maxLng = ln;
+    }
+    if (!isFinite(minLat) || maxLat <= minLat || maxLng <= minLng) return null;
+    function pointIn(lat, lng) {
+      var inside = false;
+      for (var i = 0, j = latlngs.length - 1; i < latlngs.length; j = i++) {
+        var yi = +latlngs[i][0], xi = +latlngs[i][1];
+        var yj = +latlngs[j][0], xj = +latlngs[j][1];
+        var intersect = ((yi > lat) !== (yj > lat))
+          && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-15) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+    var cx = (minLat + maxLat) / 2, cy = (minLng + maxLng) / 2;
+    if (pointIn(cx, cy)) return [cx, cy];
+    var best = null, bestD = -1;
+    var steps = 10;
+    for (var gy = 0; gy <= steps; gy++) {
+      for (var gx = 0; gx <= steps; gx++) {
+        var lat = minLat + (maxLat - minLat) * gy / steps;
+        var lng = minLng + (maxLng - minLng) * gx / steps;
+        if (!pointIn(lat, lng)) continue;
+        var d = Math.min(lat - minLat, maxLat - lat, lng - minLng, maxLng - lng);
+        if (d > bestD) { bestD = d; best = [lat, lng]; }
+      }
+    }
+    return best || [cx, cy];
+  }
+  function pdmRingArea(latlngs) {
+    if (!latlngs || latlngs.length < 3) return 0;
+    var a = 0;
+    for (var i = 0; i < latlngs.length - 1; i++) {
+      a += (+latlngs[i][1]) * (+latlngs[i + 1][0]) - (+latlngs[i + 1][1]) * (+latlngs[i][0]);
+    }
+    return Math.abs(a / 2);
+  }
+  function pdmEmptyZone(label, meta) {
+    return {
+      key: 'empty:' + String(label || ''),
+      label: label || '',
+      brandN: 0,
+      totalN: 0,
+      pdm: 0,
+      insufficient: true,
+      meta: meta || {}
+    };
+  }
+  function syncPdmLabelVisibility() {
+    if (!MAP_STATE.map || !MAP_STATE._pdmLabelEntries || !MAP_STATE._pdmLabelEntries.length) return;
+    var z = MAP_STATE.map.getZoom ? MAP_STATE.map.getZoom() : 10;
+    var mode = (MAP_STATE.pdmData && MAP_STATE.pdmData.mode) || 'cantons';
+    // Seuil simple iPhone : cantons ≥ 9, villes ≥ 10 ; sinon surface écran ≥ 36² / 28²
+    var minZ = mode === 'villes' ? 10 : 9;
+    var minPx = mode === 'villes' ? 28 : 36;
+    MAP_STATE._pdmLabelEntries.forEach(function (entry) {
+      if (!entry || !entry.marker) return;
+      var show = z >= minZ;
+      if (!show && entry.bounds && MAP_STATE.map) {
+        try {
+          var sw = MAP_STATE.map.latLngToContainerPoint(entry.bounds.getSouthWest());
+          var ne = MAP_STATE.map.latLngToContainerPoint(entry.bounds.getNorthEast());
+          var w = Math.abs(ne.x - sw.x), h = Math.abs(ne.y - sw.y);
+          show = (w * h) >= (minPx * minPx);
+        } catch (eA) {}
+      }
+      var el = entry.marker.getElement && entry.marker.getElement();
+      if (el) {
+        if (show) el.classList.remove('is-zoom-hidden');
+        else el.classList.add('is-zoom-hidden');
+      } else {
+        try { entry.marker.setOpacity(show ? 1 : 0); } catch (eO) {}
+      }
+    });
+  }
+  function bindPdmZoomOnce() {
+    if (MAP_STATE._pdmZoomBound || !MAP_STATE.map) return;
+    MAP_STATE._pdmZoomBound = true;
+    MAP_STATE.map.on('zoomend moveend', function () {
+      if (!MAP_STATE.pdmOn) return;
+      syncPdmLabelVisibility();
+    });
+  }
+  function paintPdmZones(data, fcByCode, fcByNorm, fcAll) {
     if (!ensurePdmLayer() || !window.L) return;
     clearPdmLayer();
-    if (!data || !data.zones) return;
+    MAP_STATE._pdmLabelEntries = [];
+    if (!data) return;
     var pivot = data.pivot || 0;
     var span = Math.max(8, Math.max(Math.abs(data.maxPdm - pivot), Math.abs(pivot - data.minPdm), 1));
     var bounds = null;
-    data.zones.forEach(function (z) {
-      var feats = [];
-      if (data.mode === 'villes') {
+    var audit = {
+      communesFc: ((fcAll && fcAll.features) || []).length,
+      paintedFeatures: 0,
+      paintedZones: 0,
+      labels: 0,
+      orphans: 0,
+      marseille: !!(fcByCode && fcByCode['13055']),
+      vitrolles: !!(fcByCode && fcByCode['13117']),
+      missingZoneFeats: []
+    };
+
+    function addPoly(ring, z, fill) {
+      try {
+        var poly = L.polygon(ring, {
+          color: '#1f2937',
+          weight: 1,
+          opacity: 0.55,
+          fillColor: fill,
+          fillOpacity: z.insufficient ? 0.35 : 0.62,
+          className: 'map-pdm-poly',
+          interactive: true
+        });
+        poly.on('click', (function (zz) {
+          return function (ev) {
+            try { if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); } catch (eS) {}
+            showPdmRapport(zz);
+          };
+        })(z));
+        poly.addTo(MAP_STATE.pdmLayer);
+        var b = poly.getBounds();
+        bounds = bounds ? bounds.extend(b) : b;
+        audit.paintedFeatures++;
+        return b;
+      } catch (eP) { return null; }
+    }
+    function addLabel(latlng, z, zoneBounds) {
+      if (!latlng) return;
+      try {
+        var html = '<span class="map-pdm-label-inner">' + pdmFmt(z.pdm) + '</span>';
+        var icon = L.divIcon({
+          className: 'map-pdm-label',
+          html: html,
+          iconSize: [56, 18],
+          iconAnchor: [28, 9]
+        });
+        var m = L.marker(latlng, { icon: icon, interactive: false, keyboard: false, zIndexOffset: 600 });
+        m.addTo(MAP_STATE.pdmLayer);
+        MAP_STATE._pdmLabelEntries.push({ marker: m, bounds: zoneBounds, pct: z.pdm, label: z.label });
+        audit.labels++;
+      } catch (eL) {}
+    }
+    function paintZoneFeats(z, feats) {
+      if (!feats || !feats.length) {
+        audit.missingZoneFeats.push(z.label);
+        return;
+      }
+      var fill = z.insufficient ? '#9ca3af' : pdmFillColor(z.pdm, pivot, span);
+      var zoneBounds = null;
+      var bestRing = null, bestArea = -1;
+      feats.forEach(function (feat) {
+        var rings = geojsonToLatLngRings(feat.geometry, 72);
+        rings.forEach(function (ring) {
+          var b = addPoly(ring, z, fill);
+          if (b) zoneBounds = zoneBounds ? zoneBounds.extend(b) : b;
+          var ar = pdmRingArea(ring);
+          if (ar > bestArea) { bestArea = ar; bestRing = ring; }
+        });
+      });
+      var pt = pdmRingInteriorPoint(bestRing);
+      addLabel(pt, z, zoneBounds);
+      audit.paintedZones++;
+    }
+
+    if (data.mode === 'villes') {
+      // Toutes les communes du FC 13 — jamais de trou
+      var usedCodes = Object.create(null);
+      var zoneByCode = Object.create(null);
+      var zoneByNorm = Object.create(null);
+      (data.zones || []).forEach(function (z) {
+        if (z.meta && z.meta.code) zoneByCode[String(z.meta.code)] = z;
+        if (z.meta && z.meta.ville) zoneByNorm[contourNormName(z.meta.ville)] = z;
+        else if (z.label) zoneByNorm[contourNormName(z.label)] = z;
+      });
+      ((fcAll && fcAll.features) || []).forEach(function (f) {
+        var p = f.properties || {};
+        var code = p.code ? String(p.code) : '';
+        var z = (code && zoneByCode[code]) || zoneByNorm[contourNormName(p.nom)] || pdmEmptyZone(p.nom || code, { code: code, ville: p.nom });
+        if (code) usedCodes[code] = 1;
+        paintZoneFeats(z, [f]);
+      });
+      // Zones données sans contour (signalées)
+      (data.zones || []).forEach(function (z) {
         var code = z.meta && z.meta.code;
-        var f = code && fcByCode[code];
-        if (!f && z.meta && z.meta.ville) {
-          var nk = contourNormName(z.meta.ville);
-          f = fcByNorm[nk];
-        }
-        if (f) feats = [f];
-      } else {
-        // Canton : union des communes du canton présentes dans le FC 13
-        var info = resolveCantonCommunes(z.label);
+        if (code && usedCodes[String(code)]) return;
+        if (z.meta && z.meta.ville && fcByNorm[contourNormName(z.meta.ville)]) return;
+        audit.missingZoneFeats.push(z.label);
+      });
+    } else {
+      // Cantons CRM : union des communes ; communes 13 hors canton → orphelines 0,0 %
+      var claimed = Object.create(null);
+      var codeToCanton = Object.create(null);
+      var idx = ensureCantonCommunesIndex();
+      Object.keys(idx.map || {}).forEach(function (cantName) {
+        (idx.map[cantName].villes || []).forEach(function (v) {
+          var c = v.code;
+          if (!c) {
+            var can = canonicalizeVilleForInsee(v.ville, v.cp);
+            c = can && can.code;
+          }
+          if (c) codeToCanton[String(c)] = cantName;
+        });
+      });
+      var zonesByLabel = Object.create(null);
+      (data.zones || []).forEach(function (z) { zonesByLabel[z.label] = z; });
+      // Inclure cantons CRM du 13 même sans véhicule (0,0 %)
+      Object.keys(idx.map || {}).forEach(function (cantName) {
+        if (zonesByLabel[cantName]) return;
+        var has13 = (idx.map[cantName].villes || []).some(function (v) {
+          var d = String(v.dept || deptCodeFromCp(v.cp) || '').toUpperCase();
+          return d === '13' || String(v.cp || '').indexOf('13') === 0;
+        });
+        if (has13) zonesByLabel[cantName] = pdmEmptyZone(cantName, {});
+      });
+      Object.keys(zonesByLabel).forEach(function (label) {
+        var z = zonesByLabel[label];
+        var info = resolveCantonCommunes(label);
+        var feats = [];
         (info.villes || []).forEach(function (v) {
           var c = v.code;
           if (!c) {
             var can = canonicalizeVilleForInsee(v.ville, v.cp);
             c = can && can.code;
           }
-          if (c && fcByCode[c]) feats.push(fcByCode[c]);
-          else if (v.ville) {
-            var n2 = contourNormName(v.ville);
-            if (fcByNorm[n2]) feats.push(fcByNorm[n2]);
+          var f = null;
+          if (c && fcByCode[c]) f = fcByCode[c];
+          else if (v.ville && fcByNorm[contourNormName(v.ville)]) f = fcByNorm[contourNormName(v.ville)];
+          if (f) {
+            feats.push(f);
+            if (c) claimed[String(c)] = 1;
+            else if (f.properties && f.properties.code) claimed[String(f.properties.code)] = 1;
           }
         });
-      }
-      if (!feats.length) return;
-      var fill = z.insufficient ? '#9ca3af' : pdmFillColor(z.pdm, pivot, span);
-      feats.forEach(function (feat) {
-        var rings = geojsonToLatLngRings(feat.geometry, 64);
-        rings.forEach(function (ring) {
-          try {
-            var poly = L.polygon(ring, {
-              color: '#1f2937',
-              weight: 1,
-              opacity: 0.55,
-              fillColor: fill,
-              fillOpacity: z.insufficient ? 0.35 : 0.62,
-              className: 'map-pdm-poly',
-              interactive: true
-            });
-            poly.on('click', (function (zz) {
-              return function (ev) {
-                try { if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); } catch (eS) {}
-                showPdmTip(zz);
-              };
-            })(z));
-            poly.addTo(MAP_STATE.pdmLayer);
-            var b = poly.getBounds();
-            bounds = bounds ? bounds.extend(b) : b;
-          } catch (eP) {}
-        });
+        paintZoneFeats(z, feats);
       });
-    });
+      ((fcAll && fcAll.features) || []).forEach(function (f) {
+        var code = f.properties && f.properties.code ? String(f.properties.code) : '';
+        if (code && claimed[code]) return;
+        audit.orphans++;
+        var z = pdmEmptyZone((f.properties && f.properties.nom) || code, { code: code, orphan: true });
+        paintZoneFeats(z, [f]);
+        if (code) claimed[code] = 1;
+      });
+    }
+
+    data.contourAudit = audit;
+    MAP_STATE._pdmContourAudit = audit;
+    bindPdmZoomOnce();
+    syncPdmLabelVisibility();
     if (bounds && bounds.isValid && bounds.isValid() && MAP_STATE.map) {
       try {
         fitMapBounds(bounds.pad(0.06), { animate: false, maxZoom: 11 });
       } catch (eF) {}
+      try { syncPdmLabelVisibility(); } catch (eV) {}
     }
   }
   function bindPdmControlsOnce() {
@@ -6232,6 +6720,7 @@
       el.addEventListener('change', function () {
         if (!MAP_STATE.pdmOn) return;
         readPdmOptsFromUi();
+        try { hidePdmRapport(); } catch (eH) {}
         try {
           if (typeof invalidateCache === 'function') invalidateCache();
         } catch (eI) {}
@@ -6269,8 +6758,10 @@
     MAP_STATE.pdmBusy = false;
     clearPdmLayer();
     MAP_STATE.pdmData = null;
+    MAP_STATE._pdmLabelEntries = [];
     setPdmChrome(false);
     showPdmTip(null);
+    hidePdmRapport();
     renderPdmLegend(null);
   }
   function refreshPdmMode(opts) {
@@ -6281,15 +6772,17 @@
       return;
     }
     bindPdmControlsOnce();
+    bindPdmRapportOnce();
     readPdmOptsFromUi();
-    if (MAP_STATE.pdmOpts.year == null) {
-      try { MAP_STATE.pdmOpts.year = String((typeof YEAR !== 'undefined') ? YEAR : new Date().getFullYear()); } catch (eY) {}
+    if (MAP_STATE.pdmOpts.year == null || MAP_STATE.pdmOpts.year === '') {
+      MAP_STATE.pdmOpts.year = 'all';
     }
     var token = ++MAP_STATE.pdmToken;
     MAP_STATE.pdmBusy = true;
     var tStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     // Contour sélection classique hors chemin PDM
     try { clearMapContour(); } catch (eC) {}
+    try { clearPdmClientOverlays(); } catch (ePins) {}
     var data = null;
     try {
       if (typeof window.v2MapPdmCompute === 'function') {
@@ -6308,10 +6801,11 @@
       renderPdmLegend(null);
       return;
     }
-    // Si l’année calendaire n’a aucune immat., basculer sur la dernière année dispo
-    if ((data.globalTotal === 0 || !data.globalTotal) && data.years && data.years.length) {
+    // Année calendaire vide → dernière année dispo (sauf mode « Toutes »)
+    var yOpt = String(MAP_STATE.pdmOpts.year || '');
+    if (yOpt !== 'all' && yOpt !== 'toutes' && (data.globalTotal === 0 || !data.globalTotal) && data.years && data.years.length) {
       var lastY = data.years[data.years.length - 1];
-      if (String(lastY) !== String(MAP_STATE.pdmOpts.year)) {
+      if (String(lastY) !== yOpt) {
         MAP_STATE.pdmOpts.year = lastY;
         fillPdmSelects(data);
         MAP_STATE.pdmBusy = false;
@@ -6333,34 +6827,43 @@
         if (p.code) byCode[String(p.code)] = f;
         if (p.nom) byNorm[contourNormName(p.nom)] = f;
       });
-      paintPdmZones(data, byCode, byNorm);
+      paintPdmZones(data, byCode, byNorm, fc);
       MAP_STATE.pdmBusy = false;
       var tEnd = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       MAP_STATE._lastPdmPaintMs = Math.round(tEnd - tStart);
       try {
         var leg = $('map-pdm-legend');
         if (leg && MAP_STATE._lastPdmPaintMs != null) {
-          leg.innerHTML += '<div style="font-size:9px;color:var(--text3);">Affichage PDM : ' + MAP_STATE._lastPdmPaintMs + ' ms</div>';
+          var aud = data.contourAudit || {};
+          leg.innerHTML += '<div style="font-size:9px;color:var(--text3);">Affichage PDM : ' + MAP_STATE._lastPdmPaintMs
+            + ' ms · contours ' + (aud.communesFc || 0) + ' · zones ' + (aud.paintedZones || 0)
+            + ' · libellés ' + (aud.labels || 0)
+            + (aud.orphans ? (' · orphelines ' + aud.orphans) : '')
+            + '</div>';
         }
       } catch (eL) {}
     }).catch(function () {
       if (token !== MAP_STATE.pdmToken) return;
       MAP_STATE.pdmBusy = false;
-      paintPdmZones(data, {}, {});
+      paintPdmZones(data, {}, {}, null);
     });
   }
   function togglePdmMode() {
     if (MAP_STATE.pdmOn) {
       disablePdmMode();
+      // Restaure pins / clusters / halos à l’identique
       try { refreshAll(); } catch (eR) {}
+      try { if (typeof renderTours === 'function') renderTours(); } catch (eT) {}
       return;
     }
     MAP_STATE.pdmOn = true;
     setPdmChrome(true);
-    // Défaut type = filtre MAP courant
+    try { clearPdmClientOverlays(); } catch (ePins) {}
+    // Défaut type = filtre MAP courant ; année défaut = Toutes
     try {
       if (typeof GF === 'object' && GF.toursTypeFilter) MAP_STATE.pdmOpts.type = GF.toursTypeFilter;
     } catch (e) {}
+    if (MAP_STATE.pdmOpts.year == null || MAP_STATE.pdmOpts.year === '') MAP_STATE.pdmOpts.year = 'all';
     ensureLeaflet().then(function () {
       initMap();
       // Vue « Tout » plus lisible pour le 13
@@ -6368,6 +6871,7 @@
         MAP_STATE.mapExtent = 'all';
         syncExtentButtons();
       } catch (eE) {}
+      try { clearPdmClientOverlays(); } catch (eP2) {}
       refreshPdmMode({ first: true });
     }).catch(function () {
       disablePdmMode();
@@ -6382,6 +6886,13 @@
   window.v2MapRefreshPdm = refreshPdmMode;
   window.v2MapPdmIsOn = function () { return !!MAP_STATE.pdmOn; };
   window.v2MapPdmLastMs = function () { return MAP_STATE._lastPdmPaintMs || null; };
+  window.v2MapPdmContourAudit = function () { return MAP_STATE._pdmContourAudit || null; };
+  window.v2MapPdmLabelCount = function () {
+    return (MAP_STATE._pdmLabelEntries && MAP_STATE._pdmLabelEntries.length) || 0;
+  };
+  window.v2MapPdmShowRapport = showPdmRapport;
+  window.v2MapPdmHideRapport = hidePdmRapport;
+  window.v2MapPdmFindCantonsForVille = findCantonsForPdmVille;
   window.v2MapInvalidateGeo = function (sk, opts) {
     try {
       if (typeof window.v2InvalidateGeoForSite === 'function') return window.v2InvalidateGeoForSite(sk, opts);

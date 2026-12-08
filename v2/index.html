@@ -393,6 +393,44 @@ body.v2-sync-banner-on.v2-update-banner-on #v2-hdr-tools{top:calc(86px + env(saf
 .map-pdm-tip{margin-top:6px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--border);font-size:11px;color:var(--text);line-height:1.4;}
 .map-pdm-tip strong{color:var(--daf);}
 body.map-pdm-on #map-canvas{cursor:pointer;}
+body.map-pdm-on .map-sel-halo{display:none!important;}
+.map-pdm-label{background:transparent!important;border:none!important;}
+.map-pdm-label-inner{
+  display:inline-block;font-size:11px;font-weight:800;line-height:1.1;color:#111;
+  padding:1px 3px;border-radius:3px;background:rgba(255,255,255,.55);
+  text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff,0 0 3px #fff;
+  white-space:nowrap;pointer-events:none;-webkit-font-smoothing:antialiased;
+}
+.map-pdm-label.is-zoom-hidden{display:none!important;}
+@media (max-width:480px){
+  .map-pdm-label-inner{font-size:12px;padding:2px 4px;}
+}
+#map-pdm-rapport{
+  display:none;position:absolute;top:8px;left:8px;right:8px;z-index:58;
+  background:rgba(18,22,28,.92);color:var(--text);border:1px solid var(--border2);
+  border-radius:12px;padding:8px 10px 9px;box-shadow:0 8px 24px rgba(0,0,0,.4);
+  font-size:11px;line-height:1.35;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  pointer-events:auto;max-height:42%;overflow-y:auto;
+}
+#map-pdm-rapport.open{display:block;}
+#map-pdm-rapport[hidden]{display:none!important;}
+.map-pdm-rap-hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:6px;}
+.map-pdm-rap-title{font-size:12px;font-weight:800;color:var(--daf);}
+.map-pdm-rap-sub{font-size:9px;color:var(--text3);font-weight:600;margin-top:1px;}
+#map-pdm-rapport-close{flex-shrink:0;min-width:28px;height:28px;padding:0;border-radius:50%;font-size:13px;line-height:1;}
+.map-pdm-rap-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid rgba(255,255,255,.06);}
+.map-pdm-rap-row:first-of-type{border-top:none;}
+.map-pdm-rap-name{font-weight:700;color:var(--text);min-width:0;flex:1;}
+.map-pdm-rap-meta{font-size:9px;color:var(--text3);font-weight:600;}
+.map-pdm-rap-pct{font-weight:800;white-space:nowrap;margin-left:6px;}
+.map-pdm-rap-gap{font-size:10px;font-weight:800;white-space:nowrap;margin-left:6px;}
+.map-pdm-rap-gap.up{color:#3ab87a;}
+.map-pdm-rap-gap.down{color:#e07070;}
+.map-pdm-rap-gap.flat{color:var(--text3);}
+.map-pdm-rap-warn{font-size:9px;color:var(--orange);margin-top:4px;font-weight:700;}
+.map-pdm-rap-villes{margin-top:4px;font-size:9px;color:var(--text2);line-height:1.4;}
+.map-pdm-rap-villes strong{color:var(--text3);font-weight:700;}
+body.map-pdm-on #map-pdm-tip{display:none!important;}
 /* Alertes qualité données (volet liste) : introuvables puis immat. sans fiche */
 #map-quality-alerts{display:none;}
 #map-quality-alerts.has-alerts{display:block;}
@@ -673,6 +711,16 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
   </div>
   <div class="map-body">
     <div id="map-canvas" role="application" aria-label="Carte des clients"></div>
+    <div id="map-pdm-rapport" hidden role="dialog" aria-label="Rapport PDM zone">
+      <div class="map-pdm-rap-hdr">
+        <div>
+          <div class="map-pdm-rap-title" id="map-pdm-rapport-title">PDM</div>
+          <div class="map-pdm-rap-sub" id="map-pdm-rapport-sub"></div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="map-pdm-rapport-close" title="Fermer" aria-label="Fermer le rapport">✕</button>
+      </div>
+      <div id="map-pdm-rapport-body"></div>
+    </div>
     <div id="map-offline-note"></div>
     <button type="button" id="map-voir-selection" title="Recadrer la carte sur toute la sélection" aria-label="Voir toute la sélection">
       <span class="map-voir-ico" aria-hidden="true">↩</span>
@@ -912,7 +960,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-08-v2-map-pdm-002';
+const APP_BUILD='2026-12-08-v2-map-pdm2-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6477,10 +6525,23 @@ function _vehiclesForClientRows(clients,vehFilter){
  * qui passent les filtres MAP unifiés, Bouches-du-Rhône (13) seulement.
  * Lecture seule : ne crée aucune donnée.
  */
+/** PDM à 1 décimale (arrondi mathématique). */
+window.v2PdmPct1 = function(brandN, totalN){
+  var t = Number(totalN) || 0;
+  if(t <= 0) return 0;
+  return Math.round((Number(brandN) || 0) / t * 1000) / 10;
+};
+/** Affichage FR : 12,3 % */
+window.v2PdmFormatFr = function(pct){
+  var n = (pct == null || !isFinite(pct)) ? 0 : Number(pct);
+  return n.toFixed(1).replace('.', ',') + ' %';
+};
+
 window.v2MapPdmCompute = function(opts){
   opts = opts || {};
   var brand = String(opts.brand || 'DAF');
-  var year = String(opts.year != null ? opts.year : YEAR);
+  var yearRaw = opts.year != null ? opts.year : YEAR;
+  var year = (yearRaw === 'all' || yearRaw === 'toutes' || yearRaw === 'Toutes') ? 'all' : String(yearRaw);
   var type = opts.type || (typeof GF !== 'undefined' && GF.toursTypeFilter) || 'tous';
   var mode = opts.mode === 'villes' ? 'villes' : 'cantons';
   var minTotal = opts.minTotal != null ? Math.max(0, Number(opts.minTotal) || 0) : 5;
@@ -6500,7 +6561,11 @@ window.v2MapPdmCompute = function(opts){
     if(type === 'porteur') return isPorteur(v);
     return true;
   }
-  function yearOk(v){ return String(marketYearKey(v)) === year; }
+  // « all » = toutes les années cumulées (marque/total), ≠ moyenne des PDM annuels Marché
+  function yearOk(v){
+    if(year === 'all') return true;
+    return String(marketYearKey(v)) === year;
+  }
 
   // Clients MAP (mêmes filtres que liste/pins via passesUnifiedMapClient)
   // Aligner temporairement GF.toursTypeFilter sur opts.type pour la cohérence pins/PDM
@@ -6613,17 +6678,14 @@ window.v2MapPdmCompute = function(opts){
   zones.forEach(function(z){
     globalBrand += z.brandN;
     globalTotal += z.totalN;
-    if(z.totalN < minTotal){
-      z.insufficient = true;
-      z.pdm = null;
-    }else{
-      z.pdm = z.totalN > 0 ? Math.round(z.brandN / z.totalN * 100) : 0;
-    }
+    // Toujours une PDM chiffrée (0,0 % si aucun véhicule) — le seuil ne fait que griser
+    z.pdm = window.v2PdmPct1(z.brandN, z.totalN);
+    z.insufficient = z.totalN < minTotal;
   });
-  // Pivot = PDM global pondéré (pas moyenne des zones) — même esprit Marché
-  var pivot = globalTotal > 0 ? Math.round(globalBrand / globalTotal * 100) : 0;
+  // Pivot = PDM global pondéré (cumul année ou « Toutes ») — 1 décimale
+  var pivot = window.v2PdmPct1(globalBrand, globalTotal);
 
-  var pdmVals = zones.filter(function(z){ return z.pdm != null; }).map(function(z){ return z.pdm; });
+  var pdmVals = zones.map(function(z){ return z.pdm; });
   var minPdm = pdmVals.length ? Math.min.apply(null, pdmVals) : pivot;
   var maxPdm = pdmVals.length ? Math.max.apply(null, pdmVals) : pivot;
 
@@ -6666,7 +6728,7 @@ window.v2MapPdmCompute = function(opts){
     marcheParity = {
       brandN: mBrand,
       totalN: mTot,
-      pdm: mTot > 0 ? Math.round(mBrand / mTot * 100) : 0
+      pdm: window.v2PdmPct1(mBrand, mTot)
     };
   }catch(ePar){ marcheParity = null; }
 
@@ -6674,6 +6736,7 @@ window.v2MapPdmCompute = function(opts){
   return {
     brand: brand,
     year: year,
+    yearLabel: year === 'all' ? 'Toutes années' : year,
     type: type,
     mode: mode,
     minTotal: minTotal,
@@ -6692,13 +6755,19 @@ window.v2MapPdmCompute = function(opts){
     clients13: clients13.length,
     vehiclesYear: zoneVeh.length,
     marcheParity: marcheParity,
+    /* Marché matrice « Moy. » = moyenne des PDM annuels, pas le cumul toutes années.
+       MAP « Toutes » = cumul marque/total (aligné sur v2MarchePdmPct year=all). */
+    noteYearAll: year === 'all'
+      ? 'Cumul toutes années (marque/total). Marché « Moy. » = moyenne des % annuels — chiffres différents par construction.'
+      : null,
     ms: Math.round(t1 - t0)
   };
 };
-/** PDM Marché brut (marque/année) — pour tests de concordance formule. */
+/** PDM Marché brut (marque/année) — pour tests de concordance formule. year=all = cumul. */
 window.v2MarchePdmPct = function(brand, year, type){
   brand = String(brand || 'DAF');
-  year = String(year != null ? year : YEAR);
+  var yearRaw = year != null ? year : YEAR;
+  year = (yearRaw === 'all' || yearRaw === 'toutes' || yearRaw === 'Toutes') ? 'all' : String(yearRaw);
   type = type || 'tous';
   var clients = (DB.getClients() || []).filter(function(c){
     try{ return matchesMarcheClient(c); }catch(e){ return true; }
@@ -6707,12 +6776,13 @@ window.v2MarchePdmPct = function(brand, year, type){
     try{ if(!matchesMarcheVehicle(v)) return false; }catch(e2){}
     if(type === 'tracteur' && !isTracteur(v)) return false;
     if(type === 'porteur' && !isPorteur(v)) return false;
+    if(year === 'all') return true;
     return String(marketYearKey(v)) === year;
   });
   var brandN = 0;
   veh.forEach(function(v){ if(norm(marketBrand(v)) === norm(brand)) brandN++; });
   var tot = veh.length;
-  return { brandN: brandN, totalN: tot, pdm: tot > 0 ? Math.round(brandN / tot * 100) : 0 };
+  return { brandN: brandN, totalN: tot, pdm: window.v2PdmPct1(brandN, tot), year: year };
 };
 function _kpiVehicleListRowsHtml(vehicles,limit){
   limit=limit||120;

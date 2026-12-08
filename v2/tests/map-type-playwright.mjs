@@ -182,7 +182,7 @@ async function run() {
   const page = await ctx.newPage();
   await boot(page);
   report.build = await page.evaluate(() => APP_BUILD);
-  assert(report.build === '2026-12-08-v2-map-pdm-002', 'build attendu');
+  assert(report.build === '2026-12-08-v2-map-pdm2-001', 'build attendu');
 
   const seeded = await seed(page);
   report.seed = seeded;
