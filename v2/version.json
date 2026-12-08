@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-07-v2-idb-audit-001",
-  "cache": "daf-commercebox-v2-idb-audit-2026-12-07-001",
-  "label": "Audit IDB — stubs LS, bases, export, boot"
+  "build": "2026-12-08-v2-revue-complete-001",
+  "cache": "daf-commercebox-v2-revue-complete-2026-12-08-001",
+  "label": "Revue complète — correctifs sync, recherche, PDM, SW V2-only"
 }

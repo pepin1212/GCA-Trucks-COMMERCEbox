@@ -17,9 +17,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-07-v2-stockage-jauge-002'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-07-v2-stockage-jauge-002') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-07-v2-stockage-jauge-002', 'version.json');
+assert(html.indexOf("APP_BUILD='2026-12-08-v2-revue-complete-001'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-08-v2-revue-complete-001') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-08-v2-revue-complete-001', 'version.json');
 
 assert(html.indexOf('function _toursClientDistLabel') >= 0, '_toursClientDistLabel');
 assert(html.indexOf('function _toursClientDistKm') >= 0, '_toursClientDistKm');
