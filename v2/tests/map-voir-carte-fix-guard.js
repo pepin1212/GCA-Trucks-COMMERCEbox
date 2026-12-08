@@ -17,9 +17,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-07-v2-stockage-jauge-002'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-07-v2-stockage-jauge-002') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-07-v2-stockage-jauge-002', 'version.json');
+assert(html.indexOf("APP_BUILD='2026-12-08-v2-revue-alain-002'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-08-v2-revue-alain-002') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-08-v2-revue-alain-002', 'version.json');
 
 assert(mapJs.indexOf('function focusMapOnCanton') >= 0, 'focusMapOnCanton');
 assert(mapJs.indexOf('function fitCantonPinBounds') >= 0, 'fitCantonPinBounds');
