@@ -17,11 +17,11 @@ var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-var BUILD = '2026-12-08-v2-map-pdm-002';
+var BUILD = '2026-12-08-v2-map-pdm2-001';
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD index');
 assert(sw.indexOf(BUILD) >= 0, 'APP_BUILD SW');
 assert(ver.build === BUILD, 'version.json build');
-assert(ver.cache === 'daf-commercebox-v2-map-pdm-2026-12-08-002', 'version cache');
+assert(ver.cache === 'daf-commercebox-v2-map-pdm2-2026-12-08-001', 'version cache');
 
 assert(html.indexOf('id="map-btn-pdm"') >= 0, 'bouton PDM');
 assert(html.indexOf('id="map-pdm-panel"') >= 0, 'panneau PDM');
@@ -46,5 +46,8 @@ assert(map.indexOf("fetchDeptCommunesFc('13')") >= 0, 'contours dept 13');
 assert(map.indexOf('pdmFillColor') >= 0, 'dégradé divergent');
 assert(map.indexOf('disablePdmMode') >= 0, 'désactivation propre');
 assert(map.indexOf('window.v2MapTogglePdm') >= 0, 'API toggle');
+assert(html.indexOf('v2PdmPct1') >= 0, 'PDM 1 décimale');
+assert(map.indexOf('clearPdmClientOverlays') >= 0, 'pins off PDM2');
+assert(map.indexOf('Toutes') >= 0, 'option Toutes');
 
 console.log('OK map-pdm-guard ' + BUILD);
