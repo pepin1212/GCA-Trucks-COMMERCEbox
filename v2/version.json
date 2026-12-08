@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-08-v2-geo-fix-001",
-  "cache": "daf-commercebox-v2-geo-fix-2026-12-08-001",
-  "label": "MAP — fix faux introuvables + anti-wipe geoCache IDB"
+  "build": "2026-12-08-v2-retour-map-001",
+  "cache": "daf-commercebox-v2-retour-map-2026-12-08-001",
+  "label": "MAP — retour pré-PDM + gardes géo + restore JSON→cloud"
 }

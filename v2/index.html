@@ -866,7 +866,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-08-v2-revue-alain-002';
+const APP_BUILD='2026-12-08-v2-retour-map-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3131,13 +3131,15 @@ window.v2PaintCoreIdbPanel = function(){
   }
 
   window.v2GeoCacheGet = function(){
-    if(_geoMem && typeof _geoMem === 'object') return _geoMem;
+    // Si mem déjà peuplée (ex. Replace après restore JSON), la servir même si !_geoReady
+    if(_geoMem && typeof _geoMem === 'object' && Object.keys(_geoMem).length) return _geoMem;
+    if(_geoMem && typeof _geoMem === 'object' && _geoReady) return _geoMem;
     // Si IDB est la source et la migration n’a pas fini : ne PAS figer _geoMem = {}
     // (sinon collectMapPoints/runGeocodeBatch voient un cache vide → pins disparus + storm).
     var flagged = false;
     try{ flagged = localStorage.getItem(FLAG_GEO_IDB) === '1'; }catch(eF){}
     if(flagged && !_geoReady){
-      return {};
+      return (_geoMem && typeof _geoMem === 'object') ? _geoMem : {};
     }
     _geoMem = readLsGeoCache();
     return _geoMem;
@@ -3187,6 +3189,12 @@ window.v2PaintCoreIdbPanel = function(){
   };
   window.v2GeoCacheReplace = function(obj){
     _geoMem = (obj && typeof obj === 'object') ? obj : {};
+    // Restauration / import : mem peuplée = prête (sinon persist anti-wipe refuse et Get renvoie {})
+    var nRep = Object.keys(_geoMem).length;
+    if(nRep > 0){
+      _geoReady = true;
+      try{ localStorage.setItem(FLAG_GEO_IDB, '1'); }catch(eFg){}
+    }
     return persistGeoNow();
   };
   window.v2GeoCacheClear = function(){
@@ -3536,9 +3544,19 @@ function getBackupData(){
   var st=Object.assign({},DB.getSettings()||{});
   ['hotDeals','deliveries','archivedHotDeals','hotDealArchives','dealArchives'].forEach(function(k){delete st[k];});
   // Toujours inclure geoCache (IDB ou LS) dans le JSON/coffre — cloud-first inchangé
+  // Ne JAMAIS pousser {} si IDB flaggé mais pas ready (fenêtre de migration) : ça re-polluerait le cloud.
   try{
     var gc=(typeof window.v2GeoCacheGetAll==='function')?window.v2GeoCacheGetAll():(st.geoCache||{});
-    st.geoCache=(gc&&typeof gc==='object')?gc:{};
+    var gcN=gc&&typeof gc==='object'?Object.keys(gc).length:0;
+    var geoReady=true;
+    try{ if(typeof window.v2GeoCacheIsReady==='function') geoReady=!!window.v2GeoCacheIsReady(); }catch(eR){}
+    if(gcN>0){
+      st.geoCache=gc;
+    }else if(!geoReady){
+      try{ delete st.geoCache; }catch(eDel){}
+    }else{
+      st.geoCache=(gc&&typeof gc==='object')?gc:{};
+    }
   }catch(eGeo){}
   var archives=(typeof getArchivedHotDeals==='function'?getArchivedHotDeals():[])||[];
   var sort=''; var reminders=''; var suiviHidden='';
@@ -11845,9 +11863,14 @@ function applyBackupData(data){
       _accessibleStorageMigrated=false;
       if(typeof migrateAccessibleStorage==='function')migrateAccessibleStorage();
       restoreCommerceFromBackup(data);
-      // geoCache → IDB (non destructif) après settings
+      // geoCache → IDB après settings (racine data.geoCache ou settings.geoCache)
       try{
-        var gcIn=(data.settings&&data.settings.geoCache)||{};
+        var gcIn={};
+        if(data.geoCache&&typeof data.geoCache==='object'&&Object.keys(data.geoCache).length){
+          gcIn=data.geoCache;
+        }else if(data.settings&&data.settings.geoCache&&typeof data.settings.geoCache==='object'){
+          gcIn=data.settings.geoCache;
+        }
         if(typeof window.v2GeoCacheReplace==='function')window.v2GeoCacheReplace(gcIn);
       }catch(eGc){}
       // Véhicules : toujours écrire (IDB + mémoire), même liste vide — évite de garder l’ancien parc
@@ -11869,7 +11892,19 @@ function applyBackupData(data){
     }catch(err){try{localStorage.removeItem('daf_v2_cloud_apply');}catch(e){}reject(err);}
   });
 }
-function restoreJSON(file){return new Promise(function(resolve){const reader=new FileReader();reader.onload=function(e){try{const data=JSON.parse(e.target.result);openModal('📥 Restaurer',`<p style="font-size:12px;color:var(--text2);">Restaurer la sauvegarde <strong>${escH(data.nom||data.base||'?')}</strong> ?<br><br>Les données actuelles de la base active seront remplacées.</p>`,[{label:'Annuler',cls:'btn-ghost',action:function(){resolve(false);}},{label:'Restaurer',cls:'btn-primary',action:function(){applyBackupData(data).then(function(){toast('Restauration effectuée');resolve(true);}).catch(function(){toast('Restauration incomplète — la base véhicules n’a peut-être pas été enregistrée');resolve(false);});}}]);}catch(err){toast('Fichier JSON invalide');resolve(false);}};reader.readAsText(file);});}
+function restoreJSON(file){return new Promise(function(resolve){const reader=new FileReader();reader.onload=function(e){try{const data=JSON.parse(e.target.result);openModal('📥 Restaurer',`<p style="font-size:12px;color:var(--text2);">Restaurer la sauvegarde <strong>${escH(data.nom||data.base||'?')}</strong> ?<br><br>Les données actuelles de la base active seront remplacées.<br><br><strong>Important :</strong> après restauration, l’app poussera ce JSON au cloud pour écraser d’éventuelles mauvaises coords.</p>`,[{label:'Annuler',cls:'btn-ghost',action:function(){resolve(false);}},{label:'Restaurer',cls:'btn-primary',action:function(){applyBackupData(data).then(function(){
+        // applyBackupData appelle v2CloudAfterLocalApply (dirty=false). Pour une restauration
+        // manuelle, il FAUT marquer dirty + flush : sinon le prochain pull cloud (pollué) gagne.
+        try{ if(typeof window.v2CloudNoteManualRestore==='function') window.v2CloudNoteManualRestore(); }catch(eN){}
+        var done=function(){ toast('Restauration effectuée (+ sync cloud)'); resolve(true); };
+        try{
+          if(typeof window.v2CloudFlush==='function'){
+            Promise.resolve(window.v2CloudFlush(true)).then(done).catch(done);
+            return;
+          }
+        }catch(eF){}
+        done();
+      }).catch(function(){toast('Restauration incomplète — la base véhicules n’a peut-être pas été enregistrée');resolve(false);});}}]);}catch(err){toast('Fichier JSON invalide');resolve(false);}};reader.readAsText(file);});}
 function exportBackupJSONDirect(){
   try{
     var data=getBackupData();
@@ -22327,10 +22362,17 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     });
   };
   // Appelé à la fin d’applyBackupData (avant levée du flag) — coupe les pushes parasites
+  // (pull cloud + apply). Une restauration JSON manuelle rappelle ensuite v2CloudNoteManualRestore.
   window.v2CloudAfterLocalApply=function(){
     _localDirty=false;
     clearTimeout(_timer);
     _suppressSaveUntil=Date.now()+4000;
+  };
+  /** Après restore JSON manuel : dirty + lever le suppress pour permettre le push (cloud gagne sinon). */
+  window.v2CloudNoteManualRestore=function(){
+    _localDirty=true;
+    _suppressSaveUntil=0;
+    clearTimeout(_timer);
   };
 })();
 </script>
