@@ -18,8 +18,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
-var BUILD = '2026-12-08-v2-revue-complete-001';
-var CACHE = 'daf-commercebox-v2-revue-complete-2026-12-08-001';
+var BUILD = '2026-12-08-v2-revue-alain-002';
+var CACHE = 'daf-commercebox-v2-revue-alain-2026-12-08-002';
 
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD index');
 assert(sw.indexOf(BUILD) >= 0, 'APP_BUILD SW');
@@ -161,6 +161,58 @@ assert(normFn('Vitrolles').indexOf(normFn('vitrollès')) >= 0, 'fold accents vit
   var keys = ['daf-commercebox-v2-abc', 'daf-commercebox-v106', 'other'];
   var del = keys.filter(function (k) { return String(k || '').indexOf('daf-commercebox-v2-') === 0; });
   assert(del.length === 1 && del[0].indexOf('v2-') >= 0, 'filtre caches v2 only');
+})();
+
+// --- Alain : Xtra Care 100 € partout ---
+assert(html.indexOf("Xtra Care = 200€") < 0, 'plus de doc Xtra 200€');
+assert(html.indexOf("Xtra Care = 100€") >= 0, 'doc Xtra 100€');
+assert(!/XTRA CARE'\)return 200/.test(html), 'plus de calc XTRA 200');
+assert(!/Xtra Care'\)return 200/.test(html), 'plus de calc Xtra Care 200');
+assert(!/indexOf\('xtra'\)>=0\)return 200/.test(html), 'plus de xtra 200 lowercase');
+assert(/XTRA CARE'\)return 100/.test(html) || /indexOf\('XTRA'\)>=0\)return 100/.test(html), 'XTRA à 100');
+
+// --- Alain : Historique CRM + Notes ensemble ---
+assert(html.indexOf('cb-hist-crm-block') >= 0, 'bloc historique id');
+assert(html.indexOf('cb-notes-slot') >= 0, 'slot notes');
+assert(html.indexOf('v2EnsureFicheNotes') >= 0, 'ensure notes API');
+assert(html.indexOf('Ne JAMAIS remplacer Historique CRM') >= 0, 'commentaire anti-replace');
+assert(!/wrap\.outerHTML=notesBlock/.test(html), 'plus de outerHTML qui efface l’historique');
+
+// --- Alain : notes par SITE + migration TVA ---
+assert(html.indexOf("return 'SITE:'+sk") >= 0 || html.indexOf("return 'SITE:' + sk") >= 0 || /return 'SITE:'\+sk/.test(html), 'notesKey SITE');
+assert(html.indexOf('migrateNotesTvaToSites') >= 0, 'migration TVA→sites');
+assert(html.indexOf('v2MigrateNotesTvaToSites') >= 0, 'API migration');
+assert(/applyBackupData[\s\S]{0,1400}v2MigrateNotesTvaToSites/.test(html), 'migration après import backup');
+
+// Unité migration multi-sites même TVA
+(function () {
+  var st = { cbNotes: { 'TVA:FR999': [{ id: 'n1', date: '2026-01-01', text: 'note groupe' }] } };
+  var clients = [
+    { tva: 'FR999', nom: 'Site A', ville: 'A', siret: '111', _siteKey: 'FR999|111' },
+    { tva: 'FR999', nom: 'Site B', ville: 'B', siret: '222', _siteKey: 'FR999|222' },
+    { tva: 'FR888', nom: 'Autre', ville: 'C', siret: '333', _siteKey: 'FR888|333' }
+  ];
+  function cloneNotesArr(arr) {
+    return (arr || []).map(function (n) { return JSON.parse(JSON.stringify(n)); });
+  }
+  Object.keys(st.cbNotes).forEach(function (k) {
+    if (String(k).indexOf('TVA:') !== 0) return;
+    var tva = String(k).slice(4);
+    var notes = st.cbNotes[k];
+    clients.forEach(function (c) {
+      if (String(c.tva || '') !== tva) return;
+      var nk = 'SITE:' + c._siteKey;
+      if (Object.prototype.hasOwnProperty.call(st.cbNotes, nk) && Array.isArray(st.cbNotes[nk])) return;
+      st.cbNotes[nk] = cloneNotesArr(notes);
+    });
+  });
+  assert(st.cbNotes['TVA:FR999'].length === 1, 'ancienne clé TVA conservée');
+  assert(st.cbNotes['SITE:FR999|111'] && st.cbNotes['SITE:FR999|111'][0].text === 'note groupe', 'copie site A');
+  assert(st.cbNotes['SITE:FR999|222'] && st.cbNotes['SITE:FR999|222'][0].text === 'note groupe', 'copie site B');
+  assert(!st.cbNotes['SITE:FR888|333'], 'autre TVA non touchée');
+  // indépendance après copie
+  st.cbNotes['SITE:FR999|111'].push({ id: 'n2', text: 'seul A' });
+  assert(st.cbNotes['SITE:FR999|222'].length === 1, 'site B indépendant');
 })();
 
 console.log('OK revue-complete-guard ' + BUILD);

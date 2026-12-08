@@ -140,9 +140,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-08-v2-revue-complete-001'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-08-v2-revue-complete-001') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-08-v2-revue-complete-001', 'version.json build');
+assert(html.indexOf("APP_BUILD='2026-12-08-v2-revue-alain-002'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-08-v2-revue-alain-002') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-08-v2-revue-alain-002', 'version.json build');
 assert(typeof ver.cache === 'string' && ver.cache.indexOf('daf-commercebox-v2-') === 0, 'version.json cache');
 
 assert(mapJs.indexOf("mode: 'hors_13'") >= 0 && mapJs.indexOf("label: 'Hors 13'") >= 0, 'option Hors 13 dans RADIUS_KM_OPTS');

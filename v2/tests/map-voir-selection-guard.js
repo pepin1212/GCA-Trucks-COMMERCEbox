@@ -87,9 +87,9 @@ var mapJs = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(html.indexOf("APP_BUILD='2026-12-08-v2-revue-complete-001'") >= 0, 'APP_BUILD index');
-assert(sw.indexOf('2026-12-08-v2-revue-complete-001') >= 0, 'APP_BUILD SW');
-assert(ver.build === '2026-12-08-v2-revue-complete-001', 'version.json');
+assert(html.indexOf("APP_BUILD='2026-12-08-v2-revue-alain-002'") >= 0, 'APP_BUILD index');
+assert(sw.indexOf('2026-12-08-v2-revue-alain-002') >= 0, 'APP_BUILD SW');
+assert(ver.build === '2026-12-08-v2-revue-alain-002', 'version.json');
 assert(html.indexOf('id="map-voir-selection"') >= 0, 'bouton HTML');
 assert(html.indexOf('Toute la sélection') >= 0, 'libellé bouton');
 assert(html.indexOf('#map-voir-selection') >= 0, 'CSS bouton');
