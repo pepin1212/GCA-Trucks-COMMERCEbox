@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-08-v2-map-pdm2-001",
-  "cache": "daf-commercebox-v2-map-pdm2-2026-12-08-001",
-  "label": "MAP PDM2 — pins off, Toutes années, libellés %, contours 13"
+  "build": "2026-12-08-v2-geo-fix-001",
+  "cache": "daf-commercebox-v2-geo-fix-2026-12-08-001",
+  "label": "MAP — fix faux introuvables + anti-wipe geoCache IDB"
 }

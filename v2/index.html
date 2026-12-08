@@ -639,6 +639,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
         <button type="button" class="gf-btn" id="map-btn-follow">Suivi OFF</button>
         <button type="button" class="gf-btn" id="map-btn-clear-search" style="display:none;">↩ Ma position</button>
         <button type="button" class="gf-btn" id="map-btn-geocode">Relancer le géocodage</button>
+        <button type="button" class="gf-btn" id="map-btn-geo-repair" title="Détecter coords hors zone et les remettre à géocoder">Réparer coords hors zone</button>
         <button type="button" class="gf-btn" id="map-btn-pdm" title="Part de marché — contours 13 colorés" aria-pressed="false">PDM</button>
       </div>
       <div id="map-pdm-panel" hidden>
@@ -960,7 +961,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-08-v2-map-pdm2-001';
+const APP_BUILD='2026-12-08-v2-geo-fix-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3148,8 +3149,16 @@ window.v2PaintCoreIdbPanel = function(){
     return new Promise(function(resolve){
       try{
         if(typeof indexedDB === 'undefined'){ resolve(null); return; }
-        var req = indexedDB.open('daf_v2_commercebox_db', 1);
+        // Sans version forcée : ouvre la DB à sa version courante (évite VersionError
+        // si le cœur a bumpé IDB_VER alors que geo ouvrait encore en v1).
+        var req = indexedDB.open('daf_v2_commercebox_db');
         req.onerror = function(){ resolve(null); };
+        req.onupgradeneeded = function(e){
+          try{
+            var db0 = e.target.result;
+            if(db0 && !db0.objectStoreNames.contains('store')) db0.createObjectStore('store');
+          }catch(_u){}
+        };
         req.onsuccess = function(){
           try{
             var db = req.result;
@@ -3167,8 +3176,14 @@ window.v2PaintCoreIdbPanel = function(){
     return new Promise(function(resolve){
       try{
         if(typeof indexedDB === 'undefined'){ resolve(false); return; }
-        var req = indexedDB.open('daf_v2_commercebox_db', 1);
+        var req = indexedDB.open('daf_v2_commercebox_db');
         req.onerror = function(){ resolve(false); };
+        req.onupgradeneeded = function(e){
+          try{
+            var db0 = e.target.result;
+            if(db0 && !db0.objectStoreNames.contains('store')) db0.createObjectStore('store');
+          }catch(_u){}
+        };
         req.onsuccess = function(){
           try{
             var db = req.result;
@@ -3225,10 +3240,45 @@ window.v2PaintCoreIdbPanel = function(){
   window.v2GeoCacheGetAll = window.v2GeoCacheGet;
   window.v2GeoCacheIsReady = function(){ return !!_geoReady; };
   window.v2GeoCacheSetEntry = function(key, entry){
-    if(!_geoMem || typeof _geoMem !== 'object') _geoMem = readLsGeoCache();
+    // Pendant migration IDB (flag prêt, mem pas encore chargée) : NE PAS initialiser
+    // depuis LS vide puis persister — ça écraserait le geoCache IDB (régression Alain).
+    var flagged = false;
+    try{ flagged = localStorage.getItem(FLAG_GEO_IDB) === '1'; }catch(eF){}
+    if(flagged && !_geoReady){
+      return false;
+    }
+    if(!_geoMem || typeof _geoMem !== 'object'){
+      if(flagged){
+        // Ready devrait être true ; si mem absente, ne pas repartir d’un LS vidé
+        _geoMem = {};
+        return false;
+      }
+      _geoMem = readLsGeoCache();
+    }
+    if(!_geoMem || typeof _geoMem !== 'object') _geoMem = {};
+    // Garde minimale : refuser d’écrire des coords hors France (anti-corruption sync/IDB)
+    if(entry && entry.status === 'ok' && entry.lat != null && entry.lng != null){
+      var latE = +entry.lat, lngE = +entry.lng;
+      var inFr = false;
+      try{
+        if(typeof window.v2GeoCoordsInFrance === 'function') inFr = !!window.v2GeoCoordsInFrance(latE, lngE);
+        else {
+          inFr = isFinite(latE) && isFinite(lngE)
+            && !(Math.abs(latE) <= 12 && Math.abs(lngE) >= 40 && Math.abs(lngE) <= 52)
+            && latE >= 41.2 && latE <= 51.2 && lngE >= -5.5 && lngE <= 9.8;
+        }
+      }catch(eV){ inFr = false; }
+      if(!inFr){
+        entry = {
+          lat: null, lng: null, at: Date.now(), score: null,
+          quality: 'invalid-zone', addrKey: entry.addrKey || '', status: 'fail'
+        };
+      }
+    }
     _geoMem[key] = entry;
     // Persistance différée
     scheduleGeoPersist();
+    return true;
   };
   window.v2GeoCacheReplace = function(obj){
     _geoMem = (obj && typeof obj === 'object') ? obj : {};
@@ -3251,7 +3301,18 @@ window.v2PaintCoreIdbPanel = function(){
     _geoPersistTimer = setTimeout(function(){ persistGeoNow(); }, 500);
   }
   function persistGeoNow(){
+    var flagged = false;
+    try{ flagged = localStorage.getItem(FLAG_GEO_IDB) === '1'; }catch(eF){}
+    // Ne jamais écrire un cache vide/partiel tant que la migration IDB n’a pas chargé _geoMem
+    if(flagged && !_geoReady){
+      return Promise.resolve(false);
+    }
     var data = (_geoMem && typeof _geoMem === 'object') ? _geoMem : {};
+    var n = Object.keys(data).length;
+    if(flagged && n === 0){
+      // Protection anti-wipe : un persist {} détruirait le geoCache IDB d’Alain
+      return Promise.resolve(false);
+    }
     if(_geoMode === 'idb'){
       return idbSetGeo(data).then(function(ok){
         if(!ok){
@@ -3332,7 +3393,12 @@ window.v2PaintCoreIdbPanel = function(){
         try{ localStorage.setItem(FLAG_GEO_IDB, '1'); }catch(e){}
         return { mode: 'idb', ready: true };
       }
-      // Vide
+      // Vide — SI flag IDB déjà posé, ne JAMAIS idbSetGeo({}) (wipe du cache terrain)
+      if(flagged){
+        _geoMode = 'idb';
+        _geoReady = false;
+        return { mode: 'idb', ready: false, reason: 'idb-read-empty-keep' };
+      }
       _geoMem = {};
       _geoMode = 'idb'; // préférer IDB même vide si dispo
       return idbSetGeo({}).then(function(ok){

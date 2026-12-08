@@ -12,7 +12,7 @@ const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
 const BASE = process.env.MAP_PDM2_BASE || 'http://127.0.0.1:8791';
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'map-pdm2-chrome-'));
-const BUILD = '2026-12-08-v2-map-pdm2-001';
+const BUILD = '2026-12-08-v2-geo-fix-001';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
