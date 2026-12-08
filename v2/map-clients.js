@@ -538,7 +538,8 @@
           vk = (typeof _toursDataCacheKeyFn === 'function' ? _toursDataCacheKeyFn() : '')
             + '|a:' + (MAP_STATE.actifs || 'actifs')
             + '|p:' + (MAP_STATE.projetMask || 'neutral')
-            + '|v:' + (MAP_STATE.visitFilter || []).join(',');
+            + '|v:' + (MAP_STATE.visitFilter || []).join(',')
+            + '|t:' + ((typeof GF === 'object' && GF.toursTypeFilter) || 'tous');
         } catch (eK) { vk = String(Date.now()); }
         if (!MAP_STATE._pinPassCache || MAP_STATE._pinPassCache.key !== vk) {
           var set = Object.create(null);
@@ -5628,6 +5629,10 @@
       }
       else if (t.id === 'map-btn-follow' || (t.closest && t.closest('#map-btn-follow'))) toggleFollow();
       else if (t.id === 'map-btn-geocode' || (t.closest && t.closest('#map-btn-geocode'))) runGeocodeBatch(true);
+      else if (t.id === 'map-btn-pdm' || (t.closest && t.closest('#map-btn-pdm'))) {
+        e.preventDefault();
+        togglePdmMode();
+      }
       else if (t.id === 'map-btn-clear-search' || (t.closest && t.closest('#map-btn-clear-search'))) clearSearchFocus(true);
       else if (t.id === 'map-search-clear' || (t.closest && t.closest('#map-search-clear'))) clearSearchFocus(true);
       else if (t.id === 'map-filter-projet' || (t.closest && t.closest('#map-filter-projet'))) {
@@ -5837,6 +5842,9 @@
       refreshAll();
       try { if (typeof renderTours === 'function') renderTours(); } catch (eSheet) {}
     }
+    if (MAP_STATE.pdmOn) {
+      try { refreshPdmMode({ soft: true }); } catch (ePdm) {}
+    }
     // Ne pas relancer le géocodage pour un simple drapeau (ex. prospection OUI/NON)
     // ni quand regeocode est explicitement false.
     var kinds = detail.kinds || [];
@@ -5962,6 +5970,7 @@
     // Focus canton session-only — ne pas laisser mapExtent='canton' coincé
     MAP_STATE.mapFocusCanton = null;
     if (MAP_STATE.mapExtent === 'canton') MAP_STATE.mapExtent = 'radius';
+    try { if (MAP_STATE.pdmOn) disablePdmMode(); } catch (ePdmLeave) {}
     // Ne PAS interrompre le géocodage : il continue en arrière-plan.
     // Au retour / rechargement, seuls les manquants sont repris (cache geoCache).
   }
@@ -6016,9 +6025,363 @@
   };
 
   window.v2RenderMap = renderMapScreen;
+  /* ========== Mode PDM (part de marché — Bouches-du-Rhône) ========== */
+  MAP_STATE.pdmOn = false;
+  MAP_STATE.pdmBusy = false;
+  MAP_STATE.pdmToken = 0;
+  MAP_STATE.pdmOpts = { mode: 'cantons', brand: 'DAF', year: null, type: 'tous', minTotal: 5 };
+  MAP_STATE.pdmLayer = null;
+  MAP_STATE.pdmData = null;
+  MAP_STATE._pdmBound = false;
+
+  function ensurePdmLayer() {
+    if (!MAP_STATE.map || !window.L) return false;
+    if (!MAP_STATE.pdmLayer) MAP_STATE.pdmLayer = L.layerGroup().addTo(MAP_STATE.map);
+    return true;
+  }
+  function clearPdmLayer() {
+    try {
+      if (MAP_STATE.pdmLayer) MAP_STATE.pdmLayer.clearLayers();
+    } catch (e) {}
+  }
+  function pdmLerpColor(a, b, t) {
+    t = Math.max(0, Math.min(1, t));
+    function hex(h) {
+      h = String(h || '').replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+    var A = hex(a), B = hex(b);
+    var r = Math.round(A[0] + (B[0] - A[0]) * t);
+    var g = Math.round(A[1] + (B[1] - A[1]) * t);
+    var bl = Math.round(A[2] + (B[2] - A[2]) * t);
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
+  }
+  function pdmFillColor(pct, pivot, span) {
+    if (pct == null || !isFinite(pct)) return '#9ca3af';
+    span = Math.max(8, span || 20);
+    var d = pct - pivot;
+    var t = Math.min(1, Math.abs(d) / span);
+    if (d >= 0) return pdmLerpColor('#bbf7d0', '#047857', t); // vert clair → foncé
+    return pdmLerpColor('#fecaca', '#b91c1c', t); // rouge clair → foncé
+  }
+  function readPdmOptsFromUi() {
+    var modeEl = $('map-pdm-mode');
+    var brandEl = $('map-pdm-brand');
+    var yearEl = $('map-pdm-year');
+    var typeEl = $('map-pdm-type');
+    var minEl = $('map-pdm-min');
+    MAP_STATE.pdmOpts.mode = (modeEl && modeEl.value === 'villes') ? 'villes' : 'cantons';
+    MAP_STATE.pdmOpts.brand = (brandEl && brandEl.value) || 'DAF';
+    MAP_STATE.pdmOpts.year = (yearEl && yearEl.value) || MAP_STATE.pdmOpts.year;
+    MAP_STATE.pdmOpts.type = (typeEl && typeEl.value) || 'tous';
+    var mn = minEl ? parseInt(minEl.value, 10) : 5;
+    MAP_STATE.pdmOpts.minTotal = isFinite(mn) ? Math.max(0, mn) : 5;
+    // Aligner le filtre type MAP (pins + liste + KPI + PDM)
+    try {
+      if (typeof GF === 'object') {
+        var prevTf = GF.toursTypeFilter || 'tous';
+        GF.toursTypeFilter = MAP_STATE.pdmOpts.type || 'tous';
+        if (prevTf !== GF.toursTypeFilter) {
+          try { if (typeof invalidateCache === 'function') invalidateCache(); } catch (eI) {}
+          try { invalidatePinPassCache(); } catch (eP) {}
+        }
+      }
+    } catch (eT) {}
+    return MAP_STATE.pdmOpts;
+  }
+  function fillPdmSelects(data) {
+    var brandEl = $('map-pdm-brand');
+    var yearEl = $('map-pdm-year');
+    var typeEl = $('map-pdm-type');
+    var modeEl = $('map-pdm-mode');
+    var minEl = $('map-pdm-min');
+    if (modeEl) modeEl.value = MAP_STATE.pdmOpts.mode || 'cantons';
+    if (typeEl) typeEl.value = MAP_STATE.pdmOpts.type || 'tous';
+    if (minEl) minEl.value = String(MAP_STATE.pdmOpts.minTotal != null ? MAP_STATE.pdmOpts.minTotal : 5);
+    if (brandEl) {
+      var brands = (data && data.brands) || ['DAF'];
+      var cur = MAP_STATE.pdmOpts.brand || 'DAF';
+      brandEl.innerHTML = brands.map(function (b) {
+        return '<option value="' + String(b).replace(/"/g, '&quot;') + '"' + (b === cur ? ' selected' : '') + '>' + String(b) + '</option>';
+      }).join('');
+      if (brands.indexOf(cur) < 0 && brands.length) {
+        MAP_STATE.pdmOpts.brand = brands[0];
+        brandEl.value = brands[0];
+      }
+    }
+    if (yearEl) {
+      var years = (data && data.years) || [];
+      var yCur = MAP_STATE.pdmOpts.year;
+      if (yCur == null && years.length) yCur = years[years.length - 1];
+      if (!years.length && yCur != null) years = [String(yCur)];
+      yearEl.innerHTML = years.map(function (y) {
+        return '<option value="' + String(y) + '"' + (String(y) === String(yCur) ? ' selected' : '') + '>' + String(y) + '</option>';
+      }).join('');
+      MAP_STATE.pdmOpts.year = yearEl.value || yCur;
+    }
+  }
+  function renderPdmLegend(data) {
+    var leg = $('map-pdm-legend');
+    var unp = $('map-pdm-unplaced');
+    if (!leg) return;
+    if (!data) { leg.innerHTML = ''; if (unp) unp.textContent = ''; return; }
+    var span = Math.max(8, Math.max(Math.abs(data.maxPdm - data.pivot), Math.abs(data.pivot - data.minPdm), 1));
+    leg.innerHTML = '<div><strong>' + (data.brand || 'DAF') + ' · ' + (data.year || '') + '</strong>'
+      + ' · ' + (data.mode === 'villes' ? 'Villes' : 'Cantons') + ' (13)</div>'
+      + '<div class="map-pdm-bar" aria-hidden="true">'
+      + '<span style="background:#b91c1c"></span><span style="background:#fecaca"></span>'
+      + '<span style="background:#bbf7d0"></span><span style="background:#047857"></span>'
+      + '</div>'
+      + '<div>Pivot (PDM global filtré) : <strong>' + data.pivot + '%</strong>'
+      + ' · min ' + data.minPdm + '% · max ' + data.maxPdm + '%</div>'
+      + '<div><span class="map-pdm-swatch" style="background:#9ca3af"></span>Pas assez de données (&lt; '
+      + data.minTotal + ' véh.)</div>'
+      + '<div style="font-size:9px;color:var(--text3);margin-top:2px;">'
+      + data.globalBrand + ' / ' + data.globalTotal + ' immat. · calcul ' + (data.ms || 0) + ' ms</div>';
+    if (unp) {
+      unp.textContent = (data.unplaced || 0)
+        ? (data.unplaced + ' immat. non placées (sans fiche / hors 13 / sans canton-ville)')
+        : '0 immat. non placée';
+    }
+  }
+  function showPdmTip(zone) {
+    var tip = $('map-pdm-tip');
+    if (!tip) return;
+    if (!zone) { tip.hidden = true; tip.innerHTML = ''; return; }
+    tip.hidden = false;
+    var pct = zone.insufficient ? '—' : (zone.pdm + '%');
+    tip.innerHTML = '<strong>' + String(zone.label || '') + '</strong><br>'
+      + 'PDM : <strong>' + pct + '</strong> · '
+      + zone.brandN + ' / ' + zone.totalN + ' véhicules'
+      + (zone.insufficient ? ' <span style="color:var(--text3)">(seuil)</span>' : '');
+  }
+  function paintPdmZones(data, fcByCode, fcByNorm) {
+    if (!ensurePdmLayer() || !window.L) return;
+    clearPdmLayer();
+    if (!data || !data.zones) return;
+    var pivot = data.pivot || 0;
+    var span = Math.max(8, Math.max(Math.abs(data.maxPdm - pivot), Math.abs(pivot - data.minPdm), 1));
+    var bounds = null;
+    data.zones.forEach(function (z) {
+      var feats = [];
+      if (data.mode === 'villes') {
+        var code = z.meta && z.meta.code;
+        var f = code && fcByCode[code];
+        if (!f && z.meta && z.meta.ville) {
+          var nk = contourNormName(z.meta.ville);
+          f = fcByNorm[nk];
+        }
+        if (f) feats = [f];
+      } else {
+        // Canton : union des communes du canton présentes dans le FC 13
+        var info = resolveCantonCommunes(z.label);
+        (info.villes || []).forEach(function (v) {
+          var c = v.code;
+          if (!c) {
+            var can = canonicalizeVilleForInsee(v.ville, v.cp);
+            c = can && can.code;
+          }
+          if (c && fcByCode[c]) feats.push(fcByCode[c]);
+          else if (v.ville) {
+            var n2 = contourNormName(v.ville);
+            if (fcByNorm[n2]) feats.push(fcByNorm[n2]);
+          }
+        });
+      }
+      if (!feats.length) return;
+      var fill = z.insufficient ? '#9ca3af' : pdmFillColor(z.pdm, pivot, span);
+      feats.forEach(function (feat) {
+        var rings = geojsonToLatLngRings(feat.geometry, 64);
+        rings.forEach(function (ring) {
+          try {
+            var poly = L.polygon(ring, {
+              color: '#1f2937',
+              weight: 1,
+              opacity: 0.55,
+              fillColor: fill,
+              fillOpacity: z.insufficient ? 0.35 : 0.62,
+              className: 'map-pdm-poly',
+              interactive: true
+            });
+            poly.on('click', (function (zz) {
+              return function (ev) {
+                try { if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev.originalEvent); } catch (eS) {}
+                showPdmTip(zz);
+              };
+            })(z));
+            poly.addTo(MAP_STATE.pdmLayer);
+            var b = poly.getBounds();
+            bounds = bounds ? bounds.extend(b) : b;
+          } catch (eP) {}
+        });
+      });
+    });
+    if (bounds && bounds.isValid && bounds.isValid() && MAP_STATE.map) {
+      try {
+        fitMapBounds(bounds.pad(0.06), { animate: false, maxZoom: 11 });
+      } catch (eF) {}
+    }
+  }
+  function bindPdmControlsOnce() {
+    if (MAP_STATE._pdmBound) return;
+    MAP_STATE._pdmBound = true;
+    ['map-pdm-mode', 'map-pdm-brand', 'map-pdm-year', 'map-pdm-type', 'map-pdm-min'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        if (!MAP_STATE.pdmOn) return;
+        readPdmOptsFromUi();
+        try {
+          if (typeof invalidateCache === 'function') invalidateCache();
+        } catch (eI) {}
+        try { invalidatePinPassCache(); } catch (eP) {}
+        try { refreshAll(); } catch (eR) {}
+        try { if (typeof renderTours === 'function') renderTours(); } catch (eT) {}
+        refreshPdmMode({ fromUi: true });
+      });
+    });
+  }
+  function setPdmChrome(on) {
+    var btn = $('map-btn-pdm');
+    var panel = $('map-pdm-panel');
+    if (btn) {
+      if (on) btn.classList.add('on'); else btn.classList.remove('on');
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (panel) {
+      if (on) {
+        panel.hidden = false;
+        panel.classList.add('open');
+      } else {
+        panel.hidden = true;
+        panel.classList.remove('open');
+      }
+    }
+    try {
+      if (on) document.body.classList.add('map-pdm-on');
+      else document.body.classList.remove('map-pdm-on');
+    } catch (eB) {}
+  }
+  function disablePdmMode() {
+    MAP_STATE.pdmOn = false;
+    MAP_STATE.pdmToken++;
+    MAP_STATE.pdmBusy = false;
+    clearPdmLayer();
+    MAP_STATE.pdmData = null;
+    setPdmChrome(false);
+    showPdmTip(null);
+    renderPdmLegend(null);
+  }
+  function refreshPdmMode(opts) {
+    opts = opts || {};
+    if (!MAP_STATE.pdmOn) return;
+    if (!MAP_STATE.map) {
+      ensureLeaflet().then(function () { initMap(); refreshPdmMode(opts); });
+      return;
+    }
+    bindPdmControlsOnce();
+    readPdmOptsFromUi();
+    if (MAP_STATE.pdmOpts.year == null) {
+      try { MAP_STATE.pdmOpts.year = String((typeof YEAR !== 'undefined') ? YEAR : new Date().getFullYear()); } catch (eY) {}
+    }
+    var token = ++MAP_STATE.pdmToken;
+    MAP_STATE.pdmBusy = true;
+    var tStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    // Contour sélection classique hors chemin PDM
+    try { clearMapContour(); } catch (eC) {}
+    var data = null;
+    try {
+      if (typeof window.v2MapPdmCompute === 'function') {
+        data = window.v2MapPdmCompute({
+          brand: MAP_STATE.pdmOpts.brand,
+          year: MAP_STATE.pdmOpts.year,
+          type: MAP_STATE.pdmOpts.type,
+          mode: MAP_STATE.pdmOpts.mode,
+          minTotal: MAP_STATE.pdmOpts.minTotal
+        });
+      }
+    } catch (eCalc) { data = null; }
+    if (token !== MAP_STATE.pdmToken) return;
+    if (!data) {
+      MAP_STATE.pdmBusy = false;
+      renderPdmLegend(null);
+      return;
+    }
+    // Si l’année calendaire n’a aucune immat., basculer sur la dernière année dispo
+    if ((data.globalTotal === 0 || !data.globalTotal) && data.years && data.years.length) {
+      var lastY = data.years[data.years.length - 1];
+      if (String(lastY) !== String(MAP_STATE.pdmOpts.year)) {
+        MAP_STATE.pdmOpts.year = lastY;
+        fillPdmSelects(data);
+        MAP_STATE.pdmBusy = false;
+        refreshPdmMode({ yearFix: true });
+        return;
+      }
+    }
+    MAP_STATE.pdmOpts.year = data.year;
+    fillPdmSelects(data);
+    readPdmOptsFromUi();
+    renderPdmLegend(data);
+    MAP_STATE.pdmData = data;
+    fetchDeptCommunesFc('13').then(function (fc) {
+      if (token !== MAP_STATE.pdmToken) return;
+      var byCode = Object.create(null);
+      var byNorm = Object.create(null);
+      ((fc && fc.features) || []).forEach(function (f) {
+        var p = f.properties || {};
+        if (p.code) byCode[String(p.code)] = f;
+        if (p.nom) byNorm[contourNormName(p.nom)] = f;
+      });
+      paintPdmZones(data, byCode, byNorm);
+      MAP_STATE.pdmBusy = false;
+      var tEnd = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      MAP_STATE._lastPdmPaintMs = Math.round(tEnd - tStart);
+      try {
+        var leg = $('map-pdm-legend');
+        if (leg && MAP_STATE._lastPdmPaintMs != null) {
+          leg.innerHTML += '<div style="font-size:9px;color:var(--text3);">Affichage PDM : ' + MAP_STATE._lastPdmPaintMs + ' ms</div>';
+        }
+      } catch (eL) {}
+    }).catch(function () {
+      if (token !== MAP_STATE.pdmToken) return;
+      MAP_STATE.pdmBusy = false;
+      paintPdmZones(data, {}, {});
+    });
+  }
+  function togglePdmMode() {
+    if (MAP_STATE.pdmOn) {
+      disablePdmMode();
+      try { refreshAll(); } catch (eR) {}
+      return;
+    }
+    MAP_STATE.pdmOn = true;
+    setPdmChrome(true);
+    // Défaut type = filtre MAP courant
+    try {
+      if (typeof GF === 'object' && GF.toursTypeFilter) MAP_STATE.pdmOpts.type = GF.toursTypeFilter;
+    } catch (e) {}
+    ensureLeaflet().then(function () {
+      initMap();
+      // Vue « Tout » plus lisible pour le 13
+      try {
+        MAP_STATE.mapExtent = 'all';
+        syncExtentButtons();
+      } catch (eE) {}
+      refreshPdmMode({ first: true });
+    }).catch(function () {
+      disablePdmMode();
+      toastSafe('Carte indisponible pour le PDM');
+    });
+  }
+
   window.v2MapSoftRefresh = softRefreshMap;
   window.v2MapSoftRefreshNow = softRefreshMapNow;
   window.v2MapRefreshMarkers = refreshMapMarkers;
+  window.v2MapTogglePdm = togglePdmMode;
+  window.v2MapRefreshPdm = refreshPdmMode;
+  window.v2MapPdmIsOn = function () { return !!MAP_STATE.pdmOn; };
+  window.v2MapPdmLastMs = function () { return MAP_STATE._lastPdmPaintMs || null; };
   window.v2MapInvalidateGeo = function (sk, opts) {
     try {
       if (typeof window.v2InvalidateGeoForSite === 'function') return window.v2InvalidateGeoForSite(sk, opts);

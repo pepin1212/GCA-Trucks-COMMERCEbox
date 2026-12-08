@@ -378,6 +378,21 @@ body.v2-sync-banner-on.v2-update-banner-on #v2-hdr-tools{top:calc(86px + env(saf
 #screen-map .map-hdr-title-row .screen-title{flex-shrink:0;margin:0;}
 #map-geo-status{font-size:10px;font-weight:600;color:var(--text3);text-align:right;margin:0;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:48%;}
 #screen-map .map-hdr-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;}
+#map-btn-pdm.on{background:var(--daf);color:#fff;border-color:var(--daf);font-weight:800;}
+#map-pdm-panel{display:none;padding:8px 10px 10px;border-top:1px solid var(--border);background:var(--bg3);}
+#map-pdm-panel.open{display:block;}
+#map-pdm-panel[hidden]{display:none!important;}
+.map-pdm-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:6px;}
+.map-pdm-row label{display:flex;flex-direction:column;gap:2px;font-size:9px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.3px;min-width:0;flex:1;}
+.map-pdm-row .form-input{font-size:11px;padding:5px 7px;min-width:0;width:100%;}
+#map-pdm-legend{font-size:10px;color:var(--text2);line-height:1.4;margin-top:2px;}
+.map-pdm-swatch{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:middle;margin-right:4px;border:1px solid rgba(0,0,0,.25);}
+.map-pdm-bar{display:flex;height:10px;border-radius:4px;overflow:hidden;margin:6px 0 4px;border:1px solid var(--border);}
+.map-pdm-bar span{flex:1;}
+.map-pdm-unplaced{font-size:9px;color:var(--text3);margin-top:4px;}
+.map-pdm-tip{margin-top:6px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg2);border:1px solid var(--border);font-size:11px;color:var(--text);line-height:1.4;}
+.map-pdm-tip strong{color:var(--daf);}
+body.map-pdm-on #map-canvas{cursor:pointer;}
 /* Alertes qualité données (volet liste) : introuvables puis immat. sans fiche */
 #map-quality-alerts{display:none;}
 #map-quality-alerts.has-alerts{display:block;}
@@ -586,6 +601,38 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
         <button type="button" class="gf-btn" id="map-btn-follow">Suivi OFF</button>
         <button type="button" class="gf-btn" id="map-btn-clear-search" style="display:none;">↩ Ma position</button>
         <button type="button" class="gf-btn" id="map-btn-geocode">Relancer le géocodage</button>
+        <button type="button" class="gf-btn" id="map-btn-pdm" title="Part de marché — contours 13 colorés" aria-pressed="false">PDM</button>
+      </div>
+      <div id="map-pdm-panel" hidden>
+        <div class="map-pdm-row">
+          <label>Zones
+            <select id="map-pdm-mode" class="form-input">
+              <option value="cantons">Cantons</option>
+              <option value="villes">Villes</option>
+            </select>
+          </label>
+          <label>Marque
+            <select id="map-pdm-brand" class="form-input"></select>
+          </label>
+        </div>
+        <div class="map-pdm-row">
+          <label>Année
+            <select id="map-pdm-year" class="form-input"></select>
+          </label>
+          <label>Type
+            <select id="map-pdm-type" class="form-input">
+              <option value="tous">Ensemble</option>
+              <option value="tracteur">Tracteurs</option>
+              <option value="porteur">Porteurs</option>
+            </select>
+          </label>
+          <label>Seuil min.
+            <input type="number" id="map-pdm-min" class="form-input" min="0" max="50" value="5" title="Zones sous ce total = grisées">
+          </label>
+        </div>
+        <div id="map-pdm-legend" aria-live="polite"></div>
+        <div id="map-pdm-unplaced" class="map-pdm-unplaced"></div>
+        <div id="map-pdm-tip" class="map-pdm-tip" hidden></div>
       </div>
       <div id="map-geo-progress" class="idle" aria-live="polite">
         <div class="map-geo-top">
@@ -865,7 +912,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-08-v2-revue-alain-002';
+const APP_BUILD='2026-12-08-v2-map-pdm-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -5013,7 +5060,8 @@ function _mapUnifiedPassKey(){
     return (typeof _toursDataCacheKeyFn==='function'?_toursDataCacheKeyFn():'')
       +'|a:'+((window.v2MapState&&window.v2MapState.actifs)||'actifs')
       +'|p:'+((window.v2MapState&&window.v2MapState.projetMask)||'neutral')
-      +'|v:'+(((window.v2MapState&&window.v2MapState.visitFilter)||[]).join(','));
+      +'|v:'+(((window.v2MapState&&window.v2MapState.visitFilter)||[]).join(','))
+      +'|t:'+((typeof GF==='object'&&GF.toursTypeFilter)||'tous');
   }catch(e){return String(Date.now());}
 }
 /** Une seule passe passesUnifiedMapClient → rows + set, invalidée par clé d'état. */
@@ -6423,6 +6471,249 @@ function _vehiclesForClientRows(clients,vehFilter){
   });
   return out;
 }
+
+/**
+ * PDM MAP — même formule que Marché (marque/total année), périmètre = clients
+ * qui passent les filtres MAP unifiés, Bouches-du-Rhône (13) seulement.
+ * Lecture seule : ne crée aucune donnée.
+ */
+window.v2MapPdmCompute = function(opts){
+  opts = opts || {};
+  var brand = String(opts.brand || 'DAF');
+  var year = String(opts.year != null ? opts.year : YEAR);
+  var type = opts.type || (typeof GF !== 'undefined' && GF.toursTypeFilter) || 'tous';
+  var mode = opts.mode === 'villes' ? 'villes' : 'cantons';
+  var minTotal = opts.minTotal != null ? Math.max(0, Number(opts.minTotal) || 0) : 5;
+  var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+
+  function clientDept13(c){
+    if(!c) return false;
+    var d = String(c.departement || c.dept || c.codeDepartement || '').trim().toUpperCase();
+    if(d === '13') return true;
+    var cp = String(c.cp || c.codePostal || '').replace(/\s/g, '');
+    if(cp.length >= 2 && cp.slice(0, 2) === '13') return true;
+    return false;
+  }
+  function typeOk(v){
+    if(v && v.possession === false) return false;
+    if(type === 'tracteur') return isTracteur(v);
+    if(type === 'porteur') return isPorteur(v);
+    return true;
+  }
+  function yearOk(v){ return String(marketYearKey(v)) === year; }
+
+  // Clients MAP (mêmes filtres que liste/pins via passesUnifiedMapClient)
+  // Aligner temporairement GF.toursTypeFilter sur opts.type pour la cohérence pins/PDM
+  var allClients = [];
+  try{ allClients = (DB && DB.getClients) ? (DB.getClients() || []) : []; }catch(eC){ allClients = []; }
+  var prevTfPdm = (typeof GF === 'object' && GF.toursTypeFilter) || 'tous';
+  var mapClients = [];
+  try{
+    if(typeof GF === 'object') GF.toursTypeFilter = type;
+    mapClients = allClients.filter(function(c){
+      try{
+        if(typeof passesUnifiedMapClient === 'function' && !passesUnifiedMapClient(c)) return false;
+      }catch(eP){}
+      return true;
+    });
+  }finally{
+    try{ if(typeof GF === 'object') GF.toursTypeFilter = prevTfPdm; }catch(eR){}
+  }
+  var clients13 = mapClients.filter(clientDept13);
+
+  var vehFilter = function(v){ return typeOk(v) && yearOk(v); };
+  var zoneVeh = _vehiclesForClientRows(clients13, vehFilter);
+
+  // Immat. non placées : orphelines qualité + rattachées hors 13 / sans canton-ville
+  var unplaced = 0;
+  var unplacedOrphan = 0;
+  var unplacedNoZone = 0;
+  try{
+    var orphans = (typeof getOrphanVehicles === 'function') ? getOrphanVehicles() : [];
+    orphans.forEach(function(v){
+      if(!typeOk(v) || !yearOk(v)) return;
+      unplaced++;
+      unplacedOrphan++;
+    });
+  }catch(eO){}
+  mapClients.forEach(function(c){
+    if(clientDept13(c)) return;
+    var sk = c._siteKey || (typeof makeSiteKey === 'function' ? makeSiteKey(c) : '');
+    var list = (IDX && IDX.vBySite && sk) ? (IDX.vBySite[sk] || []) : [];
+    list.forEach(function(v){
+      if(!typeOk(v) || !yearOk(v)) return;
+      unplaced++;
+      unplacedNoZone++;
+    });
+  });
+  // Clients 13 sans canton/ville exploitable
+  clients13.forEach(function(c){
+    var cant = String(c.canton || '').trim();
+    var ville = String(c.ville || '').trim();
+    var noZone = (mode === 'cantons')
+      ? (!cant || cant === 'Sans canton')
+      : (!ville || ville === 'Sans ville');
+    if(!noZone) return;
+    var sk = c._siteKey || (typeof makeSiteKey === 'function' ? makeSiteKey(c) : '');
+    var list = (IDX && IDX.vBySite && sk) ? (IDX.vBySite[sk] || []) : [];
+    list.forEach(function(v){
+      if(!typeOk(v) || !yearOk(v)) return;
+      unplaced++;
+      unplacedNoZone++;
+    });
+  });
+
+  var zonesMap = Object.create(null);
+  function zoneBucket(key, label, meta){
+    if(!zonesMap[key]){
+      zonesMap[key] = {
+        key: key,
+        label: label,
+        brandN: 0,
+        totalN: 0,
+        pdm: null,
+        meta: meta || {},
+        insufficient: false
+      };
+    }
+    return zonesMap[key];
+  }
+  clients13.forEach(function(c){
+    var sk = c._siteKey || (typeof makeSiteKey === 'function' ? makeSiteKey(c) : '');
+    var list = (IDX && IDX.vBySite && sk) ? (IDX.vBySite[sk] || []) : [];
+    var vehs = list.filter(vehFilter);
+    if(!vehs.length) return;
+    var zKey, zLabel, meta = {};
+    if(mode === 'cantons'){
+      zLabel = String(c.canton || '').trim() || 'Sans canton';
+      if(zLabel === 'Sans canton') return;
+      zKey = 'canton:' + zLabel.toLowerCase();
+    }else{
+      var villeRaw = String(c.ville || '').trim();
+      if(!villeRaw || villeRaw === 'Sans ville') return;
+      var cp = String(c.cp || c.codePostal || '').replace(/\s/g, '').slice(0, 5);
+      var canon = { ville: villeRaw, cp: cp, code: null, normKey: String(villeRaw).toUpperCase() };
+      try{
+        if(typeof window.v2MapCanonicalizeVilleForInsee === 'function')
+          canon = window.v2MapCanonicalizeVilleForInsee(villeRaw, cp) || canon;
+      }catch(eCan){}
+      zLabel = (canon && canon.ville) || ((typeof window.villeDisplayOf === 'function') ? window.villeDisplayOf(villeRaw) : villeRaw);
+      zKey = 'ville:' + ((canon && canon.normKey) || zLabel.toUpperCase()) + '|' + ((canon && canon.cp) || cp || '');
+      meta = { ville: zLabel, cp: (canon && canon.cp) || cp, code: (canon && canon.code) || null };
+    }
+    var b = zoneBucket(zKey, zLabel, meta);
+    vehs.forEach(function(v){
+      b.totalN++;
+      if(norm(marketBrand(v)) === norm(brand)) b.brandN++;
+    });
+  });
+
+  var globalBrand = 0, globalTotal = 0;
+  var zones = Object.keys(zonesMap).map(function(k){ return zonesMap[k]; });
+  zones.forEach(function(z){
+    globalBrand += z.brandN;
+    globalTotal += z.totalN;
+    if(z.totalN < minTotal){
+      z.insufficient = true;
+      z.pdm = null;
+    }else{
+      z.pdm = z.totalN > 0 ? Math.round(z.brandN / z.totalN * 100) : 0;
+    }
+  });
+  // Pivot = PDM global pondéré (pas moyenne des zones) — même esprit Marché
+  var pivot = globalTotal > 0 ? Math.round(globalBrand / globalTotal * 100) : 0;
+
+  var pdmVals = zones.filter(function(z){ return z.pdm != null; }).map(function(z){ return z.pdm; });
+  var minPdm = pdmVals.length ? Math.min.apply(null, pdmVals) : pivot;
+  var maxPdm = pdmVals.length ? Math.max.apply(null, pdmVals) : pivot;
+
+  // Listes marques / années disponibles (véhicules type-filtrés, toutes années, clients MAP 13)
+  var brandCounts = {};
+  var yearSet = {};
+  var vehAllYears = _vehiclesForClientRows(clients13, typeOk);
+  vehAllYears.forEach(function(v){
+    var b = marketBrand(v);
+    brandCounts[b] = (brandCounts[b] || 0) + 1;
+    var y = marketYearKey(v);
+    if(y && y !== 'Date ?') yearSet[y] = true;
+  });
+  var brands = Object.keys(brandCounts).sort(function(a, b){
+    return brandCounts[b] - brandCounts[a] || String(a).localeCompare(String(b), 'fr');
+  });
+  if(brands.indexOf('DAF') < 0) brands.unshift('DAF');
+  var years = Object.keys(yearSet).sort(marketYearSort);
+
+  // Parité Marché : même formule sur le même jeu véhicules année+type (sans filtre geo Marché)
+  var marcheParity = null;
+  try{
+    var marcheClients = (allClients || []).filter(function(c){
+      try{ return typeof matchesMarcheClient === 'function' ? matchesMarcheClient(c) : true; }catch(eM){ return true; }
+    });
+    // Pour comparaison MAP vs Marché sur le 13 + filtres MAP : on expose aussi PDM Marché « natif »
+    var marcheVeh = _vehiclesForClientRows(
+      (typeof matchesMarcheClient === 'function') ? allClients.filter(matchesMarcheClient) : allClients,
+      function(v){
+        if(typeof matchesMarcheVehicle === 'function'){
+          // overlaps type: force our type for fair compare when marche type differs
+          if(!typeOk(v)) return false;
+          return yearOk(v);
+        }
+        return typeOk(v) && yearOk(v);
+      }
+    );
+    var mBrand = 0, mTot = marcheVeh.length;
+    marcheVeh.forEach(function(v){ if(norm(marketBrand(v)) === norm(brand)) mBrand++; });
+    marcheParity = {
+      brandN: mBrand,
+      totalN: mTot,
+      pdm: mTot > 0 ? Math.round(mBrand / mTot * 100) : 0
+    };
+  }catch(ePar){ marcheParity = null; }
+
+  var t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  return {
+    brand: brand,
+    year: year,
+    type: type,
+    mode: mode,
+    minTotal: minTotal,
+    pivot: pivot,
+    minPdm: minPdm,
+    maxPdm: maxPdm,
+    globalBrand: globalBrand,
+    globalTotal: globalTotal,
+    zones: zones.sort(function(a, b){ return (b.totalN - a.totalN) || String(a.label).localeCompare(String(b.label), 'fr'); }),
+    brands: brands,
+    years: years,
+    unplaced: unplaced,
+    unplacedOrphan: unplacedOrphan,
+    unplacedNoZone: unplacedNoZone,
+    clientsMap: mapClients.length,
+    clients13: clients13.length,
+    vehiclesYear: zoneVeh.length,
+    marcheParity: marcheParity,
+    ms: Math.round(t1 - t0)
+  };
+};
+/** PDM Marché brut (marque/année) — pour tests de concordance formule. */
+window.v2MarchePdmPct = function(brand, year, type){
+  brand = String(brand || 'DAF');
+  year = String(year != null ? year : YEAR);
+  type = type || 'tous';
+  var clients = (DB.getClients() || []).filter(function(c){
+    try{ return matchesMarcheClient(c); }catch(e){ return true; }
+  });
+  var veh = _vehiclesForClientRows(clients, function(v){
+    try{ if(!matchesMarcheVehicle(v)) return false; }catch(e2){}
+    if(type === 'tracteur' && !isTracteur(v)) return false;
+    if(type === 'porteur' && !isPorteur(v)) return false;
+    return String(marketYearKey(v)) === year;
+  });
+  var brandN = 0;
+  veh.forEach(function(v){ if(norm(marketBrand(v)) === norm(brand)) brandN++; });
+  var tot = veh.length;
+  return { brandN: brandN, totalN: tot, pdm: tot > 0 ? Math.round(brandN / tot * 100) : 0 };
+};
 function _kpiVehicleListRowsHtml(vehicles,limit){
   limit=limit||120;
   return vehicles.slice(0,limit).map(function(v){
@@ -7913,9 +8204,31 @@ function bindEvents(){
     GF.toursMaskPlanInclus=cycleToursMaskState(GF.toursMaskPlanInclus||'neutral');
     refreshUnifiedMapFilters();
   });
-  safeOn('btn-tours-type-tous','click',function(){GF.toursTypeFilter='tous';invalidateCache();refreshUnifiedMapFilters();});
-  safeOn('btn-tours-type-trac','click',function(){GF.toursTypeFilter=GF.toursTypeFilter==='tracteur'?'tous':'tracteur';invalidateCache();refreshUnifiedMapFilters();});
-  safeOn('btn-tours-type-port','click',function(){GF.toursTypeFilter=GF.toursTypeFilter==='porteur'?'tous':'porteur';invalidateCache();refreshUnifiedMapFilters();});
+  function _syncMapTypeFilterUi(tf){
+    tf=tf||'tous';
+    try{var el=$('map-pdm-type');if(el)el.value=tf;}catch(e1){}
+    try{
+      if(window.v2MapState){
+        if(!window.v2MapState.pdmOpts)window.v2MapState.pdmOpts={};
+        window.v2MapState.pdmOpts.type=tf;
+      }
+    }catch(e2){}
+    try{if(typeof window.v2MapInvalidatePinPassCache==='function')window.v2MapInvalidatePinPassCache();}catch(e3){}
+  }
+  safeOn('btn-tours-type-tous','click',function(){
+    GF.toursTypeFilter='tous';_syncMapTypeFilterUi('tous');
+    invalidateCache();refreshUnifiedMapFilters();
+  });
+  safeOn('btn-tours-type-trac','click',function(){
+    GF.toursTypeFilter=GF.toursTypeFilter==='tracteur'?'tous':'tracteur';
+    _syncMapTypeFilterUi(GF.toursTypeFilter);
+    invalidateCache();refreshUnifiedMapFilters();
+  });
+  safeOn('btn-tours-type-port','click',function(){
+    GF.toursTypeFilter=GF.toursTypeFilter==='porteur'?'tous':'porteur';
+    _syncMapTypeFilterUi(GF.toursTypeFilter);
+    invalidateCache();refreshUnifiedMapFilters();
+  });
   // Créer client / + Groupe : boutons re-créés à chaque renderMarche → délégation (pas safeOn one-shot)
   if(!document._marcheCreateActionsDelegated){
     document._marcheCreateActionsDelegated=true;
@@ -9783,6 +10096,27 @@ function passesUnifiedMapClient(c){
       if(!hit)return false;
     }
   }catch(eVe){}
+  // Type tracteur / porteur : masquer sites sans véhicule du type (pins + liste + PDM)
+  // « tous » = comportement historique (pas de filtre véhicule sur la présence du pin)
+  try{
+    var tf=(typeof GF==='object'&&GF.toursTypeFilter)||'tous';
+    if(tf==='tracteur'||tf==='porteur'){
+      var skT=c._siteKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
+      var hasType=false;
+      if(typeof getVehiclesForCalc==='function'){
+        hasType=((getVehiclesForCalc(c.tva,skT)||[]).length>0);
+      }else{
+        var listTy=(typeof _getSiteVeh==='function'?_getSiteVeh(c.tva,skT):[])||[];
+        hasType=listTy.some(function(v){
+          try{
+            if(typeof vehicleIsPossessed==='function'&&!vehicleIsPossessed(v))return false;
+            return typeof matchesToursVehicle==='function'?matchesToursVehicle(v):true;
+          }catch(e1){return false;}
+        });
+      }
+      if(!hasType)return false;
+    }
+  }catch(eTy){}
   return true;
 }
 function refreshUnifiedMapFilters(){
