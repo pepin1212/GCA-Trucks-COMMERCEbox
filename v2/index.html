@@ -866,7 +866,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-09-v2-fix-boot-cloud-err-001';
+const APP_BUILD='2026-12-09-v2-repair-cloud-integrity-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3408,7 +3408,15 @@ function dafHasUnsyncedLocalWork(){
   return false;
 }
 window.dafHasUnsyncedLocalWork=dafHasUnsyncedLocalWork;
-function dafShowUpdateBanner(){
+/** Pause sync + autorise navigation (évite beforeunload qui annule « Forcer MAJ » pendant Sync…). */
+function dafPrepareForceUpdateNavigation(){
+  try{ window.__dafAllowUnloadForUpdate = true; }catch(e0){}
+  try{
+    if(typeof window.v2CloudPauseForAppUpdate === 'function') window.v2CloudPauseForAppUpdate();
+  }catch(e1){}
+}
+function dafShowUpdateBanner(opts){
+  opts = opts || {};
   var el=$('v2-update-banner');
   if(!el){
     el=document.createElement('div');
@@ -3419,22 +3427,37 @@ function dafShowUpdateBanner(){
   }
   el.style.display='block';
   try{document.body.classList.add('v2-update-banner-on');}catch(eUb){}
-  el.innerHTML='Nouvelle version disponible. <button type="button" id="v2-update-reload" style="margin-left:8px;background:var(--daf);color:#111;border:none;border-radius:8px;padding:5px 10px;font-weight:800;cursor:pointer;">Recharger</button>';
+  var dirtyNote = dafHasUnsyncedLocalWork()
+    ? ' <span style="color:var(--orange);font-size:11px;">(données locales conservées)</span>'
+    : '';
+  el.innerHTML='Nouvelle version disponible.'+dirtyNote+' <button type="button" id="v2-update-reload" style="margin-left:8px;background:var(--daf);color:#111;border:none;border-radius:8px;padding:5px 10px;font-weight:800;cursor:pointer;">Mettre à jour</button>';
   var btn=$('v2-update-reload');
   if(btn)btn.onclick=function(){
-    try{sessionStorage.setItem('daf_v2_sw_reloaded_'+APP_BUILD,'1');}catch(e){}
-    location.reload();
+    // Ne PAS location.reload() seul : le SW garderait l’ancien build (bug Alain dirty/RO).
+    if(typeof dafManualForceUpdate==='function') dafManualForceUpdate({fromBanner:true, remoteBuild:opts.remoteBuild||null});
+    else {
+      try{sessionStorage.setItem('daf_v2_sw_reloaded_'+APP_BUILD,'1');}catch(e){}
+      location.reload();
+    }
   };
 }
 function dafMaybeReloadForNewSw(reason){
   try{
     if(sessionStorage.getItem('daf_v2_sw_reloaded_'+APP_BUILD)==='1')return false;
+    // Dirty / sync en cours : ne pas recharger en silence — proposer MAJ explicite (données gardées)
     if(dafHasUnsyncedLocalWork()){
       dafShowUpdateBanner();
       return false;
     }
     sessionStorage.setItem('daf_v2_sw_reloaded_'+APP_BUILD,'1');
-    location.reload();
+    dafPrepareForceUpdateNavigation();
+    if(typeof dafForceAppUpdate==='function'){
+      dafForceAppUpdate(function(){
+        var path=location.pathname||'/';
+        if(!/index\.html$/i.test(path)) path=(path.replace(/\/?$/,'/')+'index.html').replace(/\/+/g,'/');
+        location.replace(path+'?v='+encodeURIComponent(APP_BUILD)+'&t='+Date.now());
+      });
+    }else location.reload();
     return true;
   }catch(e){return false;}
 }
@@ -3448,15 +3471,19 @@ function dafCheckRemoteVersion(){
   }).then(function(v){
     if(!v||!v.build)return null;
     if(v.build!==APP_BUILD){
-      if(dafHasUnsyncedLocalWork())dafShowUpdateBanner();
-      else if(sessionStorage.getItem('daf_v2_ver_reload_'+v.build)!=='1'){
+      // Toujours proposer une MAJ réelle (force SW) — même si dirty / erreur sync / lecture seule
+      dafShowUpdateBanner({remoteBuild:v.build});
+      if(!dafHasUnsyncedLocalWork() && sessionStorage.getItem('daf_v2_ver_reload_'+v.build)!=='1'){
         sessionStorage.setItem('daf_v2_ver_reload_'+v.build,'1');
-        var path=location.pathname||'/';
-        if(!/index\.html$/i.test(path)){
-          path=(path.replace(/\/?$/,'/')+'index.html').replace(/\/+/g,'/');
-        }
-        location.replace(path+'?v='+encodeURIComponent(v.build)+'&t='+Date.now());
-      }else dafShowUpdateBanner();
+        dafPrepareForceUpdateNavigation();
+        dafForceAppUpdate(function(){
+          var path=location.pathname||'/';
+          if(!/index\.html$/i.test(path)){
+            path=(path.replace(/\/?$/,'/')+'index.html').replace(/\/+/g,'/');
+          }
+          location.replace(path+'?v='+encodeURIComponent(v.build)+'&t='+Date.now());
+        });
+      }
     }
     return v;
   }).catch(function(){return null;});
@@ -7216,6 +7243,7 @@ function dafEmergencyResetFromUrl(){
   return false;
 }
 function dafForceAppUpdate(cb){
+  dafPrepareForceUpdateNavigation();
   var done=function(){
     try{localStorage.setItem('daf_v2_app_build',APP_BUILD);}catch(e){}
     if(typeof cb==='function')cb();
@@ -7262,21 +7290,69 @@ function dafForceAppUpdateIfNeeded(){
     return true;
   }catch(e){return false;}
 }
-function dafManualForceUpdate(){
-  var pagesUrl='https://pepin1212.github.io/GCA-Trucks-COMMERCEbox/v2/index.html?v='+encodeURIComponent(APP_BUILD)+'&t='+Date.now();
-  openModal('Forcer la mise à jour','<p style="font-size:12px;color:var(--text2);line-height:1.5;">Efface le cache PWA puis recharge depuis GitHub Pages.<br><br>Build dans <strong>ce</strong> fichier : <strong>'+escH(APP_BUILD)+'</strong><br><br>Si tu restes bloqué sur une ancienne version (ex. bases-v97), ferme l’app, ouvre <strong>Safari</strong> (pas l’icône écran d’accueil) et va sur :<br><span style="font-family:monospace;font-size:10px;word-break:break-all;">'+escH(pagesUrl)+'</span></p>',[
-    {label:'Annuler',cls:'btn-ghost'},
-    {label:'Mettre à jour maintenant',cls:'btn-primary',action:function(){
-      try{sessionStorage.removeItem('daf_v2_reload_'+APP_BUILD);}catch(e){}
-      dafForceAppUpdate(function(){
-        var path=location.pathname||'/';
-        if(!/index\.html$/i.test(path)){
-          path=path.replace(/\/?$/,'/')+'index.html';
-        }
-        location.replace(path+'?v='+encodeURIComponent(APP_BUILD)+'&t='+Date.now());
-      });
-    }}
-  ]);
+/**
+ * Forcer MAJ : marche même en lecture seule / dirty / erreur sync.
+ * N’efface PAS IndexedDB ni le JSON restauré — seulement cache PWA / SW.
+ */
+function dafManualForceUpdate(opts){
+  opts = opts || {};
+  var onlineOk = (typeof navigator==='undefined' || navigator.onLine!==false);
+  var dirty = false;
+  try{ dirty = !!dafHasUnsyncedLocalWork(); }catch(eD){ dirty = false; }
+  var targetBuild = opts.remoteBuild || null;
+
+  function runUpdate(buildToLoad){
+    buildToLoad = buildToLoad || APP_BUILD;
+    try{sessionStorage.removeItem('daf_v2_reload_'+APP_BUILD);}catch(e){}
+    try{sessionStorage.removeItem('daf_v2_sw_reloaded_'+APP_BUILD);}catch(e2){}
+    dafPrepareForceUpdateNavigation();
+    dafForceAppUpdate(function(){
+      try{localStorage.setItem('daf_v2_app_build', buildToLoad);}catch(e3){}
+      var path=location.pathname||'/';
+      if(!/index\.html$/i.test(path)){
+        path=path.replace(/\/?$/,'/')+'index.html';
+      }
+      location.replace(path+'?v='+encodeURIComponent(buildToLoad)+'&t='+Date.now());
+    });
+  }
+
+  function openForceModal(remoteBuild){
+    var want = remoteBuild || APP_BUILD;
+    var pagesUrl='https://pepin1212.github.io/GCA-Trucks-COMMERCEbox/v2/index.html?v='+encodeURIComponent(want)+'&t='+Date.now();
+    var html='<p style="font-size:12px;color:var(--text2);line-height:1.5;">'
+      +'Efface le <strong>cache PWA</strong> puis recharge l’app.<br><br>'
+      +'Build actuel (ce fichier) : <strong>'+escH(APP_BUILD)+'</strong><br>'
+      +(remoteBuild && remoteBuild!==APP_BUILD
+        ? ('Build distant : <strong style="color:var(--green);">'+escH(remoteBuild)+'</strong><br>')
+        : '')
+      +(dirty
+        ? '<br><strong style="color:var(--orange);">Tes données locales (JSON restauré) sont conservées</strong> — on ne touche pas au coffre IndexedDB.<br>'
+        : '')
+      +(!onlineOk
+        ? '<br><strong style="color:var(--red);">Réseau absent</strong> — reconnecte Internet sinon le navigateur peut garder l’ancienne version.<br>'
+        : '')
+      +'<br>Ordinateur (Chrome/Edge) si ça coince encore : <strong>Ctrl+Maj+R</strong>, ou F12 → Application → Service Workers → <em>Unregister</em>, puis recharger. '
+      +'Ne coche pas « IndexedDB » si tu vides le stockage.<br>'
+      +'Lien direct : <span style="font-family:monospace;font-size:10px;word-break:break-all;">'+escH(pagesUrl)+'</span></p>';
+    openModal('Forcer la mise à jour', html, [
+      {label:'Annuler',cls:'btn-ghost'},
+      {label:'Mettre à jour maintenant',cls:'btn-primary',action:function(){ runUpdate(want); }}
+    ]);
+  }
+
+  if(opts.fromBanner && targetBuild){
+    openForceModal(targetBuild);
+    return;
+  }
+  // Toujours lire version.json distant (même en RO) pour cibler le vrai build
+  fetch('./version.json?t='+Date.now(),{cache:'no-store',credentials:'omit'}).then(function(r){
+    if(!r.ok) throw new Error('version');
+    return r.json();
+  }).then(function(v){
+    openForceModal((v && v.build) || targetBuild || APP_BUILD);
+  }).catch(function(){
+    openForceModal(targetBuild || APP_BUILD);
+  });
 }
 window.dafManualForceUpdate=dafManualForceUpdate;
 function renderMoreAdminFooter(){
@@ -7292,7 +7368,7 @@ function renderMoreAdminFooter(){
   }else if(!veh){
     html+='<div class="card"><div class="card-title">📊 KPI incomplets</div><div style="font-size:11px;color:var(--text2);line-height:1.5;">'+clients+' clients importés mais aucun véhicule. Importez <strong>IMMATRICULATIONS.xlsx</strong> pour alimenter les KPI.</div></div>';
   }
-  html+='<div class="card"><div class="card-title">🔄 Mise à jour app</div><button type="button" class="btn btn-primary" id="btn-force-update" onclick="typeof dafManualForceUpdate===\'function\'&&dafManualForceUpdate()" style="width:100%;margin-bottom:6px;">Forcer la mise à jour</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">Build attendu : <strong>'+APP_BUILD+'</strong></div></div>';
+  html+='<div class="card"><div class="card-title">🔄 Mise à jour app</div><button type="button" class="btn btn-primary" id="btn-force-update" onclick="typeof dafManualForceUpdate===\'function\'&&dafManualForceUpdate()" style="width:100%;margin-bottom:6px;">Forcer la mise à jour</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">Build affiché ici : <strong>'+APP_BUILD+'</strong>. Fonctionne même en lecture seule / sync erreur. Les données locales (JSON) ne sont pas effacées.</div></div>';
   html+='<div class="card"><div class="card-title">⚠️ Données locales</div><button type="button" class="btn btn-red" id="btn-reset-all-data" onclick="typeof dafBaseAction===\'function\'&&dafBaseAction(\'reset-all\',event)" style="width:100%;">Tout effacer — repartir à zéro</button></div>';
   html+='<div style="font-size:9px;color:var(--text3);text-align:center;padding:6px 0 14px;">Build '+APP_BUILD+' · '+clients+' clients · '+veh+' véhicules</div>';
   html+='</div>';
@@ -8066,7 +8142,11 @@ function bindEvents(){
       {label:'Fermer',cls:'btn-ghost'}
     ]);
   });
-  window.addEventListener('beforeunload',function(e){var st=(typeof window.v2CloudGetStatus==='function')?window.v2CloudGetStatus():{};if(st.state==='syncing'){e.preventDefault();e.returnValue='Synchronisation cloud en cours.';}});
+  window.addEventListener('beforeunload',function(e){
+    try{ if(window.__dafAllowUnloadForUpdate) return; }catch(eAllow){}
+    var st=(typeof window.v2CloudGetStatus==='function')?window.v2CloudGetStatus():{};
+    if(st.state==='syncing'){e.preventDefault();e.returnValue='Synchronisation cloud en cours.';}
+  });
   scheduleAutoBackup();
   initToursDefaultFilters();
   bindMarcheSearchEvents();
@@ -22412,6 +22492,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   window.v2CloudGetLastError=function(){return readRememberedCloudError();};
   window.v2CloudIsReadOnly=function(){return !!_readOnly || !online() || !_tabLeader;};
   window.v2CloudIsTabLeader=function(){return !!_tabLeader;};
+  /** Avant Forcer MAJ : stoppe retries sync pour ne pas bloquer le reload (beforeunload). Dirty inchangé. */
+  window.v2CloudPauseForAppUpdate=function(){
+    try{ clearTimeout(_timer); }catch(e0){}
+    try{ clearTimeout(_retryTimer); }catch(e1){}
+    _saving=false;
+  };
   /** Bloque les écritures locales hors ligne / onglet secondaire (cloud écraserait sinon). */
   window.v2AllowLocalWrite=function(reason){
     if(lsGet(LS_APPLY)==='1')return true; // apply cloud autorisé
@@ -24370,7 +24456,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-09-v2-fix-boot-cloud-err-001"></script>
+<script src="./map-clients.js?v=2026-12-09-v2-repair-cloud-integrity-001"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

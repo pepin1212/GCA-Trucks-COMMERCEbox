@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-fix-boot-cloud-err-001",
-  "cache": "daf-commercebox-v2-fix-boot-cloud-err-2026-12-09-001",
-  "label": "fix — boot cloud échoué : erreur exacte + dirty local prioritaire (pas de RO faux hors ligne)"
+  "build": "2026-12-09-v2-repair-cloud-integrity-001",
+  "cache": "daf-commercebox-v2-repair-cloud-integrity-2026-12-09-001",
+  "label": "fix — Réparer cloud avec données locales (intégrité) + boot err + force MAJ"
 }
