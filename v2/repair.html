@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>COMMERCEbox V2 — Diagnostic / réparation cloud</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0a0c0f; --card:#141a22; --text:#e8eef6; --muted:#9aa8b8; --accent:#e8a020; --danger:#f5c2c2; --ok:#8fd19e; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: ui-sans-serif, system-ui, sans-serif; background: radial-gradient(1200px 600px at 20% -10%, #1a2838, var(--bg)); color: var(--text); line-height:1.45; }
+    main { max-width: 720px; margin: 0 auto; padding: 28px 18px 60px; }
+    h1 { font-size: 1.35rem; margin: 0 0 8px; }
+    .sub { color: var(--muted); font-size: 0.95rem; margin-bottom: 18px; }
+    .card { background: var(--card); border: 1px solid #243041; border-radius: 12px; padding: 14px 16px; margin: 0 0 14px; }
+    .card h2 { font-size: 0.95rem; margin: 0 0 8px; color: var(--accent); }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    pre { white-space: pre-wrap; word-break: break-word; background: #0d1218; padding: 10px; border-radius: 8px; margin: 8px 0 0; color: #d7e2ef; }
+    .ok { color: var(--ok); }
+    .bad { color: var(--danger); }
+    .muted { color: var(--muted); }
+    .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    a.btn, button.btn {
+      appearance:none; border:0; border-radius:10px; padding:10px 14px; font-weight:600; cursor:pointer; text-decoration:none; display:inline-block;
+    }
+    .btn-primary { background: var(--accent); color:#111; }
+    .btn-secondary { background:#243041; color:var(--text); }
+    .btn-ghost { background:transparent; color:var(--muted); border:1px solid #243041; }
+    ul { margin: 8px 0 0 18px; padding:0; }
+    li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Diagnostic cloud — sans toucher aux données</h1>
+  <p class="sub">Cette page lit seulement le build distant et le localStorage. Elle n’écrit rien tant que tu n’ouvres pas l’app pour réparer.</p>
+
+  <div class="card" id="build-card">
+    <h2>1) Quel build est attendu / chargé</h2>
+    <p class="muted">Chargement de <code>version.json</code>…</p>
+  </div>
+
+  <div class="card" id="ls-card">
+    <h2>2) Ce que ton navigateur mémorise (lecture seule)</h2>
+    <p class="muted">Analyse localStorage…</p>
+  </div>
+
+  <div class="card">
+    <h2>3) Ce qu’Alain doit me dire (copier-coller)</h2>
+    <pre id="report">…</pre>
+    <div class="row">
+      <button type="button" class="btn btn-secondary" id="btn-copy">Copier le rapport</button>
+      <button type="button" class="btn btn-ghost" id="btn-refresh">Rafraîchir</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4) Plan B — ouvrir l’app et proposer la réparation</h2>
+    <p>Ouvre l’appli avec <code>?repair=1</code> : après démarrage, la fenêtre <strong>« Réparer le cloud avec mes données locales »</strong> doit apparaître. Tu confirmes seulement si tu es prêt (export auto puis écriture cloud).</p>
+    <div class="row">
+      <a class="btn btn-primary" id="btn-open-repair" href="./index.html">Ouvrir l’app + réparation</a>
+      <a class="btn btn-secondary" id="btn-open-app" href="./index.html">Ouvrir l’app seule</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>5) Console DevTools (dans l’app, pas ici)</h2>
+    <p class="muted">Dans COMMERCEbox : F12 → Console, puis colle :</p>
+    <pre>JSON.stringify(window.v2CloudDiagSnapshot && window.v2CloudDiagSnapshot(), null, 2)</pre>
+    <p class="muted">Si le bouton réparation manque mais les fonctions existent :</p>
+    <pre>window.v2CloudPromptRepairWithLocal &amp;&amp; window.v2CloudPromptRepairWithLocal()</pre>
+    <p class="muted">Effacer seulement l’erreur mémorisée (ne répare pas, ne touche pas au JSON) :</p>
+    <pre>window.v2CloudClearLastError &amp;&amp; window.v2CloudClearLastError()</pre>
+  </div>
+
+  <div class="card">
+    <h2>Pourquoi l’ancien build peut rester</h2>
+    <ul>
+      <li>Service Worker / cache PWA encore sur l’ancienne version</li>
+      <li>« Forcer la mise à jour » non cliqué, ou réseau coupé pendant le reload</li>
+      <li>Onglet / fenêtre ancienne laissée ouverte à côté</li>
+      <li>Raccourci écran d’accueil / PWA installée qui sert le shell en cache</li>
+      <li>URL sans <code>?v=…</code> frais (Chrome/Edge : Ctrl+Maj+R)</li>
+    </ul>
+  </div>
+</main>
+<script>
+(function () {
+  var EXPECT_HINT = '2026-12-09-v2-repair-diag-001';
+  var KEYS = [
+    'daf_v2_cloud_last_error',
+    'daf_v2_cloud_local_dirty',
+    'daf_v2_cloud_rev',
+    'daf_v2_cloud_has_snapshot',
+    'daf_v2_app_build',
+    'daf_v2_cloud_session'
+  ];
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function lsGet(k) {
+    try { return localStorage.getItem(k); } catch (e) { return null; }
+  }
+
+  function parseErr(raw) {
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (e) { return { raw: raw }; }
+  }
+
+  function buildReport(remote) {
+    var last = parseErr(lsGet('daf_v2_cloud_last_error'));
+    var snap = {
+      page: 'repair.html',
+      remoteBuild: remote && remote.build,
+      remoteCache: remote && remote.cache,
+      expectedHint: EXPECT_HINT,
+      lsAppBuild: lsGet('daf_v2_app_build'),
+      lsDirty: lsGet('daf_v2_cloud_local_dirty'),
+      lsRev: lsGet('daf_v2_cloud_rev'),
+      lsHasCloud: lsGet('daf_v2_cloud_has_snapshot'),
+      hasSession: !!lsGet('daf_v2_cloud_session'),
+      lastError: last,
+      note: 'lastError peut être un souvenir non effacé (daf_v2_cloud_last_error) tant qu’aucune sync OK / réparation OK / clear manuel'
+    };
+    return snap;
+  }
+
+  function render(remote, errFetch) {
+    var buildEl = document.getElementById('build-card');
+    var lsEl = document.getElementById('ls-card');
+    var reportEl = document.getElementById('report');
+    var openRepair = document.getElementById('btn-open-repair');
+    var openApp = document.getElementById('btn-open-app');
+
+    if (errFetch) {
+      buildEl.innerHTML = '<h2>1) Quel build est attendu / chargé</h2><p class="bad">Impossible de lire version.json : ' + esc(errFetch) + '</p>';
+    } else {
+      var match = remote && remote.build && String(remote.build).indexOf('repair') >= 0;
+      buildEl.innerHTML =
+        '<h2>1) Quel build est attendu / chargé</h2>'
+        + '<p>Distant (<code>version.json</code>) : <strong class="' + (match ? 'ok' : 'bad') + '">' + esc(remote.build) + '</strong></p>'
+        + '<p class="muted">Label : ' + esc(remote.label || '') + '</p>'
+        + '<p class="muted">Indice local attendu après MAJ : <code>' + esc(EXPECT_HINT) + '</code> (ou le build distant ci-dessus).</p>';
+    }
+
+    var last = parseErr(lsGet('daf_v2_cloud_last_error'));
+    var lines = KEYS.map(function (k) {
+      var v = lsGet(k);
+      if (k === 'daf_v2_cloud_session') return '<li><code>' + esc(k) + '</code> : ' + (v ? 'présent' : 'absent') + '</li>';
+      return '<li><code>' + esc(k) + '</code> : ' + (v == null ? '<span class="muted">(vide)</span>' : '<code>' + esc(v.length > 180 ? v.slice(0, 180) + '…' : v) + '</code>') + '</li>';
+    }).join('');
+    var staleNote = last && last.at
+      ? '<p class="muted">Horodatage erreur : <code>' + esc(last.at) + '</code> — si tu n’as pas refait un chargement cloud depuis, c’est probablement un <strong>souvenir</strong>.</p>'
+      : '';
+    lsEl.innerHTML = '<h2>2) Ce que ton navigateur mémorise (lecture seule)</h2><ul>' + lines + '</ul>' + staleNote;
+
+    var snap = buildReport(remote || {});
+    reportEl.textContent = JSON.stringify(snap, null, 2);
+
+    var b = (remote && remote.build) || EXPECT_HINT;
+    var q = '?v=' + encodeURIComponent(b) + '&t=' + Date.now();
+    openRepair.href = './index.html' + q + '&repair=1';
+    openApp.href = './index.html' + q;
+  }
+
+  function load() {
+    fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) { render(j, null); })
+      .catch(function (e) { render(null, (e && e.message) || String(e)); });
+  }
+
+  document.getElementById('btn-refresh').onclick = load;
+  document.getElementById('btn-copy').onclick = function () {
+    var t = document.getElementById('report').textContent || '';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { alert('Rapport copié'); }).catch(function () { prompt('Copie :', t); });
+    } else {
+      prompt('Copie :', t);
+    }
+  };
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-repair-cloud-integrity-001",
-  "cache": "daf-commercebox-v2-repair-cloud-integrity-2026-12-09-001",
-  "label": "fix — Réparer cloud avec données locales (intégrité) + boot err + force MAJ"
+  "build": "2026-12-09-v2-repair-diag-001",
+  "cache": "daf-commercebox-v2-repair-diag-2026-12-09-001",
+  "label": "diag — preuve build + page repair.html + ?repair=1 (sans toucher aux données tant qu’on ne clique pas Réparer)"
 }

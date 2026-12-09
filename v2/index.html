@@ -866,7 +866,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-09-v2-repair-cloud-integrity-001';
+const APP_BUILD='2026-12-09-v2-repair-diag-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -8119,17 +8119,22 @@ function bindEvents(){
     if(typeof window.v2CloudFlush==='function')window.v2CloudFlush();
     var errHtml='';
     var integrity=false;
+    var buildProof='<div style="margin:0 0 8px;padding:8px 10px;background:#1a2430;border-radius:8px;font-size:11px;line-height:1.45;color:var(--text2);">'
+      +'<strong>Preuve build</strong> : <code style="font-size:10px;">'+escH(String(APP_BUILD))+'</code>'
+      +'<br>Attendu si à jour : <code style="font-size:10px;">2026-12-09-v2-repair-diag-001</code> (ou plus récent).'
+      +'<br>Bouton réparation visible ici ↓ et dans <strong>Plus</strong> → « Réparer le cloud avec mes données locales ».'
+      +'</div>';
     try{
       var last=(typeof window.v2CloudGetLastError==='function')?window.v2CloudGetLastError():null;
       if(last&&last.message){
         integrity=String(last.code||'')==='CLOUD_INTEGRITY_MISMATCH'||String(last.message).indexOf('CLOUD_INTEGRITY_MISMATCH')>=0||String(last.message).indexOf('intégrité')>=0;
         errHtml='<div style="margin:10px 0;padding:8px 10px;background:#3a1515;border-radius:8px;font-size:11px;line-height:1.45;color:#f5c2c2;">'
-          +'<strong>Dernière erreur cloud</strong><br>'
+          +'<strong>Dernière erreur cloud</strong> <span style="opacity:.8;">(mémorisée — peut être ancienne)</span><br>'
           +escH(String(last.message))
           +(last.code?' · code '+escH(String(last.code)):'')
           +(last.phase?' · phase '+escH(String(last.phase)):'')
-          +(last.at?'<br><span style="opacity:.75">'+escH(String(last.at))+'</span>':'')
-          +'<br><span style="opacity:.75">Aussi dans la console : [COMMERCEbox cloud]</span></div>';
+          +(last.at?'<br><span style="opacity:.75">Horodatage : '+escH(String(last.at))+' — si très ancien et pas de nouveau « Load », c’est un souvenir localStorage</span>':'')
+          +'<br><span style="opacity:.75">Console : [COMMERCEbox cloud] · clé LS daf_v2_cloud_last_error</span></div>';
       }
     }catch(eErr){}
     var dirtyHint='';
@@ -8144,9 +8149,13 @@ function bindEvents(){
       {label:integrity?'Réparer le cloud (intégrité)':'Réparer le cloud (local → cloud)',cls:'btn-secondary',action:function(){
         if(typeof window.v2CloudPromptRepairWithLocal==='function')window.v2CloudPromptRepairWithLocal();
       }},
+      {label:'Effacer erreur mémorisée',cls:'btn-ghost',action:function(){
+        if(typeof window.v2CloudClearLastError==='function')window.v2CloudClearLastError();
+        try{toast('Erreur mémorisée effacée (données inchangées)');}catch(e){}
+      }},
       {label:'Fermer',cls:'btn-ghost'}
     ];
-    openModal('☁ Sync cloud + secours JSON',dirtyHint+errHtml+'<p style="font-size:12px;color:var(--text2);line-height:1.5;">Cloud-first : au démarrage le cloud est chargé avant affichage (sauf dirty local). Chaque <strong>modification</strong> part vers le cloud (~1,2 s). Sans modification, « Forcer sync » <strong>recharge le cloud</strong>. Hors ligne = lecture seule. Un seul appareil actif. Si erreur d’intégrité : utilise « Réparer le cloud » (export auto + écriture locale vérifiée).</p>',actions);
+    openModal('☁ Sync cloud + secours JSON',buildProof+dirtyHint+errHtml+'<p style="font-size:12px;color:var(--text2);line-height:1.5;">Cloud-first : au démarrage le cloud est chargé avant affichage (sauf dirty local). Sans modification, « Forcer sync » <strong>recharge le cloud</strong>. Si erreur d’intégrité : « Réparer le cloud » (export auto + écriture locale vérifiée). Page secours : <code>v2/repair.html</code>.</p>',actions);
   });
   window.addEventListener('beforeunload',function(e){
     try{ if(window.__dafAllowUnloadForUpdate) return; }catch(eAllow){}
@@ -22115,6 +22124,25 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       try{ if(typeof window.v2StorageRefresh==='function') window.v2StorageRefresh(); }catch(eRo){}
     }
     // Pas de flush auto au boot : évite d’écraser le cloud avec un cache local stale/vide
+    try{ scheduleRepairFromUrl(); }catch(eRep){}
+  }
+  /** Plan B / preuve : ?repair=1 ou #repair ouvre la confirmation de réparation après boot. */
+  function scheduleRepairFromUrl(){
+    var want=false;
+    try{
+      var q=location.search||'';
+      var h=location.hash||'';
+      want=/(?:^|[?&])repair=1(?:&|$)/.test(q) || h==='#repair' || h.indexOf('#repair')===0;
+    }catch(e){}
+    if(!want)return;
+    if(window.__v2RepairFromUrlScheduled)return;
+    window.__v2RepairFromUrlScheduled=true;
+    setTimeout(function(){
+      try{
+        if(typeof promptRepairCloudWithLocal==='function')promptRepairCloudWithLocal();
+        else if(typeof window.v2CloudPromptRepairWithLocal==='function')window.v2CloudPromptRepairWithLocal();
+      }catch(e2){}
+    }, 900);
   }
 
   function needImport(meta){
@@ -22620,13 +22648,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var s=session();
     var html='<div class="card-title">☁ Cloud V2 (cloud-first)</div>';
     html+='<div style="font-size:12px;color:var(--text2);line-height:1.45;margin-bottom:8px;">SYNC : <strong>'+escH(_status.label)+'</strong>'+(s?' · '+escH(s.email||''):'')+'</div>';
+    html+='<div style="font-size:11px;color:var(--text2);margin-bottom:8px;padding:8px;background:#1a2430;border-radius:8px;line-height:1.4;">'
+      +'<strong>Preuve build</strong> : <code>'+escH(String(typeof APP_BUILD!=='undefined'?APP_BUILD:''))+'</code>'
+      +'<br>Si tu vois un autre texte → ancien cache. Page secours : <code>repair.html</code></div>';
     var lastErr=readRememberedCloudError();
     if(lastErr&&lastErr.message){
       html+='<div style="font-size:11px;line-height:1.45;margin-bottom:8px;padding:8px;background:#3a1515;border-radius:8px;color:#f5c2c2;">'
-        +'<strong>Dernière erreur</strong> : '+escH(String(lastErr.message))
+        +'<strong>Dernière erreur</strong> <span style="opacity:.75;">(mémorisée)</span> : '+escH(String(lastErr.message))
         +(lastErr.code?' · '+escH(String(lastErr.code)):'')
         +(lastErr.phase?' · '+escH(String(lastErr.phase)):'')
-        +(lastErr.at?'<br><span style="opacity:.7">'+escH(String(lastErr.at))+'</span>':'')
+        +(lastErr.at?'<br><span style="opacity:.7">Horodatage : '+escH(String(lastErr.at))+'</span>':'')
         +'</div>';
     }
     if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
@@ -22680,8 +22711,33 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   window.v2CloudGetStatus=function(){return _status;};
   window.v2CloudHasLocalDirty=function(){return !!_localDirty || lsGet(LS_LOCAL_DIRTY)==='1';};
   window.v2CloudGetLastError=function(){return readRememberedCloudError();};
+  window.v2CloudClearLastError=function(){ clearRememberedCloudError(); return true; };
   window.v2CloudRepairWithLocal=repairCloudWithLocal;
   window.v2CloudPromptRepairWithLocal=promptRepairCloudWithLocal;
+  /** Snapshot diagnostic (lecture seule) — Alain peut coller le JSON dans un message. */
+  window.v2CloudDiagSnapshot=function(){
+    var last=readRememberedCloudError();
+    return {
+      appBuild: (typeof APP_BUILD!=='undefined'?APP_BUILD:''),
+      expectedHint: '2026-12-09-v2-repair-diag-001',
+      hasRepairFn: typeof repairCloudWithLocal==='function',
+      hasPromptFn: typeof promptRepairCloudWithLocal==='function',
+      status: _status,
+      readOnly: !!_readOnly,
+      readOnlyReason: _readOnlyReason||'',
+      lockHeld: !!_lockHeld,
+      tabLeader: !!_tabLeader,
+      online: online(),
+      localDirty: !!_localDirty || lsGet(LS_LOCAL_DIRTY)==='1',
+      lsDirty: lsGet(LS_LOCAL_DIRTY)||'',
+      lsRev: lsGet(LS_REV)||'',
+      lsHasCloud: lsGet(LS_HAS_CLOUD)||'',
+      lsAppBuild: lsGet('daf_v2_app_build')||'',
+      lastError: last,
+      lastErrorMayBeStale: !!(last&&last.at),
+      url: (typeof location!=='undefined'?String(location.href):'')
+    };
+  };
   window.v2CloudIsReadOnly=function(){return !!_readOnly || !online() || !_tabLeader;};
   window.v2CloudIsTabLeader=function(){return !!_tabLeader;};
   /** Avant Forcer MAJ : stoppe retries sync pour ne pas bloquer le reload (beforeunload). Dirty inchangé. */
@@ -24648,7 +24704,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-09-v2-repair-cloud-integrity-001"></script>
+<script src="./map-clients.js?v=2026-12-09-v2-repair-diag-001"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

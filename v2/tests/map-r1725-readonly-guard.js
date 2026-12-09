@@ -19,7 +19,13 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
 var BUILD = ver.build;
 var CACHE = ver.cache;
-assert(BUILD.indexOf('repair-cloud-integrity') >= 0 || BUILD.indexOf('fix-boot-cloud-err') >= 0 || BUILD.indexOf('fix-r1725') >= 0, 'build lineage');
+assert(
+  BUILD.indexOf('repair-diag') >= 0
+    || BUILD.indexOf('repair-cloud-integrity') >= 0
+    || BUILD.indexOf('fix-boot-cloud-err') >= 0
+    || BUILD.indexOf('fix-r1725') >= 0,
+  'build lineage'
+);
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(ver.build === BUILD && ver.cache === CACHE, 'version.json');
