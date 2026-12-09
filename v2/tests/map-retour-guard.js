@@ -18,8 +18,8 @@ var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-var BUILD = '2026-12-08-v2-retour-map-001';
-var CACHE = 'daf-commercebox-v2-retour-map-2026-12-08-001';
+var BUILD = '2026-12-09-v2-fix-r1725-001';
+var CACHE = 'daf-commercebox-v2-fix-r1725-2026-12-09-001';
 
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');

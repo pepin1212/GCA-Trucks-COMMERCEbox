@@ -866,7 +866,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-08-v2-retour-map-001';
+const APP_BUILD='2026-12-09-v2-fix-r1725-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -11892,18 +11892,23 @@ function applyBackupData(data){
     }catch(err){try{localStorage.removeItem('daf_v2_cloud_apply');}catch(e){}reject(err);}
   });
 }
-function restoreJSON(file){return new Promise(function(resolve){const reader=new FileReader();reader.onload=function(e){try{const data=JSON.parse(e.target.result);openModal('📥 Restaurer',`<p style="font-size:12px;color:var(--text2);">Restaurer la sauvegarde <strong>${escH(data.nom||data.base||'?')}</strong> ?<br><br>Les données actuelles de la base active seront remplacées.<br><br><strong>Important :</strong> après restauration, l’app poussera ce JSON au cloud pour écraser d’éventuelles mauvaises coords.</p>`,[{label:'Annuler',cls:'btn-ghost',action:function(){resolve(false);}},{label:'Restaurer',cls:'btn-primary',action:function(){applyBackupData(data).then(function(){
-        // applyBackupData appelle v2CloudAfterLocalApply (dirty=false). Pour une restauration
-        // manuelle, il FAUT marquer dirty + flush : sinon le prochain pull cloud (pollué) gagne.
+function restoreJSON(file){return new Promise(function(resolve){const reader=new FileReader();reader.onload=function(e){try{const data=JSON.parse(e.target.result);openModal('📥 Restaurer',`<p style="font-size:12px;color:var(--text2);">Restaurer la sauvegarde <strong>${escH(data.nom||data.base||'?')}</strong> ?<br><br>Les données actuelles de la base active seront remplacées.<br><br><strong>Important :</strong> après restauration, l’app enverra ce JSON au cloud (réessai auto si le réseau flanche).</p>`,[{label:'Annuler',cls:'btn-ghost',action:function(){resolve(false);}},{label:'Restaurer',cls:'btn-primary',action:function(){applyBackupData(data).then(function(){
+        // applyBackupData → AfterLocalApply (dirty=false). Restauration manuelle = dirty + push.
+        // Ne pas utiliser flush(true) « à froid » : en cas d’échec réseau iPhone ça coincait
+        // en « hors ligne lecture seule » + « R#### · erreur » alors que le JSON local est bon.
         try{ if(typeof window.v2CloudNoteManualRestore==='function') window.v2CloudNoteManualRestore(); }catch(eN){}
-        var done=function(){ toast('Restauration effectuée (+ sync cloud)'); resolve(true); };
+        var finishOk=function(){ toast('Restauration locale OK — sync cloud en cours'); resolve(true); };
         try{
+          if(typeof window.v2CloudFlushAfterRestore==='function'){
+            Promise.resolve(window.v2CloudFlushAfterRestore()).then(finishOk).catch(finishOk);
+            return;
+          }
           if(typeof window.v2CloudFlush==='function'){
-            Promise.resolve(window.v2CloudFlush(true)).then(done).catch(done);
+            Promise.resolve(window.v2CloudFlush(false)).then(finishOk).catch(finishOk);
             return;
           }
         }catch(eF){}
-        done();
+        finishOk();
       }).catch(function(){toast('Restauration incomplète — la base véhicules n’a peut-être pas été enregistrée');resolve(false);});}}]);}catch(err){toast('Fichier JSON invalide');resolve(false);}};reader.readAsText(file);});}
 function exportBackupJSONDirect(){
   try{
@@ -21638,9 +21643,13 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function doSave(force){
     if(_ejecting)return Promise.resolve();
+    // Déblocage : lecture seule « offline » alors que le réseau est revenu (ex. push restore flaky)
+    if(_readOnly && online() && _tabLeader && _readOnlyReason!=='other-tab'){
+      exitReadOnly();
+    }
     if(_readOnly || !online()){
-      enterReadOnly('offline');
-      if(force)try{toast('Hors ligne — lecture seule');}catch(e){}
+      if(!online())enterReadOnly('offline');
+      if(force)try{toast(_readOnlyReason==='other-tab'?'Autre onglet — lecture seule':'Hors ligne — lecture seule');}catch(e){}
       return Promise.resolve();
     }
     if(_saving){if(force)scheduleRetry();return Promise.resolve();}
@@ -21741,16 +21750,21 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         enterReadOnly('offline');
         return;
       }
-      setSyncStatus('error', (err&&err.message)||'erreur sync', 'R'+localRev()+' · erreur');
+      // Garder dirty : nouvel essai auto. Ne pas basculer lecture seule si on est en ligne.
+      var errMsg=(err&&err.message)||'erreur sync';
+      setSyncStatus('error', errMsg, 'R'+localRev()+' · erreur');
       scheduleRetry();
-      if(force)toast(err&&err.message?err.message:'Sync cloud échouée');
+      if(force)toast(errMsg);
     });
   }
   function scheduleSave(){
     if(lsGet(LS_APPLY)==='1')return;
+    if(_readOnly && online() && _tabLeader && _readOnlyReason!=='other-tab'){
+      exitReadOnly();
+    }
     if(_readOnly || !online()){
-      enterReadOnly('offline');
-      try{toast('Hors ligne — lecture seule');}catch(e){}
+      if(!online())enterReadOnly('offline');
+      try{toast(_readOnlyReason==='other-tab'?'Autre onglet — lecture seule':'Hors ligne — lecture seule');}catch(e){}
       return;
     }
     _localDirty=true;
@@ -22183,10 +22197,18 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     try{deviceId();}catch(e){}
     window.addEventListener('online',function(){
       if(_ejecting)return;
-      // Rester en lecture seule jusqu'à reclaim + pull cloud (évite push stale)
+      // Sortir du RO « offline » tout de suite si on a une restauration dirty à pousser
+      // (évite Alain coincé en « Hors ligne lecture seule » + R#### · erreur après restore).
+      if(_localDirty && _tabLeader && _readOnlyReason!=='other-tab'){
+        exitReadOnly();
+        setSyncStatus('syncing','envoi après restore…','R'+localRev()+' · sync');
+        try{paintBanner();}catch(eD){}
+        flush(false);
+        return;
+      }
+      // Sinon : reclaim verrou + recharger le cloud (gagne) — pas de flush de file locale
       setSyncStatus('syncing','reconnexion…','R'+localRev()+' · sync');
       try{paintBanner();}catch(e){}
-      // 2A/4A : reclaim verrou + recharger le cloud (gagne) — pas de flush de file locale
       if(session())afterAuth();
       else exitReadOnly();
     });
@@ -22373,6 +22395,37 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     _localDirty=true;
     _suppressSaveUntil=0;
     clearTimeout(_timer);
+  };
+  /**
+   * Push après restore JSON : sort de la lecture seule « offline » si le réseau est là,
+   * pousse (dirty), et en cas d’échec garde dirty + réessai — sans coincer Alain en RO.
+   */
+  window.v2CloudFlushAfterRestore=function(){
+    if(online() && _tabLeader && _readOnly && _readOnlyReason!=='other-tab'){
+      exitReadOnly();
+    }
+    if(!online()){
+      enterReadOnly('offline');
+      setSyncStatus('error', 'restauré en local — sync cloud dès le retour réseau', 'R'+localRev()+' · local');
+      try{toast('JSON restauré en local. Dès que le réseau revient, la sync cloud repartira.');}catch(e0){}
+      return Promise.resolve({localOnly:true});
+    }
+    _localDirty=true;
+    _suppressSaveUntil=0;
+    return flush(false).then(function(res){
+      if(_status && _status.state==='error'){
+        scheduleRetry();
+        try{toast('JSON restauré — envoi cloud en échec, nouvel essai automatique');}catch(e1){}
+      }
+      return res||{ok:true};
+    }).catch(function(err){
+      _localDirty=true;
+      scheduleRetry();
+      if(online() && _tabLeader) exitReadOnly();
+      setSyncStatus('error', (err&&err.message)||'sync après restore', 'R'+localRev()+' · erreur');
+      try{toast('JSON restauré en local — sync cloud à réessayer (réseau)');}catch(e2){}
+      return {ok:false, error:err};
+    });
   };
 })();
 </script>
