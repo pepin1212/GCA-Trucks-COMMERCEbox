@@ -14,7 +14,7 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var BUILD = ver.build;
 var CACHE = ver.cache;
-assert(/promote-atomicity|autofill-introuvables/.test(BUILD), 'build lineage');
+assert(/autofill-toutes-fiches|promote-atomicity|autofill-introuvables/.test(BUILD), 'build lineage');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(html.indexOf('function applyAutofillEmptyOnly') >= 0, 'apply empty only');

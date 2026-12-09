@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-promote-atomicity-001",
-  "cache": "daf-commercebox-v2-promote-atomicity-2026-12-09-001",
-  "label": "fix — promote cloud atomique / auto-heal iOS + debounce géocodage"
+  "build": "2026-12-09-v2-autofill-toutes-fiches-001",
+  "cache": "daf-commercebox-v2-autofill-toutes-fiches-2026-12-09-001",
+  "label": "feat — Remplir auto toutes les fiches (Plus), sans dép. forcé, 1 flush cloud"
 }
