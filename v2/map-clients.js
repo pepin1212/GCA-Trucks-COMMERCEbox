@@ -5125,7 +5125,10 @@
     if (fails.length > 80) {
       html += '<div style="font-size:10px;color:var(--text3);padding:6px 0;">Liste limitée à 80 · ' + fails.length + ' au total</div>';
     }
-    html += '<div style="padding:8px 0 4px;"><button type="button" class="btn btn-sm btn-primary" id="map-fail-correct-hint" style="width:100%;">Corriger les adresses — ouvrir la 1re fiche</button></div>';
+    html += '<div style="padding:8px 0 4px;display:flex;flex-direction:column;gap:6px;">'
+      + '<button type="button" class="btn btn-sm btn-primary" id="map-fail-autofill-13" style="width:100%;">Remplir automatiquement les introuvables (Dép. 13)</button>'
+      + '<button type="button" class="btn btn-sm btn-secondary" id="map-fail-correct-hint" style="width:100%;">Corriger les adresses — ouvrir la 1re fiche</button>'
+      + '</div>';
     box.innerHTML = html;
     Array.prototype.forEach.call(box.querySelectorAll('.map-fail-item'), function (btn) {
       btn.onclick = function () {
@@ -5133,6 +5136,13 @@
         if (sk) selectClientFromSheet(sk);
       };
     });
+    var autofillBtn = $('map-fail-autofill-13');
+    if (autofillBtn) {
+      autofillBtn.onclick = function () {
+        if (typeof window.v2AutofillIntrouvablesPrompt === 'function') window.v2AutofillIntrouvablesPrompt();
+        else toast('Fonction remplir auto indisponible — mets à jour l’app');
+      };
+    }
     var correctBtn = $('map-fail-correct-hint');
     if (correctBtn && fails[0] && fails[0].sk) {
       correctBtn.onclick = function () { selectClientFromSheet(fails[0].sk); };

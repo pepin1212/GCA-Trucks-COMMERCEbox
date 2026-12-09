@@ -866,7 +866,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-09-v2-repair-cloud-integrity-001';
+const APP_BUILD='2026-12-09-v2-autofill-introuvables-13-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -11081,6 +11081,367 @@ function fetchAutoFillFromSiret(siret){
   if(!ns||ns.length!==14)return Promise.reject(new Error('SIRET requis (14 chiffres)'));
   return fetchRegistryHit(ns).then(function(hit){return buildAutoFillFromRegistryHit(hit, ns);});
 }
+
+/* ===== Batch « Remplir auto » des introuvables MAP (Dép. 13) =====
+ * Réutilise fetchAutoFillFromSiret / buildAutoFillFromRegistryHit / resolveVilleFromBan.
+ * N’écrit QUE les champs vides. Département 13 forcé seulement si dept vide et CP
+ * n’indique pas un autre département.
+ */
+var AUTOFILL_INTRO_JOB_LS='daf_v2_autofill_introuvables_job';
+var AUTOFILL_INTRO_DELAY_MS=480;
+var _autofillIntroJob=null; // {running, cancel, idx, items, results, startedAt}
+function _fieldEmpty(v){
+  return String(v==null?'':v).trim()==='';
+}
+function _deptFromCpSafe(cp){
+  return deptFromCodePostal(cp)||'';
+}
+/** Points MAP introuvables (site) dédupliqués par sk. */
+function collectIntrouvablesSitePoints(){
+  var pts=[];
+  try{
+    if(typeof window.v2MapCollectPoints==='function')pts=window.v2MapCollectPoints()||[];
+  }catch(e){pts=[];}
+  var bySk=Object.create(null), out=[];
+  for(var i=0;i<pts.length;i++){
+    var p=pts[i];
+    if(!p||p.kind!=='site'||!p.sk)continue;
+    if(!(p.geo&&p.geo.status==='fail'&&p.geo.addrKey===p.addrKey))continue;
+    if(bySk[p.sk])continue;
+    bySk[p.sk]=1;
+    out.push(p);
+  }
+  return out;
+}
+/**
+ * Applique data registre sur client : uniquement champs vides.
+ * forceDept13 : si dept vide et CP n’indique pas un autre dép. → « 13 ».
+ * Retourne {next, filled[], skipped[], flags{deptForced,deptConflict,cpDept}}.
+ */
+function applyAutofillEmptyOnly(client, data, opts){
+  opts=opts||{};
+  var next=Object.assign({}, client||{});
+  var filled=[], skipped=[];
+  var flags={deptForced:false, deptConflict:false, cpDept:'', noSiret:false};
+  data=data||{};
+  var map={
+    adresse:data.adresse,
+    cp:data.cp,
+    ville:data.ville,
+    canton:data.canton,
+    pays:data.pays||'France',
+    vendeur:data.vendeur||(typeof DEFAULT_VENDEUR_GCA!=='undefined'?DEFAULT_VENDEUR_GCA:''),
+    tva:data.tva,
+    nom:data.nom
+  };
+  Object.keys(map).forEach(function(k){
+    var val=map[k];
+    if(val==null||String(val).trim()===''){skipped.push(k+':registre-vide');return;}
+    if(!_fieldEmpty(next[k])){skipped.push(k+':deja-rempli');return;}
+    next[k]=String(val).trim();
+    filled.push(k);
+  });
+  // Contacts sur la fiche (champs client) — seulement si vides
+  [['contactNom',data.contactNom],['contactPrenom',data.contactPrenom]].forEach(function(pair){
+    var k=pair[0], val=pair[1];
+    if(!val||!String(val).trim()){skipped.push(k+':registre-vide');return;}
+    if(!_fieldEmpty(next[k])){skipped.push(k+':deja-rempli');return;}
+    next[k]=String(val).trim();
+    filled.push(k);
+  });
+  // Département 13 — règles strictes
+  var cpDept=_deptFromCpSafe(next.cp||data.cp||'');
+  flags.cpDept=cpDept;
+  if(!_fieldEmpty(next.dept)){
+    skipped.push('dept:deja-rempli');
+  }else if(opts.forceDept13){
+    if(cpDept && cpDept!=='13'){
+      flags.deptConflict=true;
+      skipped.push('dept:cp-hors-13('+cpDept+')');
+    }else{
+      next.dept='13';
+      flags.deptForced=true;
+      filled.push('dept');
+    }
+  }else if(!_fieldEmpty(data.dept)){
+    next.dept=String(data.dept).trim();
+    filled.push('dept');
+  }
+  if(next.ville)next.ville=canonicalizeVilleOnSave(next.ville, next.cp);
+  return {next:next, filled:filled, skipped:skipped, flags:flags};
+}
+function previewAutofillIntrouvables13(){
+  var points=collectIntrouvablesSitePoints();
+  var rows=[], canTry=0, noSiret=0, alreadyFull=0;
+  for(var i=0;i<points.length;i++){
+    var p=points[i];
+    var c=p.client||null;
+    try{
+      if(!c && typeof IDX!=='undefined'&&IDX.cBySite)c=IDX.cBySite[p.sk];
+    }catch(e){}
+    if(!c){
+      try{var all=DB.getClients()||[]; for(var j=0;j<all.length;j++){var sk=all[j].manualKey||all[j].ficheMatchKey||(typeof makeSiteKey==='function'?makeSiteKey(all[j]):''); if(sk===p.sk){c=all[j];break;}}}catch(e2){}
+    }
+    var siret=normSiret(c&&c.siret);
+    var emptyAddr=_fieldEmpty(c&&c.adresse)&&_fieldEmpty(c&&c.cp)&&_fieldEmpty(c&&c.ville);
+    var row={sk:p.sk, nom:(c&&c.nom)||p.label||p.sk, siret:siret||'', hasSiret:!!(siret&&siret.length===14), emptyAddr:emptyAddr, address:p.address||''};
+    if(!row.hasSiret){noSiret++; row.reason='SIRET manquant';}
+    else if(c && !_fieldEmpty(c.adresse) && !_fieldEmpty(c.cp) && !_fieldEmpty(c.ville) && !_fieldEmpty(c.dept)){
+      alreadyFull++; row.reason='champs déjà remplis';
+    }else{canTry++; row.reason='OK à traiter';}
+    rows.push(row);
+  }
+  return {
+    total:points.length,
+    canTry:canTry,
+    noSiret:noSiret,
+    alreadyFull:alreadyFull,
+    forceDept:'13',
+    noteDept:'Le département 13 n’est écrit que s’il est vide. Si le CP indique un autre département (ex. 83), on ne force pas 13 et on le liste.',
+    rows:rows
+  };
+}
+function _saveAutofillJob(job){
+  try{sessionStorage.setItem(AUTOFILL_INTRO_JOB_LS, JSON.stringify({
+    idx:job.idx, startedAt:job.startedAt,
+    results:job.results, queue:job.queue, cancelled:!!job.cancel
+  }));}catch(e){}
+}
+function _loadAutofillJob(){
+  try{return JSON.parse(sessionStorage.getItem(AUTOFILL_INTRO_JOB_LS)||'null');}catch(e){return null;}
+}
+function _clearAutofillJob(){
+  try{sessionStorage.removeItem(AUTOFILL_INTRO_JOB_LS);}catch(e){}
+}
+function _autofillIntroProgressHtml(job){
+  var done=job.idx||0, total=(job.queue&&job.queue.length)||0;
+  var pct=total?Math.round(100*done/total):0;
+  return '<div style="font-size:12px;color:var(--text2);line-height:1.5;">'
+    +'<strong>Remplissage introuvables (Dép. 13)</strong><br>'
+    +'Progression : <strong>'+done+' / '+total+'</strong> ('+pct+'%)'
+    +'<div style="height:8px;background:var(--bg3);border-radius:4px;margin:8px 0;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:var(--daf);"></div></div>'
+    +'<span style="font-size:10px;color:var(--text3);">Tu peux Annuler : l’export JSON de secours reste ton filet. Pas d’écrasement des champs déjà remplis.</span>'
+    +'</div>';
+}
+function _showAutofillProgress(job){
+  try{
+    var host=$('map-fail-list');
+    if(host){
+      var bar=$('map-autofill-progress');
+      if(!bar){
+        bar=document.createElement('div');
+        bar.id='map-autofill-progress';
+        bar.style.cssText='margin:8px 0;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg2);';
+        host.insertBefore(bar, host.firstChild);
+      }
+      bar.innerHTML=_autofillIntroProgressHtml(job)
+        +'<button type="button" class="btn btn-ghost btn-sm" id="map-autofill-cancel" style="width:100%;margin-top:6px;">Annuler le remplissage</button>';
+      var btn=$('map-autofill-cancel');
+      if(btn)btn.onclick=function(){ if(_autofillIntroJob)_autofillIntroJob.cancel=true; toast('Annulation demandée…'); };
+    }
+  }catch(e){}
+}
+function _reportAutofillIntro(results){
+  results=results||[];
+  var filled=0, partial=0, fail=0, deptConflicts=[];
+  results.forEach(function(r){
+    if(r.status==='filled')filled++;
+    else if(r.status==='partial')partial++;
+    else fail++;
+    if(r.flags&&r.flags.deptConflict)deptConflicts.push(r);
+  });
+  var html='<p style="font-size:12px;color:var(--text2);line-height:1.5;">Terminé (ou annulé).<br>'
+    +'<strong>'+filled+'</strong> remplies · <strong>'+partial+'</strong> partielles · <strong>'+fail+'</strong> échecs'
+    +(deptConflicts.length?' · <strong>'+deptConflicts.length+'</strong> CP hors 13 (dept non forcé)':'')
+    +'</p><div style="max-height:220px;overflow:auto;font-size:11px;line-height:1.4;">';
+  results.slice(0,80).forEach(function(r){
+    html+='<div style="border-bottom:1px solid var(--border);padding:4px 0;"><strong>'+escH(r.nom||r.sk)+'</strong> · '
+      +escH(r.status)+(r.reason?' · '+escH(r.reason):'')
+      +(r.filled&&r.filled.length?' · +'+escH(r.filled.join(',')):'')
+      +'</div>';
+  });
+  if(results.length>80)html+='<div style="color:var(--text3);">… '+(results.length-80)+' de plus</div>';
+  html+='</div><p style="font-size:10px;color:var(--text3);margin-top:8px;">Export JSON de secours déjà téléchargé au démarrage. Géocodage relancé seulement pour les fiches modifiées (cache OK conservé).</p>';
+  openModal('Rapport remplissage introuvables', html, [{label:'Fermer',cls:'btn-primary'}]);
+}
+function runAutofillIntrouvables13(opts){
+  opts=opts||{};
+  if(_autofillIntroJob&&_autofillIntroJob.running){
+    toast('Remplissage déjà en cours');
+    return Promise.resolve({busy:true});
+  }
+  if(typeof window.v2AllowLocalWrite==='function'&&!window.v2AllowLocalWrite('autofill-introuvables')){
+    return Promise.resolve({ok:false, reason:'readonly'});
+  }
+  var preview=previewAutofillIntrouvables13();
+  var queue=(preview.rows||[]).filter(function(r){return r.hasSiret;}).map(function(r){return r.sk;});
+  if(opts.resume){
+    var saved=_loadAutofillJob();
+    if(saved&&saved.queue&&saved.queue.length){
+      queue=saved.queue;
+      // keep results
+    }
+  }
+  if(!queue.length){
+    toast('Aucune fiche introuvable avec SIRET à traiter');
+    return Promise.resolve({ok:false, reason:'empty'});
+  }
+  // Export JSON secours
+  try{
+    if(typeof exportBackupJSONFixed==='function')exportBackupJSONFixed();
+    else if(typeof triggerBackupDownload==='function')triggerBackupDownload(true);
+  }catch(eExp){
+    toast('Export secours impossible — remplissage annulé');
+    return Promise.resolve({ok:false, reason:'export-failed'});
+  }
+  var job={
+    running:true, cancel:false, idx:opts.resumeIdx||0, queue:queue,
+    results:(opts.resumeResults)||[], startedAt:Date.now()
+  };
+  if(opts.resume&&_loadAutofillJob()){
+    var s=_loadAutofillJob();
+    job.idx=s.idx||0; job.results=s.results||[]; job.queue=s.queue||queue;
+  }
+  _autofillIntroJob=job;
+  _saveAutofillJob(job);
+  _showAutofillProgress(job);
+
+  function findClientBySk(sk){
+    try{
+      if(typeof IDX!=='undefined'&&IDX.cBySite&&IDX.cBySite[sk])return IDX.cBySite[sk];
+    }catch(e){}
+    try{
+      var all=DB.getClients()||[];
+      for(var i=0;i<all.length;i++){
+        var c=all[i];
+        var k=c.manualKey||c.ficheMatchKey||(typeof makeSiteKey==='function'?makeSiteKey(c):'');
+        if(k===sk)return c;
+      }
+    }catch(e2){}
+    return null;
+  }
+  function step(){
+    if(!_autofillIntroJob||_autofillIntroJob.cancel){
+      job.running=false;
+      _saveAutofillJob(job);
+      finish(true);
+      return;
+    }
+    if(job.idx>=job.queue.length){
+      job.running=false;
+      finish(false);
+      return;
+    }
+    var sk=job.queue[job.idx];
+    var client=findClientBySk(sk);
+    _showAutofillProgress(job);
+    if(!client){
+      job.results.push({sk:sk, nom:sk, status:'fail', reason:'client introuvable', filled:[], flags:{}});
+      job.idx++; _saveAutofillJob(job);
+      setTimeout(step, 40);
+      return;
+    }
+    var siret=normSiret(client.siret);
+    if(!siret||siret.length!==14){
+      job.results.push({sk:sk, nom:client.nom||sk, status:'fail', reason:'SIRET manquant', filled:[], flags:{}});
+      job.idx++; _saveAutofillJob(job);
+      setTimeout(step, 40);
+      return;
+    }
+    fetchAutoFillFromSiret(siret).then(function(data){
+      if(!data)throw new Error('Aucune donnée registre');
+      return resolveVilleFromBan(data.ville||'', data.cp||'').then(function(banVille){
+        if(banVille)data.ville=banVille;
+        else if(data.ville)data.ville=canonicalizeVilleOnSave(data.ville, data.cp);
+        return data;
+      });
+    }).then(function(data){
+      var applied=applyAutofillEmptyOnly(client, data, {forceDept13:true});
+      var next=applied.next;
+      var match=next.ficheMatchKey||ficheMatchKey(next)||sk;
+      var changed=applied.filled.length>0;
+      if(changed){
+        window._v2NotifySource='autofill-introuvables';
+        try{_persistClientFiche(next, match);}finally{window._v2NotifySource='';}
+      }
+      var status= !changed ? 'fail' : (applied.flags.deptConflict || applied.filled.length<2 ? 'partial' : 'filled');
+      if(!changed && applied.flags.deptConflict)status='partial';
+      if(!changed && !applied.filled.length)status='fail';
+      job.results.push({
+        sk:sk, nom:next.nom||client.nom||sk, status:status,
+        reason: !changed ? (applied.flags.deptConflict?'CP hors 13, rien à remplir':'rien à remplir / registre incomplet') : (applied.flags.deptConflict?'rempli sans forcer dept (CP hors 13)':'ok'),
+        filled:applied.filled, skipped:applied.skipped, flags:applied.flags, changed:changed
+      });
+      job.idx++;
+      _saveAutofillJob(job);
+      setTimeout(step, AUTOFILL_INTRO_DELAY_MS);
+    }).catch(function(err){
+      job.results.push({sk:sk, nom:client.nom||sk, status:'fail', reason:(err&&err.message)||'échec registre', filled:[], flags:{}});
+      job.idx++;
+      _saveAutofillJob(job);
+      setTimeout(step, AUTOFILL_INTRO_DELAY_MS);
+    });
+  }
+  function finish(cancelled){
+    _autofillIntroJob=null;
+    var modified=(job.results||[]).filter(function(r){return r.changed;}).map(function(r){return r.sk;});
+    // Géocodage uniquement pour fiches modifiées : invalidate (retire le fail) puis batch soft
+    modified.forEach(function(sk){
+      try{ if(typeof window.v2InvalidateGeoForSite==='function') window.v2InvalidateGeoForSite(sk,{skipAutoSave:true}); }catch(e){}
+    });
+    try{ if(typeof autoSave==='function') autoSave(); }catch(eA){}
+    try{ if(typeof buildIndex==='function') buildIndex(); }catch(eB){}
+    try{
+      if(modified.length && typeof window.v2MapRunGeocode==='function'){
+        setTimeout(function(){ window.v2MapRunGeocode(false); }, 400);
+      }else if(typeof window.v2MapSoftRefresh==='function'){
+        window.v2MapSoftRefresh({regeocode:false});
+      }
+    }catch(eG){}
+    try{
+      var bar=$('map-autofill-progress');
+      if(bar)bar.remove();
+    }catch(eR){}
+    if(!cancelled)_clearAutofillJob();
+    _reportAutofillIntro(job.results);
+    try{toast(cancelled?'Remplissage annulé — rapport disponible':'Remplissage introuvables terminé');}catch(eT){}
+  }
+  setTimeout(step, 200);
+  return Promise.resolve({ok:true, started:true, total:queue.length});
+}
+function promptAutofillIntrouvables13(){
+  if(typeof window.v2AllowLocalWrite==='function'&&!window.v2AllowLocalWrite('autofill-introuvables')){
+    toast('Lecture seule — remplissage impossible');
+    return;
+  }
+  var prev=previewAutofillIntrouvables13();
+  var html='<p style="font-size:12px;color:var(--text2);line-height:1.5;">'
+    +'<strong>'+prev.total+'</strong> adresse(s) introuvable(s) sur la MAP.<br>'
+    +'Avec SIRET (traitables) : <strong>'+prev.canTry+'</strong><br>'
+    +'Sans SIRET : <strong>'+prev.noSiret+'</strong><br>'
+    +'Déjà bien remplies : <strong>'+prev.alreadyFull+'</strong><br><br>'
+    +'<strong>Ce qui sera rempli</strong> (champs <em>vides seulement</em>) : adresse, CP, ville, canton, pays, vendeur, TVA, contacts si vides — via la même API « Remplir auto ».<br>'
+    +'<strong>Département 13</strong> : seulement si le champ dept est vide <em>et</em> le CP n’indique pas un autre département. '
+    +'Sinon : pas d’écrasement, listé dans le rapport.<br><br>'
+    +'Avant écriture : <strong>export JSON de secours automatique</strong>.'
+    +'</p>';
+  if(prev.noSiret){
+    html+='<p style="font-size:11px;color:var(--orange);">Certaines fiches n’ont pas de SIRET — elles seront sautées.</p>';
+  }
+  var resume=_loadAutofillJob();
+  var actions=[
+    {label:'Annuler',cls:'btn-ghost'},
+    {label:'Exporter puis remplir',cls:'btn-primary',action:function(){runAutofillIntrouvables13({});}}
+  ];
+  if(resume&&resume.queue&&resume.idx<resume.queue.length){
+    actions.splice(1,0,{label:'Reprendre ('+resume.idx+'/'+resume.queue.length+')',cls:'btn-secondary',action:function(){runAutofillIntrouvables13({resume:true});}});
+  }
+  openModal('Remplir auto les introuvables (Dép. 13)', html, actions);
+}
+window.v2AutofillIntrouvablesPreview=previewAutofillIntrouvables13;
+window.v2AutofillIntrouvablesPrompt=promptAutofillIntrouvables13;
+window.v2AutofillIntrouvablesRun=runAutofillIntrouvables13;
+window.v2AutofillIntrouvablesCancel=function(){ if(_autofillIntroJob)_autofillIntroJob.cancel=true; };
 function renderCompanyVerificationBox(c,sk){
   var key=companyVerificationKey(c);
   var v=key?getCompanyVerification(key):null;
@@ -24648,7 +25009,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-09-v2-repair-cloud-integrity-001"></script>
+<script src="./map-clients.js?v=2026-12-09-v2-autofill-introuvables-13-001"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){
