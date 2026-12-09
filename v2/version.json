@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-08-v2-retour-map-001",
-  "cache": "daf-commercebox-v2-retour-map-2026-12-08-001",
-  "label": "MAP — retour pré-PDM + gardes géo + restore JSON→cloud"
+  "build": "2026-12-09-v2-fix-r1725-001",
+  "cache": "daf-commercebox-v2-fix-r1725-2026-12-09-001",
+  "label": "fix — R####=révision ; restore JSON ne coince plus en lecture seule"
 }
