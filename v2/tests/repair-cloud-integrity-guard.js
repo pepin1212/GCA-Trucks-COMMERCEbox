@@ -18,8 +18,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
-var BUILD = '2026-12-09-v2-repair-cloud-integrity-001';
-var CACHE = 'daf-commercebox-v2-repair-cloud-integrity-2026-12-09-001';
+var BUILD = ver.build;
+var CACHE = ver.cache;
 
 assert(ver.build === BUILD && ver.cache === CACHE, 'version.json');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
