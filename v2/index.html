@@ -866,7 +866,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-09-v2-autofill-toutes-fiches-001';
+const APP_BUILD='2026-12-09-v2-autofill-ambigus-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -11182,20 +11182,40 @@ function applyAutofillEmptyOnly(client, data, opts){
   if(next.ville)next.ville=canonicalizeVilleOnSave(next.ville, next.cp);
   return {next:next, filled:filled, skipped:skipped, flags:flags};
 }
-/** Homonyme / écart de raison sociale : ne pas appliquer par défaut. */
+/** Formes juridiques / bruit CRM à ignorer dans la comparaison de noms. */
+var AUTOFILL_LEGAL_NOISE=/^(SARL|SAS|SASU|SA|EURL|SCI|SNC|SCA|SCS|SELARL|SELAFA|SELAS|SELCA|EARL|GAEC|GIE|ASSOCIATION|ETS|ETABLISSEMENTS?|STE|STE\.|SOCIETE|SOCIÉTÉ|ENTREPRISE|CIE|COMPANY|CO|FRANCE|GROUPE)$/i;
+function _autofillNormNom(s){
+  var t='';
+  try{ t=typeof norm==='function'?norm(s):String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
+  catch(e){ t=String(s||'').toUpperCase(); }
+  return String(t||'').replace(/[^A-Z0-9]+/g,' ').replace(/\s+/g,' ').trim();
+}
+function _autofillNomTokens(s){
+  return _autofillNormNom(s).split(' ').filter(function(t){
+    return t.length>1 && !AUTOFILL_LEGAL_NOISE.test(t);
+  });
+}
+/**
+ * Écart de raison sociale (info). Avec SIRET 14 chiffres exact, ce n’est PAS un motif
+ * de blocage : le registre est ciblé par SIRET, pas par homonymie de nom.
+ * Retourne {ambiguous:bool, reason, shared}.
+ */
+function assessAutofillNameMatch(localNom, registryNom){
+  var a=_autofillNormNom(localNom), b=_autofillNormNom(registryNom);
+  if(!a || !b)return {ambiguous:false, reason:'nom-absent', shared:0};
+  if(a===b)return {ambiguous:false, reason:'identique', shared:99};
+  if(a.indexOf(b)>=0 || b.indexOf(a)>=0)return {ambiguous:false, reason:'sous-chaine', shared:98};
+  var ta=_autofillNomTokens(localNom), tb=_autofillNomTokens(registryNom);
+  if(!ta.length || !tb.length)return {ambiguous:true, reason:'tokens-vides-apres-forme-juridique', shared:0};
+  var setB=Object.create(null), i, hit=0;
+  for(i=0;i<tb.length;i++)setB[tb[i]]=1;
+  for(i=0;i<ta.length;i++){ if(setB[ta[i]])hit++; }
+  if(hit>=1)return {ambiguous:false, reason:'token-commun', shared:hit};
+  return {ambiguous:true, reason:'aucun-token-commun', shared:0};
+}
+/** @deprecated alias — préférer assessAutofillNameMatch ; true seulement si écart fort. */
 function isAutofillNameAmbiguous(localNom, registryNom){
-  var a='', b='';
-  try{ a=typeof norm==='function'?norm(localNom):String(localNom||'').toLowerCase().replace(/\s+/g,' ').trim(); }catch(e){ a=String(localNom||'').toLowerCase().trim(); }
-  try{ b=typeof norm==='function'?norm(registryNom):String(registryNom||'').toLowerCase().replace(/\s+/g,' ').trim(); }catch(e2){ b=String(registryNom||'').toLowerCase().trim(); }
-  if(!a || !b)return false;
-  if(a===b)return false;
-  if(a.indexOf(b)>=0 || b.indexOf(a)>=0)return false;
-  var ta=a.split(/[^a-z0-9]+/).filter(function(t){return t.length>2;});
-  var tb=b.split(/[^a-z0-9]+/).filter(function(t){return t.length>2;});
-  if(!ta.length || !tb.length)return true;
-  var hit=0, i, j;
-  for(i=0;i<ta.length;i++){ for(j=0;j<tb.length;j++){ if(ta[i]===tb[j]){hit++; break;} } }
-  return hit < 1;
+  return !!assessAutofillNameMatch(localNom, registryNom).ambiguous;
 }
 /** Persistance fiche sans push cloud immédiat (batch autofill). */
 function _persistClientFicheQuiet(c, matchKey){
@@ -11536,7 +11556,7 @@ function previewAutofillAllFiches(){
 function _saveAutofillAllJob(job){
   try{sessionStorage.setItem(AUTOFILL_ALL_JOB_LS, JSON.stringify({
     idx:job.idx, startedAt:job.startedAt, results:job.results, queue:job.queue,
-    ambiguous:job.ambiguous, cancelled:!!job.cancel
+    ambiguous:job.ambiguous, nameWarnings:job.nameWarnings, cancelled:!!job.cancel
   }));}catch(e){}
 }
 function _loadAutofillAllJob(){
@@ -11560,34 +11580,67 @@ function _showAutofillAllProgress(job){
   var done=job.idx||0, total=(job.queue&&job.queue.length)||0;
   var pct=total?Math.round(100*done/total):0;
   host.innerHTML='<div style="font-size:12px;color:var(--text2);line-height:1.45;"><strong>Remplir auto — toutes les fiches</strong><br>'
-    +'Progression : <strong>'+done+' / '+total+'</strong> ('+pct+'%) · ambigus sautés : '+(job.ambiguous?job.ambiguous.length:0)
+    +'Progression : <strong>'+done+' / '+total+'</strong> ('+pct+'%)'
+    +' · noms divergents (appliqués) : '+(job.nameWarnings?job.nameWarnings.length:0)
+    +' · bloqués : '+(job.ambiguous?job.ambiguous.length:0)
     +'<div style="height:8px;background:var(--bg3);border-radius:4px;margin:8px 0;overflow:hidden;"><div style="height:100%;width:'+pct+'%;background:var(--daf);"></div></div>'
-    +'<span style="font-size:10px;color:var(--text3);">Garde l’app ouverte (iPhone). Sync cloud uniquement à la fin. Annuler conserve l’export JSON.</span></div>'
+    +'<span style="font-size:10px;color:var(--text3);">SIRET exact → on remplit même si le nom CRM diffère. Sync cloud à la fin. Garde l’app ouverte.</span></div>'
     +'<button type="button" class="btn btn-ghost btn-sm" id="more-autofill-all-cancel" style="width:100%;margin-top:6px;">Annuler</button>';
   var btn=$('more-autofill-all-cancel');
   if(btn)btn.onclick=function(){ if(_autofillAllJob)_autofillAllJob.cancel=true; toast('Annulation demandée…'); };
+}
+function _countAutofillMotifs(results, ambiguous, nameWarnings){
+  var counts=Object.create(null);
+  function bump(m){ m=String(m||'autre'); counts[m]=(counts[m]||0)+1; }
+  (ambiguous||[]).forEach(function(a){ bump(a.reason||'ambigu-bloque'); });
+  (nameWarnings||[]).forEach(function(w){ bump('nom-divergent-applique-siret'); });
+  (results||[]).forEach(function(r){
+    if(r.status==='skip')return;
+    if(r.flags&&r.flags.deptAmbiguous)bump('dept-laisse-vide-sans-cp');
+    if(r.status==='fail')bump(r.reason||'echec');
+  });
+  return counts;
 }
 function _reportAutofillAll(results, ambiguous, opts){
   opts=opts||{};
   results=results||[];
   ambiguous=ambiguous||[];
-  var filled=0, partial=0, fail=0, modified=[];
+  var nameWarnings=opts.nameWarnings||[];
+  var filled=0, partial=0, fail=0, skip=0, modified=[];
   results.forEach(function(r){
     if(r.status==='filled')filled++;
     else if(r.status==='partial')partial++;
+    else if(r.status==='skip')skip++;
     else fail++;
     if(r.changed)modified.push(r.sk);
   });
+  var motifs=_countAutofillMotifs(results, ambiguous, nameWarnings);
+  var motifKeys=Object.keys(motifs).sort(function(a,b){return motifs[b]-motifs[a];});
   var html='<p style="font-size:12px;color:var(--text2);line-height:1.5;">Terminé'+(opts.cancelled?' (annulé)':'')+'.<br>'
-    +'<strong>'+filled+'</strong> remplies · <strong>'+partial+'</strong> partielles · <strong>'+fail+'</strong> échecs · <strong>'+ambiguous.length+'</strong> ambigus (non appliqués)<br>'
+    +'<strong>'+filled+'</strong> remplies · <strong>'+partial+'</strong> partielles · <strong>'+fail+'</strong> échecs · <strong>'+skip+'</strong> non appliqués<br>'
+    +(nameWarnings.length?'<strong>'+nameWarnings.length+'</strong> noms CRM ≠ registre (quand même appliqués car <em>SIRET exact</em>)<br>':'')
     +'Fiches modifiées : <strong>'+modified.length+'</strong> (géocache invalidée — géocodage <em>non</em> relancé automatiquement).</p>';
+  if(motifKeys.length){
+    html+='<div style="font-size:11px;font-weight:700;margin:8px 0 4px;">Compteurs par motif</div><div style="font-size:11px;line-height:1.45;margin-bottom:8px;">';
+    motifKeys.forEach(function(k){ html+='<div>· <code>'+escH(k)+'</code> : <strong>'+motifs[k]+'</strong></div>'; });
+    html+='</div>';
+  }
   if(ambiguous.length){
-    html+='<div style="font-size:11px;font-weight:700;margin:8px 0 4px;color:var(--orange);">Ambigus / homonymes (non appliqués)</div><div style="max-height:120px;overflow:auto;font-size:11px;">';
+    html+='<div style="font-size:11px;font-weight:700;margin:8px 0 4px;color:var(--orange);">Non appliqués (rares — hors SIRET fiable)</div><div style="max-height:100px;overflow:auto;font-size:11px;">';
     ambiguous.slice(0,40).forEach(function(a){
       html+='<div style="border-bottom:1px solid var(--border);padding:3px 0;">'+escH(a.nom||a.sk)+' · '+escH(a.reason||'ambigu')
         +(a.registryNom?' · registre : '+escH(a.registryNom):'')+'</div>';
     });
     if(ambiguous.length>40)html+='<div style="color:var(--text3);">… '+(ambiguous.length-40)+' de plus</div>';
+    html+='</div>';
+  }
+  if(nameWarnings.length){
+    html+='<div style="font-size:11px;font-weight:700;margin:8px 0 4px;color:var(--text2);">Noms divergents mais appliqués (SIRET 14 chiffres)</div><div style="max-height:120px;overflow:auto;font-size:11px;">';
+    nameWarnings.slice(0,50).forEach(function(w){
+      html+='<div style="border-bottom:1px solid var(--border);padding:3px 0;"><strong>'+escH(w.nom||w.sk)+'</strong> → '+escH(w.registryNom||'?')
+        +' · '+escH(w.matchReason||'')+'</div>';
+    });
+    if(nameWarnings.length>50)html+='<div style="color:var(--text3);">… '+(nameWarnings.length-50)+' de plus</div>';
     html+='</div>';
   }
   html+='<div style="max-height:160px;overflow:auto;font-size:11px;margin-top:8px;">';
@@ -11637,11 +11690,14 @@ function runAutofillAllFiches(opts){
     return Promise.resolve({ok:false, reason:'export-failed'});
   }
   var job={
-    running:true, cancel:false, idx:0, queue:queue, results:[], ambiguous:[], startedAt:Date.now()
+    running:true, cancel:false, idx:0, queue:queue, results:[], ambiguous:[], nameWarnings:[], startedAt:Date.now()
   };
   if(opts.resume){
     var s=_loadAutofillAllJob();
-    if(s){ job.idx=s.idx||0; job.results=s.results||[]; job.ambiguous=s.ambiguous||[]; job.queue=s.queue||queue; }
+    if(s){
+      job.idx=s.idx||0; job.results=s.results||[]; job.ambiguous=s.ambiguous||[];
+      job.nameWarnings=s.nameWarnings||[]; job.queue=s.queue||queue;
+    }
   }
   _autofillAllJob=job;
   _saveAutofillAllJob(job);
@@ -11673,16 +11729,20 @@ function runAutofillAllFiches(opts){
     }
     fetchAutoFillFromSiret(siret).then(function(data){
       if(!data)throw new Error('Aucune donnée registre');
-      if(isAutofillNameAmbiguous(client.nom, data.nom)){
-        job.ambiguous.push({sk:sk, nom:client.nom||sk, registryNom:data.nom||'', reason:'homonyme / nom divergent', siret:siret});
-        job.results.push({sk:sk, nom:client.nom||sk, status:'skip', reason:'ambigu — non appliqué', filled:[], changed:false, flags:{ambiguous:true}});
-        job.idx++; _saveAutofillAllJob(job);
-        setTimeout(step, delayForIdx(job.idx));
-        return null;
+      // SIRET 14 chiffres = établissement unique : ne PAS bloquer sur le nom CRM
+      // (souvent enseigne / abréviation ≠ raison sociale officielle).
+      var nameAssess=assessAutofillNameMatch(client.nom, data.nom);
+      if(nameAssess.ambiguous){
+        if(!job.nameWarnings)job.nameWarnings=[];
+        job.nameWarnings.push({
+          sk:sk, nom:client.nom||sk, registryNom:data.nom||'',
+          reason:'nom-divergent-applique-siret', matchReason:nameAssess.reason, siret:siret
+        });
       }
       return resolveVilleFromBan(data.ville||'', data.cp||'').then(function(banVille){
         if(banVille)data.ville=banVille;
         else if(data.ville)data.ville=canonicalizeVilleOnSave(data.ville, data.cp);
+        data.__nameAssess=nameAssess;
         return data;
       });
     }).then(function(data){
@@ -11693,12 +11753,17 @@ function runAutofillAllFiches(opts){
       var changed=applied.filled.length>0;
       if(changed)_persistClientFicheQuiet(next, match);
       var status=!changed?'fail':(applied.flags.deptAmbiguous||applied.filled.length<2?'partial':'filled');
+      var reason=!changed?'rien à remplir':(applied.flags.deptAmbiguous?'rempli (dept laissé vide — sans CP)':'ok');
+      if(data.__nameAssess&&data.__nameAssess.ambiguous){
+        reason=(reason==='ok'?'ok':'')+(reason&&reason!=='ok'?reason+' · ':'')+'nom CRM≠registre (SIRET OK)';
+      }
       job.results.push({
-        sk:sk, nom:next.nom||client.nom||sk, status:status,
-        reason:!changed?'rien à remplir':(applied.flags.deptAmbiguous?'rempli (dept laissé vide — sans CP)':'ok'),
-        filled:applied.filled, skipped:applied.skipped, flags:applied.flags, changed:changed
+        sk:sk, nom:next.nom||client.nom||sk, status:status, reason:reason,
+        filled:applied.filled, skipped:applied.skipped, flags:applied.flags, changed:changed,
+        nameAssess:data.__nameAssess||null
       });
       job.idx++;
+      _showAutofillAllProgress(job);
       _saveAutofillAllJob(job);
       setTimeout(step, delayForIdx(job.idx));
     }).catch(function(err){
@@ -11732,7 +11797,7 @@ function runAutofillAllFiches(opts){
       if(bar)bar.innerHTML='<div style="font-size:11px;color:var(--text3);">Dernier lot terminé — voir le rapport.</div>';
     }catch(eR){}
     if(!cancelled)_clearAutofillAllJob();
-    _reportAutofillAll(job.results, job.ambiguous, {cancelled:cancelled});
+    _reportAutofillAll(job.results, job.ambiguous, {cancelled:cancelled, nameWarnings:job.nameWarnings||[]});
     try{toast(cancelled?'Remplissage annulé':'Remplir auto toutes fiches terminé');}catch(eT){}
   }
   setTimeout(step, 200);
@@ -11749,7 +11814,8 @@ function promptAutofillAllFiches(){
     +'Avec SIRET + champs vides : <strong>'+prev.canTry+'</strong><br>'
     +'Sans SIRET : <strong>'+prev.noSiret+'</strong><br>'
     +'Déjà complètes : <strong>'+prev.alreadyFull+'</strong><br><br>'
-    +'<strong>Règles</strong> : même « Remplir auto » (registre + BAN) · champs <em>vides seulement</em> · <strong>aucun département forcé</strong> (dept seulement si CP connu) · homonymes listés et <em>non appliqués</em>.<br>'
+    +'<strong>Règles</strong> : même « Remplir auto » (registre + BAN) · champs <em>vides seulement</em> · <strong>aucun département forcé</strong> (dept seulement si CP connu).<br>'
+    +'<strong>SIRET exact (14 chiffres)</strong> : on applique même si le nom CRM ≠ raison sociale (listé en avertissement, pas bloqué).<br>'
     +'Lots avec pause · export JSON avant · <strong>un seul envoi cloud à la fin</strong> · géocodage invalidé pour les modifiées, relance seulement si tu confirmes.</p>';
   var resume=_loadAutofillAllJob();
   var actions=[
@@ -25606,7 +25672,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-09-v2-autofill-toutes-fiches-001"></script>
+<script src="./map-clients.js?v=2026-12-09-v2-autofill-ambigus-001"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

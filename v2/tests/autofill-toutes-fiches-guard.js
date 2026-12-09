@@ -13,7 +13,7 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var BUILD = ver.build;
 var CACHE = ver.cache;
-assert(/autofill-toutes-fiches/.test(BUILD), 'build lineage');
+assert(/autofill-ambigus|autofill-toutes-fiches/.test(BUILD), 'build lineage');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(html.indexOf('function promptAutofillAllFiches') >= 0, 'prompt all');
@@ -70,8 +70,9 @@ assert(html.indexOf('function promptAutofillIntrouvables13') >= 0, 'introuvables
   assert(b.flags.deptAmbiguous && b.next.dept === '', 'pas de dept registre seul');
   var c = applyAutofillEmptyOnly({ adresse: 'déjà', cp: '', ville: '', dept: '' }, { adresse: 'autre', cp: '13001', ville: 'Marseille' }, { knownDeptOnly: true });
   assert(c.next.adresse === 'déjà', 'no overwrite');
-  assert(isAutofillNameAmbiguous('ACME TRANSPORT', 'TOTALEMENT AUTRE SARL'), 'homonyme détecté');
+  assert(isAutofillNameAmbiguous('ACME TRANSPORT', 'TOTALEMENT AUTRE SARL'), 'écart fort détecté');
   assert(!isAutofillNameAmbiguous('ACME TRANSPORT', 'ACME TRANSPORT LYON'), 'sous-chaîne ok');
+  assert(!isAutofillNameAmbiguous('ACME', 'ACME SARL'), 'forme juridique ignorée via sous-chaine');
 })();
 
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');

@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-autofill-toutes-fiches-001",
-  "cache": "daf-commercebox-v2-autofill-toutes-fiches-2026-12-09-001",
-  "label": "feat — Remplir auto toutes les fiches (Plus), sans dép. forcé, 1 flush cloud"
+  "build": "2026-12-09-v2-autofill-ambigus-001",
+  "cache": "daf-commercebox-v2-autofill-ambigus-2026-12-09-001",
+  "label": "fix — autofill: SIRET exact ne bloque plus sur nom divergent + motifs rapport"
 }
