@@ -11,7 +11,7 @@ import os from 'os';
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
 const BASE = process.env.FORCE_UPDATE_RO_BASE || 'http://127.0.0.1:8796';
-const BUILD = '2026-12-09-v2-force-update-ro-001';
+const BUILD = JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).build;
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'force-update-ro-'));
 
 function assert(cond, msg) {
@@ -84,7 +84,7 @@ async function run() {
     window.__forceModalOpened = false;
     const _open = window.openModal;
     // openModal is not on window — patch via dafShowUpdateBanner path
-    dafShowUpdateBanner({ remoteBuild: '2026-12-09-v2-force-update-ro-001' });
+    dafShowUpdateBanner({ remoteBuild: BUILD });
   });
   const modal = await page.evaluate(() => {
     const btn = document.getElementById('v2-update-reload');
