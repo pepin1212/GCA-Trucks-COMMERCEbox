@@ -23,7 +23,7 @@ var BUILD = ver.build;
 var CACHE = ver.cache;
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
-assert(/promote-atomicity|autofill-introuvables|repair-cloud-integrity/.test(BUILD), 'build lineage');
+assert(/autofill-toutes-fiches|promote-atomicity|autofill-introuvables|repair-cloud-integrity/.test(BUILD), 'build lineage');
 
 // Correctifs présents
 assert(html.indexOf('function healIncompletePromote') >= 0, 'healIncompletePromote');
