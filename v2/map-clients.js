@@ -188,12 +188,15 @@
     clearTimeout(GEO_SAVE_TIMER);
     GEO_SAVE_TIMER = setTimeout(function () {
       if (isReadOnly()) return;
-      flushGeoPersist(true);
+      // Pendant le géocodage : flush local uniquement (IDB/clients).
+      // Un seul push cloud en fin de lot (évite CAS méta + promote interrompu en rafale).
+      flushGeoPersist(!!MAP_STATE.geocodeBusy ? false : true);
     }, 900);
   }
   function endGeoWriteSession() {
     clearTimeout(GEO_SAVE_TIMER);
     GEO_SAVE_TIMER = null;
+    // Un seul flush cloud en fin de session géocode
     flushGeoPersist(true);
   }
 

@@ -866,7 +866,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-09-v2-autofill-introuvables-13-001';
+const APP_BUILD='2026-12-09-v2-promote-atomicity-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -8129,7 +8129,7 @@ function bindEvents(){
           +(last.code?' · code '+escH(String(last.code)):'')
           +(last.phase?' · phase '+escH(String(last.phase)):'')
           +(last.at?'<br><span style="opacity:.75">'+escH(String(last.at))+'</span>':'')
-          +'<br><span style="opacity:.75">Aussi dans la console : [COMMERCEbox cloud]</span></div>';
+          +'</div>';
       }
     }catch(eErr){}
     var dirtyHint='';
@@ -8139,14 +8139,17 @@ function bindEvents(){
       }
     }catch(eD){}
     var actions=[
-      {label:'Forcer sync cloud',cls:'btn-primary',action:function(){if(typeof window.v2CloudFlush==='function')window.v2CloudFlush(true);}},
+      {label:integrity?'Réparer le cloud maintenant':'Forcer sync cloud',cls:'btn-primary',action:function(){
+        if(integrity && typeof window.v2CloudPromptRepairWithLocal==='function')window.v2CloudPromptRepairWithLocal();
+        else if(typeof window.v2CloudFlush==='function')window.v2CloudFlush(true);
+      }},
       {label:'Exporter JSON secours',cls:'btn-secondary',action:function(){if(typeof exportBackupJSONFixed==='function')exportBackupJSONFixed();else if(typeof triggerBackupDownload==='function')triggerBackupDownload();}},
       {label:integrity?'Réparer le cloud (intégrité)':'Réparer le cloud (local → cloud)',cls:'btn-secondary',action:function(){
         if(typeof window.v2CloudPromptRepairWithLocal==='function')window.v2CloudPromptRepairWithLocal();
       }},
       {label:'Fermer',cls:'btn-ghost'}
     ];
-    openModal('☁ Sync cloud + secours JSON',dirtyHint+errHtml+'<p style="font-size:12px;color:var(--text2);line-height:1.5;">Cloud-first : au démarrage le cloud est chargé avant affichage (sauf dirty local). Chaque <strong>modification</strong> part vers le cloud (~1,2 s). Sans modification, « Forcer sync » <strong>recharge le cloud</strong>. Hors ligne = lecture seule. Un seul appareil actif. Si erreur d’intégrité : utilise « Réparer le cloud » (export auto + écriture locale vérifiée).</p>',actions);
+    openModal('☁ Sync cloud + secours JSON',dirtyHint+errHtml+'<p style="font-size:12px;color:var(--text2);line-height:1.5;">Sur iPhone : garde l’app ouverte pendant la sync / le géocodage (évite écran verrouillé et bascule WhatsApp). Si erreur d’intégrité : touche <strong>Réparer le cloud</strong> (export auto + écriture locale vérifiée) — pas besoin d’ordinateur. Un seul appareil actif.</p>',actions);
   });
   window.addEventListener('beforeunload',function(e){
     try{ if(window.__dafAllowUnloadForUpdate) return; }catch(eAllow){}
@@ -22047,6 +22050,150 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       method:'DELETE',token:token,prefer:'return=minimal'
     }).catch(function(){return null;});
   }
+  function fetchAllPartsRows(token, uid){
+    return api('/rest/v1/v2_parts?select=idx,data&user_id=eq.'+encodeURIComponent(uid)+'&order=idx.asc',{token:token}).then(function(rows){
+      return rows||[];
+    });
+  }
+  function parsePartsRows(rows, opts){
+    opts=opts||{};
+    var minIdx=opts.minIdx!=null?opts.minIdx:0;
+    var maxIdx=opts.maxIdx!=null?opts.maxIdx:PARTS_STAGING_BASE;
+    var filtered=(rows||[]).filter(function(p){
+      var i=Number(p.idx);
+      return i>=minIdx && i<maxIdx;
+    });
+    filtered.sort(function(a,b){return Number(a.idx)-Number(b.idx);});
+    if(opts.expectCount!=null && filtered.length!==Number(opts.expectCount)){
+      var e=new Error('Snapshot cloud incomplet');
+      e.code='PARTS_INCOMPLETE';
+      throw e;
+    }
+    var str=''; filtered.forEach(function(p){str+=p.data||'';});
+    if(!str)return null;
+    var data;
+    try{data=JSON.parse(str);}catch(eParse){
+      var e2=new Error('Payload cloud JSON invalide (snapshot mixte?)');
+      e2.code='PARTS_JSON';
+      throw e2;
+    }
+    if(!data||!Array.isArray(data.clients)){
+      var e3=new Error('Payload cloud illisible');
+      e3.code='PARTS_ILLISIBLE';
+      throw e3;
+    }
+    return data;
+  }
+  function writePartsChunks(token, uid, chunks, baseIdx){
+    var chain=Promise.resolve();
+    (chunks||[]).forEach(function(part,idx){
+      chain=chain.then(function(){
+        return api('/rest/v1/v2_parts?on_conflict=user_id,idx',{
+          method:'POST',token:token,
+          prefer:'resolution=merge-duplicates,return=minimal',
+          body:{user_id:uid,idx:baseIdx+idx,data:part}
+        });
+      });
+    });
+    return chain;
+  }
+  function promoteChunksToLive(token, uid, chunks){
+    return writePartsChunks(token, uid, chunks, 0).then(function(){
+      return api('/rest/v1/v2_parts?user_id=eq.'+encodeURIComponent(uid)+'&idx=gte.'+chunks.length+'&idx=lt.'+PARTS_STAGING_BASE,{
+        method:'DELETE',token:token,prefer:'return=minimal'
+      }).catch(function(){return null;});
+    });
+  }
+  function chunkPayloadForRev(data, rev){
+    var payload=Object.assign({}, data, {__v2CloudRev:rev, __v2CloudParts:0});
+    var str=JSON.stringify(payload);
+    var chunks=[], i; for(i=0;i<str.length;i+=CHUNK)chunks.push(str.slice(i,i+CHUNK));
+    if(!chunks.length)chunks.push('');
+    payload.__v2CloudParts=chunks.length;
+    str=JSON.stringify(payload);
+    chunks=[]; for(i=0;i<str.length;i+=CHUNK)chunks.push(str.slice(i,i+CHUNK));
+    if(!chunks.length)chunks.push('');
+    return {payload:payload, chunks:chunks, rev:rev};
+  }
+  /**
+   * Cause R1805→1806 : CAS méta OK puis promote staging→live coupé (iOS arrière-plan / réseau).
+   * Si staging contient encore __v2CloudRev === meta.revision → terminer le promote sans bump.
+   */
+  function healIncompletePromote(token, uid, meta){
+    var metaRev=Number(meta&&meta.revision||0)||0;
+    if(!metaRev)return Promise.resolve({healed:false, reason:'no-meta'});
+    return fetchAllPartsRows(token, uid).then(function(rows){
+      var stagingRows=(rows||[]).filter(function(p){return Number(p.idx)>=PARTS_STAGING_BASE;});
+      stagingRows.sort(function(a,b){return Number(a.idx)-Number(b.idx);});
+      if(!stagingRows.length)return {healed:false, reason:'no-staging'};
+      var staging=parsePartsRows(stagingRows, {minIdx:PARTS_STAGING_BASE, maxIdx:PARTS_STAGING_BASE+100000});
+      if(!staging || staging.__v2CloudRev==null)return {healed:false, reason:'no-staging'};
+      if(Number(staging.__v2CloudRev)!==metaRev)return {healed:false, reason:'staging-rev-mismatch', stagingRev:Number(staging.__v2CloudRev), metaRev:metaRev};
+      // Recopie les chunks staging tels quels → live (pas de re-découpe)
+      var rawChunks=stagingRows.map(function(p){return p.data||'';});
+      return promoteChunksToLive(token, uid, rawChunks).then(function(){
+        return cleanStagingParts(token, uid);
+      }).then(function(){
+        return verifyCloudReadable(token, uid);
+      }).then(function(verified){
+        _cloudRev=metaRev;
+        lsSet(LS_REV,String(metaRev));
+        lsSet(LS_LAST_OK,new Date().toISOString());
+        lsSet(LS_HAS_CLOUD,'1');
+        return {healed:true, via:'promote-staging', revision:metaRev, verified:verified};
+      });
+    }).catch(function(err){
+      return {healed:false, reason:'heal-promote-error', error:err};
+    });
+  }
+  /**
+   * Si live parts = meta-1 et local sain : réécrit les parts à meta.revision (pas de nouveau bump),
+   * sans pull. Cas typique iPhone : méta à N+1, live encore N, staging déjà purgé / perdu.
+   */
+  function rewriteLivePartsToMetaRev(token, uid, data, metaRev){
+    if(isDataEmpty(data)){
+      var err=new Error('REFUSE_EMPTY_OVERWRITE');
+      err.code='REFUSE_EMPTY_OVERWRITE';
+      return Promise.reject(err);
+    }
+    var packed=chunkPayloadForRev(data, metaRev);
+    return writePartsChunks(token, uid, packed.chunks, PARTS_STAGING_BASE).then(function(){
+      return promoteChunksToLive(token, uid, packed.chunks);
+    }).then(function(){
+      return cleanStagingParts(token, uid);
+    }).then(function(){
+      // Aligner meta.parts si besoin (sans changer revision)
+      return api('/rest/v1/v2_store?user_id=eq.'+encodeURIComponent(uid)+'&revision=eq.'+encodeURIComponent(String(metaRev)),{
+        method:'PATCH',token:token,
+        prefer:'return=minimal',
+        body:{parts:packed.chunks.length, updated_at:new Date().toISOString(), device:deviceName()}
+      }).catch(function(){return null;});
+    }).then(function(){
+      return verifyCloudReadable(token, uid);
+    }).then(function(verified){
+      _cloudRev=metaRev;
+      lsSet(LS_REV,String(metaRev));
+      lsSet(LS_LAST_OK,new Date().toISOString());
+      lsSet(LS_HAS_CLOUD,'1');
+      return {healed:true, via:'rewrite-parts', revision:metaRev, verified:verified};
+    });
+  }
+  function healCloudIntegrity(token, uid, meta, localData){
+    var metaRev=Number(meta&&meta.revision||0)||0;
+    return healIncompletePromote(token, uid, meta).then(function(r1){
+      if(r1&&r1.healed)return r1;
+      return fetchAllPartsRows(token, uid).then(function(rows){
+        var live=null;
+        try{live=parsePartsRows(rows, {minIdx:0, maxIdx:PARTS_STAGING_BASE});}catch(e){live=null;}
+        var partRev=live&&live.__v2CloudRev!=null?Number(live.__v2CloudRev):null;
+        var dirty=!!_localDirty || lsGet(LS_LOCAL_DIRTY)==='1';
+        if(partRev!=null && metaRev===partRev+1 && dirty && localData && !isDataEmpty(localData)){
+          return rewriteLivePartsToMetaRev(token, uid, localData, metaRev);
+        }
+        return {healed:false, reason:'no-heal-path', partRev:partRev, metaRev:metaRev, dirty:dirty, promoteAttempt:r1};
+      });
+    });
+  }
   /** Relecture seule : meta + parts + intégrité — n’applique rien en local. */
   function verifyCloudReadable(token, uid){
     return loadMeta(token, uid).then(function(meta){
@@ -22067,22 +22214,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     });
   }
   function loadPayload(token, uid, parts){
-    return api('/rest/v1/v2_parts?select=idx,data&user_id=eq.'+encodeURIComponent(uid)+'&order=idx.asc',{token:token}).then(function(rows){
-      rows=rows||[];
-      // Ne lire que les parts live (idx < STAGING) — ignore staging éventuel
-      var live=(rows||[]).filter(function(p){return Number(p.idx)<PARTS_STAGING_BASE;});
-      live.sort(function(a,b){return Number(a.idx)-Number(b.idx);});
-      if(parts!=null && live.length!==Number(parts))throw new Error('Snapshot cloud incomplet');
-      var str=''; live.forEach(function(p){str+=p.data||'';});
-      if(!str)return null;
-      var data;
-      try{data=JSON.parse(str);}catch(eParse){throw new Error('Payload cloud JSON invalide (snapshot mixte?)');}
-      if(!data||!Array.isArray(data.clients))throw new Error('Payload cloud illisible');
-      // Intégrité : la révision embarquée doit matcher la méta (évite parts réécrites avant CAS)
-      if(data.__v2CloudRev!=null){
-        // meta.revision is checked by caller via verify after loadMeta; stash for caller
-        data.__v2IntegrityOk=true;
-      }
+    return fetchAllPartsRows(token, uid).then(function(rows){
+      var data=parsePartsRows(rows, {minIdx:0, maxIdx:PARTS_STAGING_BASE, expectCount:parts});
+      if(data&&data.__v2CloudRev!=null)data.__v2IntegrityOk=true;
       return data;
     });
   }
@@ -22106,29 +22240,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       ? (Number(opts.baseRev)||0)
       : Math.max(localRev(), Number((opts.meta&&opts.meta.revision)||0)||0);
     var rev=baseRev+1;
-    var payload=Object.assign({}, data, {__v2CloudRev:rev, __v2CloudParts:0});
-    var str=JSON.stringify(payload);
-    var chunks=[], i; for(i=0;i<str.length;i+=CHUNK)chunks.push(str.slice(i,i+CHUNK));
-    if(!chunks.length)chunks.push('');
-    payload.__v2CloudParts=chunks.length;
-    // Recalcule avec parts count exact
-    str=JSON.stringify(payload);
-    chunks=[]; for(i=0;i<str.length;i+=CHUNK)chunks.push(str.slice(i,i+CHUNK));
-    if(!chunks.length)chunks.push('');
+    var packed=chunkPayloadForRev(data, rev);
+    var chunks=packed.chunks;
     var c=countsOf(data);
-    var chain=Promise.resolve();
     // 1) Staging d'abord (live intact si coupure / conflit CAS)
-    chunks.forEach(function(part,idx){
-      chain=chain.then(function(){
-        return api('/rest/v1/v2_parts?on_conflict=user_id,idx',{
-          method:'POST',token:token,
-          prefer:'resolution=merge-duplicates,return=minimal',
-          body:{user_id:uid,idx:PARTS_STAGING_BASE+idx,data:part}
-        });
-      });
-    });
-    // 2) CAS méta (live encore ancien ; lecteurs avec __v2CloudRev refusent le mismatch)
-    return chain.then(function(){
+    return writePartsChunks(token, uid, chunks, PARTS_STAGING_BASE).then(function(){
+      // 2) CAS méta (live encore ancien ; lecteurs avec __v2CloudRev refusent le mismatch)
       var body={user_id:uid,device:deviceName(),clients:c.clients,vehicles:c.vehicles,parts:chunks.length,revision:rev,updated_at:new Date().toISOString()};
       if(migratedAt)body.migrated_at=migratedAt;
       else if(lsGet(LS_MIGRATED))body.migrated_at=lsGet(LS_MIGRATED);
@@ -22136,7 +22253,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         var current=Number(metaNow&&metaNow.revision||0)||0;
         if(metaNow && current!==baseRev){
           // Nettoyer staging orphelin avant de remonter le conflit
-          return api('/rest/v1/v2_parts?user_id=eq.'+encodeURIComponent(uid)+'&idx=gte.'+PARTS_STAGING_BASE,{method:'DELETE',token:token,prefer:'return=minimal'}).catch(function(){return null;}).then(function(){
+          return cleanStagingParts(token, uid).then(function(){
             var conflict=new Error('REV_CONFLICT');
             conflict.code='REV_CONFLICT';
             conflict.meta=metaNow;
@@ -22164,23 +22281,35 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         });
       });
     }).then(function(){
-      // 3) Promouvoir staging → live
-      var copy=Promise.resolve();
-      chunks.forEach(function(part,idx){
-        copy=copy.then(function(){
-          return api('/rest/v1/v2_parts?on_conflict=user_id,idx',{
-            method:'POST',token:token,
-            prefer:'resolution=merge-duplicates,return=minimal',
-            body:{user_id:uid,idx:idx,data:part}
+      // 3) Promouvoir staging → live (réessais : iOS coupe souvent ici)
+      function tryPromote(attempt){
+        return promoteChunksToLive(token, uid, chunks).catch(function(err){
+          if(attempt>=2){
+            var pe=new Error('PROMOTE_INCOMPLETE (méta déjà à R'+rev+' — staging conservé pour auto-réparation)');
+            pe.code='PROMOTE_INCOMPLETE';
+            pe.targetRev=rev;
+            pe.cause=err;
+            throw pe;
+          }
+          return new Promise(function(resolve){setTimeout(resolve, 400*(attempt+1));}).then(function(){
+            return tryPromote(attempt+1);
           });
         });
+      }
+      return tryPromote(0);
+    }).then(function(){
+      // 4) Nettoyer staging seulement après promote OK
+      return cleanStagingParts(token, uid);
+    }).then(function(){
+      // 5) Vérifier lisibilité avant de considérer le push réussi (sinon heal au prochain cycle)
+      return verifyCloudReadable(token, uid).catch(function(verr){
+        // Méta déjà avancée : laisser staging si encore là ; signaler pour heal
+        var pe=new Error('PROMOTE_INCOMPLETE (vérif échouée après promote)');
+        pe.code='PROMOTE_INCOMPLETE';
+        pe.targetRev=rev;
+        pe.cause=verr;
+        throw pe;
       });
-      return copy;
-    }).then(function(){
-      return api('/rest/v1/v2_parts?user_id=eq.'+encodeURIComponent(uid)+'&idx=gte.'+chunks.length+'&idx=lt.'+PARTS_STAGING_BASE,{method:'DELETE',token:token,prefer:'return=minimal'}).catch(function(){return null;});
-    }).then(function(){
-      // 4) Nettoyer staging
-      return api('/rest/v1/v2_parts?user_id=eq.'+encodeURIComponent(uid)+'&idx=gte.'+PARTS_STAGING_BASE,{method:'DELETE',token:token,prefer:'return=minimal'}).catch(function(){return null;});
     }).then(function(){
       _cloudRev=rev;
       lsSet(LS_REV,String(rev));
@@ -22230,12 +22359,35 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
             throw new Error('DEVICE_LOCK');
           }
           var cloudRev=Number(meta&&meta.revision||0)||0;
-          // 4A — si le cloud a avancé sans nous, il gagne : pull, pas push
+          // Cloud en avance : d’abord tenter auto-réparation d’un promote iOS interrompu
           if(cloudHasSnapshot(meta) && cloudRev>localRev()){
-            setSyncStatus('behind','en retard','R'+cloudRev+' · en retard');
-            return pullCloudAlways(s.access_token, uid, meta).then(function(){
-              refreshUiAfterCloudPull();
-              return {pulled:true};
+            setSyncStatus('syncing','vérif intégrité cloud…','R'+cloudRev+' · Sync…');
+            return healCloudIntegrity(s.access_token, uid, meta, data).then(function(heal){
+              if(heal&&heal.healed){
+                clearLocalDirtyPersist();
+                setSyncStatus('ok','cloud auto-réparé','R'+(_cloudRev||cloudRev)+' · réparé');
+                try{toast('Cloud auto-réparé (écriture interrompue)');}catch(eT){}
+                return {healed:true, via:heal.via};
+              }
+              // Dirty local : JAMAIS pull écrasant — pousser / réécrire
+              if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
+                if(!isDataEmpty(data)){
+                  markLocalDirtyPersist();
+                  return upsertCloud(s.access_token, uid, data, null, {meta:meta, baseRev:cloudRev}).then(function(){
+                    clearLocalDirtyPersist();
+                    return {pulled:false, repairedAhead:true};
+                  });
+                }
+                rememberCloudError({code:'CLOUD_INTEGRITY_MISMATCH', message:'Cloud en avance + local dirty vide — pas de pull'}, 'push-ahead-dirty');
+                setSyncStatus('error','cloud en avance — local dirty conservé (pas de pull)','R'+localRev()+' · intégrité');
+                return {pulled:false, keptLocal:true};
+              }
+              // Pas dirty : pull classique (cloud gagne)
+              setSyncStatus('behind','en retard','R'+cloudRev+' · en retard');
+              return pullCloudAlways(s.access_token, uid, meta).then(function(){
+                refreshUiAfterCloudPull();
+                return {pulled:true};
+              });
             });
           }
           // 3A — refuse empty overwrite (aussi dans upsertCloud)
@@ -22261,6 +22413,21 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
             clearLocalDirtyPersist();
             return {pulled:false};
           }).catch(function(err){
+            if(err&&err.code==='PROMOTE_INCOMPLETE'){
+              // Méta déjà N+1, staging peut encore être là — heal sans pull
+              rememberCloudError(err, 'promote-incomplete');
+              return loadMeta(s.access_token, uid).then(function(m2){
+                return healCloudIntegrity(s.access_token, uid, m2||meta, data).then(function(heal){
+                  if(heal&&heal.healed){
+                    clearLocalDirtyPersist();
+                    return {healed:true, via:heal.via};
+                  }
+                  markLocalDirtyPersist();
+                  setSyncStatus('error','écriture cloud interrompue — local conservé','R'+localRev()+' · promote');
+                  throw err;
+                });
+              });
+            }
             if(err&&err.code==='REV_CONFLICT'){
               // Ne pas pull-écraser si restore local dirty non poussé
               if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
@@ -22292,6 +22459,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       if(res&&res.forcedPull){
         try{toast('Cloud rechargé');}catch(e){}
       }
+      if(res&&res.healed){
+        try{toast('Cloud auto-réparé');}catch(e){}
+      }
       setSyncStatus('ok','à jour','R'+(_cloudRev||localRev())+' · à jour');
     }).catch(function(err){
       _saving=false;
@@ -22311,7 +22481,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         return;
       }
       // Garder dirty : nouvel essai auto. Ne pas basculer lecture seule si on est en ligne.
+      // Intégrité / promote : ne pas alarmiser en lecture seule — local reste utilisable.
       var errMsg=(err&&err.message)||'erreur sync';
+      rememberCloudError(err, 'doSave');
       setSyncStatus('error', errMsg, 'R'+localRev()+' · erreur');
       scheduleRetry();
       if(force)toast(errMsg);
@@ -22335,6 +22507,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       // Reporte le push après la fenêtre anti-parasite, sans perdre l’édition
       delay=Math.max(delay, _suppressSaveUntil-Date.now()+80);
     }
+    // iPhone / géocodage : un seul flush cloud différé (évite CAS+promote en rafale)
+    try{
+      if(window.v2MapState && window.v2MapState.geocodeBusy){
+        delay=Math.max(delay, 25000);
+      }
+    }catch(eGeo){}
     _timer=setTimeout(function(){doSave(false);}, delay);
   }
   function flush(forceToast){
@@ -22491,14 +22669,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function pullCloudAlways(token, uid, meta){
     if(!shouldPullCloud(meta))return Promise.resolve({meta:meta,data:null,pulled:false});
     setSyncStatus('syncing','chargement cloud…','R'+(meta.revision!=null?meta.revision:localRev())+' · Load');
-    return loadPayload(token, uid, meta.parts).then(function(data){
-      if(!data)return {meta:meta,data:null,pulled:false};
-      try{data=assertPayloadIntegrity(data, meta);}catch(eInt){
-        // Snapshot mixte / coupure mid-sync → garder la copie locale
-        rememberCloudError(eInt, 'pull-integrity');
-        setSyncStatus('error','cloud illisible — copie locale gardée ('+((eInt&&eInt.message)||'intégrité')+')','R'+localRev()+' · intégrité');
-        throw eInt;
-      }
+    function applyOk(data){
       lsSet(LS_APPLY,'1');
       return applyBackupData(data).then(function(){
         lsDel(LS_APPLY);
@@ -22513,6 +22684,37 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         lsDel(LS_APPLY);
         throw err;
       });
+    }
+    return loadPayload(token, uid, meta.parts).then(function(data){
+      if(!data)return {meta:meta,data:null,pulled:false};
+      try{data=assertPayloadIntegrity(data, meta);}catch(eInt){
+        // Snapshot mixte / promote iOS coupé → tenter heal, jamais écraser un local dirty
+        rememberCloudError(eInt, 'pull-integrity');
+        var localData=null;
+        try{localData=getBackupData();}catch(eL){localData=null;}
+        var dirty=!!_localDirty || lsGet(LS_LOCAL_DIRTY)==='1';
+        return healCloudIntegrity(token, uid, meta, localData).then(function(heal){
+          if(heal&&heal.healed){
+            setSyncStatus('ok','cloud auto-réparé','R'+(_cloudRev||meta.revision)+' · réparé');
+            // Après heal : si dirty, ne pas appliquer cloud par-dessus ; sinon recharger live cohérent
+            if(dirty)return {meta:meta,data:null,pulled:false,healed:true,keptLocal:true};
+            return loadPayload(token, uid, meta.parts).then(function(data2){
+              if(!data2)return {meta:meta,data:null,pulled:false,healed:true};
+              assertPayloadIntegrity(data2, meta);
+              return applyOk(data2);
+            });
+          }
+          if(dirty){
+            setSyncStatus('error','intégrité cloud — local conservé (touche ☁ puis Réparer)','R'+localRev()+' · intégrité');
+            var keep=eInt;
+            keep.keptLocal=true;
+            throw keep;
+          }
+          setSyncStatus('error','cloud illisible — copie locale gardée','R'+localRev()+' · intégrité');
+          throw eInt;
+        });
+      }
+      return applyOk(data);
     });
   }
 
@@ -22801,14 +23003,20 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     document.addEventListener('visibilitychange',function(){
       if(document.visibilityState==='visible'&&_lockHeld&&_booted&&!_ejecting){
         tickHeartbeat();
-        reconcileFromCloud({force:false});
+        // Reprise iOS (écran déverrouillé / retour app) : tenter heal promote puis reconcile
+        tryResumeAfterIosSuspend();
       }
     });
     window.addEventListener('focus',function(){
       if(_lockHeld&&_booted&&!_ejecting){
         tickHeartbeat();
-        reconcileFromCloud({force:false});
+        tryResumeAfterIosSuspend();
       }
+    });
+    // iOS PWA : pagehide quand l’app est suspendue — ne pas démarrer un nouveau flush
+    window.addEventListener('pagehide',function(){
+      try{clearTimeout(_timer);}catch(eT){}
+      try{clearTimeout(_retryTimer);}catch(eR){}
     });
     // Ouvrir IndexedDB AVANT import / pull cloud (sinon saveVehicles tombe en localStorage et échoue sur grosses bases)
     function proceed(){
@@ -22957,13 +23165,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var detail=last&&last.message?('<br><br>Dernière erreur : <code style="font-size:10px;">'+escH(String(last.message))+'</code>'):'';
     openModal(
       'Réparer le cloud avec mes données locales',
-      '<p style="font-size:12px;color:var(--text2);line-height:1.5;">Le cloud est probablement incohérent (écriture interrompue : méta et parts ne correspondent plus).<br><br>'
-        +'<strong>Cette action :</strong><br>'
-        +'1. Télécharge un <strong>export JSON de secours</strong><br>'
-        +'2. Écrit tes données locales dans le cloud (CAS révision)<br>'
-        +'3. Nettoie staging / parts orphelines<br>'
-        +'4. Relit le cloud pour vérifier l’intégrité<br><br>'
-        +'<strong>Ne modifie pas</strong> ton JSON local. Refuse si la base locale est vide.'
+      '<p style="font-size:12px;color:var(--text2);line-height:1.5;">Le cloud est incohérent (souvent : iPhone en arrière-plan / écran verrouillé pendant l’envoi — méta avancée, parts pas encore à jour).<br><br>'
+        +'<strong>Sur ton iPhone, cette action :</strong><br>'
+        +'1. Télécharge un <strong>export JSON de secours</strong> (Fichiers)<br>'
+        +'2. Réécrit le cloud depuis <strong>cet iPhone</strong><br>'
+        +'3. Vérifie que tout est lisible<br><br>'
+        +'<strong>Garde l’app ouverte</strong> jusqu’au message « Cloud réparé ». Ne touche pas au PC. Refuse si la base locale est vide.'
         +detail+'</p>',
       [
         {label:'Annuler',cls:'btn-ghost'},
@@ -23043,6 +23250,43 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   window.v2CloudGetLastError=function(){return readRememberedCloudError();};
   window.v2CloudRepairWithLocal=repairCloudWithLocal;
   window.v2CloudPromptRepairWithLocal=promptRepairCloudWithLocal;
+  window.v2CloudHealIntegrity=function(){
+    if(!online()||!configured())return Promise.resolve({healed:false, reason:'offline'});
+    return ensureAuth().then(function(s){
+      return fetchUserId(s.access_token).then(function(uid){
+        return loadMeta(s.access_token, uid).then(function(meta){
+          var data=null; try{data=getBackupData();}catch(e){}
+          return healCloudIntegrity(s.access_token, uid, meta, data);
+        });
+      });
+    });
+  };
+  function tryResumeAfterIosSuspend(){
+    if(_saving||_reconcileBusy||lsGet(LS_APPLY)==='1')return;
+    var last=readRememberedCloudError();
+    var needHeal=!!(_localDirty||lsGet(LS_LOCAL_DIRTY)==='1')
+      || (last&&(String(last.code||'')==='CLOUD_INTEGRITY_MISMATCH'||String(last.code||'')==='PROMOTE_INCOMPLETE'||String(last.message||'').indexOf('CLOUD_INTEGRITY_MISMATCH')>=0||String(last.message||'').indexOf('PROMOTE_INCOMPLETE')>=0));
+    if(needHeal){
+      setSyncStatus('syncing','reprise iPhone — réparation…','R'+localRev()+' · Sync…');
+      window.v2CloudHealIntegrity().then(function(r){
+        if(r&&r.healed){
+          clearLocalDirtyPersist();
+          clearRememberedCloudError();
+          setSyncStatus('ok','cloud auto-réparé','R'+(_cloudRev||localRev())+' · réparé');
+          try{toast('Cloud auto-réparé au retour de l’app');}catch(e){}
+          return;
+        }
+        // Pas de heal possible : si dirty, flush (push) ; sinon reconcile
+        if(_localDirty||lsGet(LS_LOCAL_DIRTY)==='1')flush(false);
+        else reconcileFromCloud({force:false});
+      }).catch(function(){
+        if(_localDirty||lsGet(LS_LOCAL_DIRTY)==='1')flush(false);
+        else reconcileFromCloud({force:false});
+      });
+      return;
+    }
+    reconcileFromCloud({force:false});
+  }
   window.v2CloudIsReadOnly=function(){return !!_readOnly || !online() || !_tabLeader;};
   window.v2CloudIsTabLeader=function(){return !!_tabLeader;};
   /** Avant Forcer MAJ : stoppe retries sync pour ne pas bloquer le reload (beforeunload). Dirty inchangé. */
@@ -25009,7 +25253,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-09-v2-autofill-introuvables-13-001"></script>
+<script src="./map-clients.js?v=2026-12-09-v2-promote-atomicity-001"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

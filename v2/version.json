@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-autofill-introuvables-13-001",
-  "cache": "daf-commercebox-v2-autofill-introuvables-13-2026-12-09-001",
-  "label": "feat — Remplir auto les introuvables MAP (Dép. 13), aperçu + export + lots"
+  "build": "2026-12-09-v2-promote-atomicity-001",
+  "cache": "daf-commercebox-v2-promote-atomicity-2026-12-09-001",
+  "label": "fix — promote cloud atomique / auto-heal iOS + debounce géocodage"
 }

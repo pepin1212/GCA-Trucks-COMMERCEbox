@@ -5,7 +5,6 @@
 'use strict';
 var fs = require('fs');
 var path = require('path');
-var vm = require('vm');
 function assert(c, m) { if (!c) throw new Error('FAIL: ' + m); }
 var root = path.join(__dirname, '..');
 var repo = path.join(root, '..');
@@ -13,9 +12,9 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
-var BUILD = '2026-12-09-v2-autofill-introuvables-13-001';
-var CACHE = 'daf-commercebox-v2-autofill-introuvables-13-2026-12-09-001';
-assert(ver.build === BUILD && ver.cache === CACHE, 'version');
+var BUILD = ver.build;
+var CACHE = ver.cache;
+assert(/promote-atomicity|autofill-introuvables/.test(BUILD), 'build lineage');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(html.indexOf('function applyAutofillEmptyOnly') >= 0, 'apply empty only');
@@ -29,7 +28,6 @@ assert(map.indexOf('map-fail-autofill-13') >= 0, 'bouton liste');
 assert(map.indexOf('Remplir automatiquement les introuvables (Dép. 13)') >= 0, 'libellé');
 assert(html.indexOf('v2InvalidateGeoForSite') >= 0 && html.indexOf('v2MapRunGeocode') >= 0, 'regeocode modified');
 
-// Unité : applyAutofillEmptyOnly extrait
 (function () {
   function _fieldEmpty(v) { return String(v == null ? '' : v).trim() === ''; }
   function deptFromCodePostal(cp) {
