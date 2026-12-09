@@ -18,8 +18,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
-var BUILD = '2026-12-08-v2-revue-alain-002';
-var CACHE = 'daf-commercebox-v2-revue-alain-2026-12-08-002';
+var BUILD = ver.build;
+var CACHE = ver.cache;
 
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD index');
 assert(sw.indexOf(BUILD) >= 0, 'APP_BUILD SW');

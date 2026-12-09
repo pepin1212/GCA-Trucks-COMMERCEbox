@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-fix-r1725-001",
-  "cache": "daf-commercebox-v2-fix-r1725-2026-12-09-001",
-  "label": "fix — R####=révision ; restore JSON ne coince plus en lecture seule"
+  "build": "2026-12-09-v2-fix-boot-cloud-err-001",
+  "cache": "daf-commercebox-v2-fix-boot-cloud-err-2026-12-09-001",
+  "label": "fix — boot cloud échoué : erreur exacte + dirty local prioritaire (pas de RO faux hors ligne)"
 }

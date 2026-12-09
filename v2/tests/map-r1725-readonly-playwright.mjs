@@ -11,7 +11,7 @@ import os from 'os';
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
 const BASE = process.env.MAP_R1725_BASE || 'http://127.0.0.1:8795';
-const BUILD = '2026-12-09-v2-fix-r1725-001';
+const BUILD = JSON.parse(fs.readFileSync(new URL('../version.json', import.meta.url), 'utf8')).build;
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'map-r1725-'));
 
 function assert(cond, msg) {

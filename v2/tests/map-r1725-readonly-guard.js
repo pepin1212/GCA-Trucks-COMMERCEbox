@@ -17,9 +17,9 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-var BUILD = '2026-12-09-v2-fix-r1725-001';
-var CACHE = 'daf-commercebox-v2-fix-r1725-2026-12-09-001';
-
+var BUILD = ver.build;
+var CACHE = ver.cache;
+assert(BUILD.indexOf('fix-boot-cloud-err') >= 0 || BUILD.indexOf('fix-r1725') >= 0, 'build lineage');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(ver.build === BUILD && ver.cache === CACHE, 'version.json');
@@ -41,6 +41,6 @@ assert(html.indexOf('_localDirty && _tabLeader') >= 0 && html.indexOf('envoi apr
 
 // V1 intacte
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
-assert(v1.indexOf('v2-fix-r1725-001') < 0, 'V1 non bumpée');
+assert(v1.indexOf(BUILD) < 0, 'V1 non bumpée');
 
 console.log('OK map-r1725-readonly-guard ' + BUILD);
