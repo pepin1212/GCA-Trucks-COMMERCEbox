@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-10-v2-plan-tendance-010",
-  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-010",
-  "label": "fix — TENDANCE chiffres noirs sur cases colorées + séparateurs années 3px"
+  "build": "2026-12-10-v2-plan-tendance-011",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-011",
+  "label": "fix — export PLAN Excel : en-têtes groupés DAF/HORS + fusions"
 }
