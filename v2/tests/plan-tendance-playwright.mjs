@@ -243,6 +243,26 @@ async function snapState(page) {
       || idx('Commentaire tendance') > idx('PORT. 5-7');
     const dafCount = labels.filter((t) => t === 'DAF').length;
     const horsCount = labels.filter((t) => t === 'HORS').length;
+    // Échantillon rendu HORS (années) — classes + couleurs calculées
+    const horsCells = [];
+    document.querySelectorAll('#plan-body tr[data-key]').forEach((tr) => {
+      const name = (tr.querySelector('.plan-name') || {}).textContent || '';
+      tr.querySelectorAll('td[data-kind="h"]').forEach((td) => {
+        if (td.getAttribute('data-scope')) return; // TRACT/PORT/tot — on cible les années
+        const cs = getComputedStyle(td);
+        horsCells.push({
+          name,
+          text: (td.textContent || '').trim(),
+          hasPlanHors: td.classList.contains('plan-hors'),
+          hasPlanZero: td.classList.contains('plan-zero'),
+          hasTendanceColor: td.classList.contains('plan-tendance-yellow')
+            || td.classList.contains('plan-tendance-red')
+            || td.classList.contains('plan-tendance-hors'),
+          color: cs.color,
+          bg: cs.backgroundColor
+        });
+      });
+    });
     return {
       incl,
       aside,
@@ -262,6 +282,7 @@ async function snapState(page) {
       yellow: document.querySelectorAll('td.plan-tendance-yellow').length,
       red: document.querySelectorAll('td.plan-tendance-red').length,
       horsOrange: document.querySelectorAll('td.plan-tendance-hors').length,
+      horsCells,
       comments: Array.from(document.querySelectorAll('.plan-tendance-comment')).map((c) => c.textContent),
       hasTract: /TRACT/.test(headText),
       hasPort: /PORT/.test(headText),
@@ -270,6 +291,22 @@ async function snapState(page) {
       barre
     };
   });
+}
+
+function assertHorsPlanRender(state, label) {
+  assert(state.horsOrange === 0, label + ': pas de plan-tendance-hors');
+  assert(state.horsCells.length > 0, label + ': cellules HORS présentes');
+  const zeros = state.horsCells.filter((c) => c.text === '0');
+  const pos = state.horsCells.filter((c) => /^\d+$/.test(c.text) && Number(c.text) > 0);
+  assert(zeros.length > 0, label + ': au moins un HORS=0 affiché « 0 »');
+  assert(zeros.every((c) => c.hasPlanZero && !c.hasPlanHors && !c.hasTendanceColor),
+    label + ': HORS=0 = plan-zero (rendu PLAN), pas de teinte TENDANCE');
+  assert(pos.length > 0, label + ': au moins un HORS>0');
+  assert(pos.every((c) => c.hasPlanHors && !c.hasPlanZero && !c.hasTendanceColor),
+    label + ': HORS>0 = plan-hors (rendu PLAN)');
+  // Client avec beaucoup de HORS=0 (UNE IMMAT / SANS DAF)
+  assert(zeros.some((c) => /UNE IMMAT|SANS DAF/i.test(c.name)), label + ': client HORS=0 dans l’échantillon');
+  return { zeroColor: zeros[0].color, posColor: pos[0].color, zeroBg: zeros[0].bg, posBg: pos[0].bg };
 }
 
 async function runViewport(browser, base, label, viewport) {
@@ -283,7 +320,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2026-12-10-v2-plan-tendance-007', 'APP_BUILD ' + build);
+  assert(build === '2026-12-10-v2-plan-tendance-008', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);
@@ -307,10 +344,10 @@ async function runViewport(browser, base, label, viewport) {
   assert(before.totBeforeTract, 'TOTAL avant TRACT/PORT (off)');
   assert(before.hasTract && before.hasPort, 'TRACT + PORT en vue normale');
   assert(before.dafCount >= 11 && before.horsCount >= 11, 'DAF/HORS années+totaux off: ' + before.dafCount + '/' + before.horsCount);
-  assert(before.horsOrange === 0, 'pas de HORS ambre hors TENDANCE');
+  const horsOff = assertHorsPlanRender(before, 'vue normale');
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-avant.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-apres.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v6-${label}-off.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v7-${label}-off.png`), fullPage: false });
 
   await clickTendance(page);
   await page.waitForFunction(() => {
@@ -330,7 +367,11 @@ async function runViewport(browser, base, label, viewport) {
   assert(mid.dafCount >= 11 && mid.horsCount >= 11, 'DAF/HORS années+totaux on: ' + mid.dafCount + '/' + mid.horsCount);
   assert(mid.yellow > 0, 'cases jaunes');
   assert(mid.red > 0, 'cases rouges');
-  assert(mid.horsOrange > 0, 'cases HORS ambre (>0): ' + mid.horsOrange);
+  const horsOn = assertHorsPlanRender(mid, 'TENDANCE');
+  assert(horsOn.zeroColor === horsOff.zeroColor, 'couleur HORS=0 identique normal/TENDANCE: ' + horsOn.zeroColor);
+  assert(horsOn.posColor === horsOff.posColor, 'couleur HORS>0 identique normal/TENDANCE: ' + horsOn.posColor);
+  assert(horsOn.zeroBg === horsOff.zeroBg, 'fond HORS=0 identique');
+  assert(horsOn.posBg === horsOff.posBg, 'fond HORS>0 identique');
   assert(mid.comments.some((c) => /Aucun DAF/i.test(c)), 'comment sans DAF');
   assert(mid.comments.some((c) => /Hors DAF depuis/i.test(c)), 'comment rouge');
   assert(mid.comments.every((c) => !/Retour DAF/i.test(c)), 'pas de Retour DAF');
@@ -341,11 +382,11 @@ async function runViewport(browser, base, label, viewport) {
   assert(mid.names.some((n) => /SANS DAF/i.test(n)) && mid.names.some((n) => /UNE IMMAT/i.test(n)), 'lignes conservées');
   assert(/dernière immat/i.test(mid.legendText) && !/partielle/i.test(mid.legendText), 'légende date sans partielle');
   assert(/Clients perdus\s*:\s*\d+/i.test(mid.legendText), 'compteur perdus: ' + mid.legendText);
-  assert(/Hors DAF immatriculé/i.test(mid.legendText), 'légende orange hors: ' + mid.legendText);
+  assert(!/Orange|Hors DAF immatriculé/i.test(mid.legendText), 'pas de légende orange');
 
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-on.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-tendance-on.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v6-${label}-on.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v7-${label}-on.png`), fullPage: false });
   // Sur iPhone : défiler la barre d’actions pour confirmer l’accès à TENDANCE
   if (label === 'iphone') {
     await page.evaluate(() => {
@@ -361,7 +402,7 @@ async function runViewport(browser, base, label, viewport) {
   });
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-scroll.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v6-${label}-scroll.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v7-${label}-scroll.png`), fullPage: false });
 
   await clickTendance(page);
   await page.waitForFunction(() => {
@@ -376,12 +417,12 @@ async function runViewport(browser, base, label, viewport) {
   assert(JSON.stringify(after.objs) === JSON.stringify(before.objs), 'objectifs après off');
   assert(after.hasTract && after.hasPort, 'colonnes PLAN normales (TRACT./PORT.)');
   assert(after.orderOk && after.totBeforeTract, 'ordre colonnes après off');
-  assert(after.horsOrange === 0, 'plus de HORS ambre après off');
+  assertHorsPlanRender(after, 'après off');
   assert(!after.hasCommentCol, 'plus de colonne commentaire');
 
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-off.png`), fullPage: false });
   await context.close();
-  return { before, mid, after, build };
+  return { before, mid, after, build, horsOff, horsOn };
 }
 
 async function main() {
