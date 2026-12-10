@@ -930,7 +930,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-10-v2-plan-tendance-004';
+const APP_BUILD='2026-12-10-v2-plan-tendance-005';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -24359,18 +24359,36 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     return n==null?'':n;
   }
 
-  function planAllVehiclesForTendanceWindow(){
-    try{return DB.getVehicles()||[];}catch(e){return [];}
+  /** Véhicules du périmètre déjà filtré (+ filtre type) pour fenêtre / dernière immat. TENDANCE. */
+  function planVehiclesForTendanceWindow(filteredRows){
+    var seen={}, out=[], i, r, veh, j, v, k;
+    var tf=GF.planTypeFilter||'tous';
+    var PT=window.PlanTendance;
+    for(i=0;i<(filteredRows||[]).length;i++){
+      r=filteredRows[i];
+      if(!r||r._cpSep||!r.ent)continue;
+      veh=vehiclesForEntity(r.ent)||[];
+      if(PT&&typeof PT.filterByType==='function'){
+        veh=PT.filterByType(veh, tf, isTracteur, isPorteur);
+      }
+      for(j=0;j<veh.length;j++){
+        v=veh[j];
+        k=(v.tva||'')+'|'+(v.plaque||'')+'|'+(v.date||'')+'|'+(v.chassis||'')+'|'+(v.siret||'');
+        if(seen[k])continue; seen[k]=true; out.push(v);
+      }
+    }
+    return out;
   }
   function ensureTendanceOnRow(r, years){
     if(!r)return null;
-    if(r.tendance && r._tendanceYears===years.join(','))return r.tendance;
-    var veh=vehiclesForEntity(r.ent);
     var tf=GF.planTypeFilter||'tous';
+    var cacheKey=years.join(',')+'|'+tf;
+    if(r.tendance && r._tendanceKey===cacheKey)return r.tendance;
+    var veh=vehiclesForEntity(r.ent);
     var PT=window.PlanTendance;
     if(!PT||typeof PT.computeRowTendance!=='function'){
       r.tendance={byYear:{},totDaf:0,totHors:0,totVolume:0,color:'',comment:'',coloredYears:[]};
-      r._tendanceYears=years.join(',');
+      r._tendanceKey=cacheKey;
       return r.tendance;
     }
     r.tendance=PT.computeRowTendance(veh, years, {
@@ -24379,10 +24397,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       isTracteur:isTracteur,
       isPorteur:isPorteur
     });
-    r._tendanceYears=years.join(',');
+    r._tendanceKey=cacheKey;
     return r.tendance;
   }
-  function paintTendanceLegend(meta){
+  function paintTendanceLegend(meta, filteredRows){
     var box=$('plan-tendance-legend'), btn=$('plan-tendance-toggle');
     if(btn){
       btn.classList.toggle('on', !!UI.tendance);
@@ -24390,12 +24408,17 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }
     if(!box)return;
     if(!UI.tendance||!meta){box.classList.remove('show'); box.innerHTML=''; return;}
-    var partial=meta.partialLatestYear
-      ?(' · <strong>Année '+meta.maxYear+' partielle</strong> (dernière immat. '+escH(meta.lastImmatISO||'—')+')')
-      :(' · Dernière immat. '+escH(meta.lastImmatISO||'—'));
-    box.innerHTML='<strong>TENDANCE</strong> · années '+meta.years[0]+'→'+meta.years[meta.years.length-1]+partial
+    var perdus={yellow:0,red:0,total:0};
+    try{
+      if(window.PlanTendance&&typeof window.PlanTendance.countClientsPerdus==='function'){
+        perdus=window.PlanTendance.countClientsPerdus(filteredRows||[]);
+      }
+    }catch(e){}
+    box.innerHTML='<strong>TENDANCE</strong> · années '+meta.years[0]+'→'+meta.years[meta.years.length-1]
+      +' · Dernière immat. '+escH(meta.lastImmatISO||'—')
       +'<span class="swatch y"></span>Jaune : aucune immat. après le dernier DAF'
       +'<span class="swatch r"></span>Rouge : hors DAF après le dernier DAF'
+      +' · <strong>Clients perdus : '+perdus.total+'</strong> (jaunes '+perdus.yellow+', rouges '+perdus.red+')'
       +' · Cases = nb DAF uniquement · lecture seule';
     box.classList.add('show');
   }
@@ -25524,9 +25547,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var rows=buildModels().filter(function(r){return passesFilters(r.ent,r);});
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
 
+    // Filtres PLAN (y compris type) d’abord → TENDANCE calcule sur ce périmètre uniquement
     var tendanceMeta=null;
     if(UI.tendance && window.PlanTendance){
-      tendanceMeta=window.PlanTendance.tendanceYearsWindow(planAllVehiclesForTendanceWindow(), {fallbackYear:YEAR});
+      tendanceMeta=window.PlanTendance.tendanceYearsWindow(planVehiclesForTendanceWindow(rows), {fallbackYear:YEAR});
       VIEW.tendanceMeta=tendanceMeta;
       rows.forEach(function(r){ensureTendanceOnRow(r, tendanceMeta.years);});
       if(SORT.key!=='tendance_vol' && SORT.key!=='tendance_comment' && SORT.key!=='tendance_daf' && SORT.key!=='tendance_hors' && !SORT_BEFORE_TENDANCE){
@@ -25556,7 +25580,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }
     VIEW.rows=displayRows; VIEW.start=-1;
     paintYearSelect();
-    paintTendanceLegend(tendanceMeta);
+    paintTendanceLegend(tendanceMeta, rows);
     paintCpGroupToggle();
     if(UI.filtersOpen)paintFilters();
     else { var fb=$('plan-filters'); if(fb)fb.innerHTML=''; }
@@ -25842,9 +25866,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-004"></script>
-<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-004"></script>
-<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-004"></script>
+<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-005"></script>
+<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-005"></script>
+<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-005"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

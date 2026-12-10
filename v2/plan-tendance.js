@@ -182,25 +182,19 @@
 
     var dafYears = Object.keys(dafYearSet).map(Number).sort(function (a, b) { return a - b; });
     var isPremier = dafYears.length === 1;
-    var isRetour = false;
-    if (dafYears.length >= 2) {
-      for (i = 1; i < dafYears.length; i++) {
-        if (dafYears[i] === lastY && dafYears[i] - dafYears[i - 1] >= 2) isRetour = true;
-      }
-    }
 
-    if (horsSameYear && lastY === years[years.length - 1] && color === 'red' && firstHorsY === lastY) {
+    // Pas de libellé de reprise (décision Alain) : commentaire neutre = dernier DAF + état depuis
+    if (horsSameYear && lastY === years[years.length - 1] && !horsAfterLast.some(function (x) {
+      return getYearFromDate(x.date) > lastY;
+    })) {
       result.comment = 'DAF puis hors DAF en ' + lastY;
+    } else if (color === 'red' && firstHorsY != null && firstHorsY > lastY) {
+      result.comment = 'Dernier DAF ' + lastY + ' · Hors DAF depuis ' + firstHorsY;
     } else if (color === 'red') {
       result.comment = 'Dernier DAF ' + lastY + ' · Hors DAF depuis ' + (firstHorsY != null ? firstHorsY : lastY);
-      if (horsSameYear && firstHorsY === lastY && horsAfterLast.some(function (x) {
-        return getYearFromDate(x.date) > lastY;
-      }) === false) {
-        // only same-year hors; later years empty red
+      if (horsSameYear && firstHorsY === lastY) {
         result.comment = 'Dernier DAF ' + lastY + ' · Hors DAF plus tard en ' + lastY;
       }
-    } else if (isRetour) {
-      result.comment = 'Retour DAF en ' + lastY;
     } else if (isPremier && !anyAfter) {
       result.comment = 'Premier DAF observé en ' + lastY;
     } else if (color === 'yellow') {
@@ -209,17 +203,20 @@
       result.comment = 'Dernier DAF ' + lastY;
     }
 
-    // Spec examples override polish
-    if (color === 'red' && firstHorsY != null && firstHorsY > lastY) {
-      result.comment = 'Dernier DAF ' + lastY + ' · Hors DAF depuis ' + firstHorsY;
-    }
-    if (horsSameYear && lastY === years[years.length - 1] && !horsAfterLast.some(function (x) {
-      return getYearFromDate(x.date) > lastY;
-    })) {
-      result.comment = 'DAF puis hors DAF en ' + lastY;
-    }
-
     return result;
+  }
+
+  /** Clients perdus (déf. Alain) = jaune (silence après DAF) + rouge (hors DAF après DAF). */
+  function countClientsPerdus(rows) {
+    var yellow = 0, red = 0, i, r, c;
+    for (i = 0; i < (rows || []).length; i++) {
+      r = rows[i];
+      if (!r || r._cpSep) continue;
+      c = r.tendance && r.tendance.color;
+      if (c === 'yellow') yellow++;
+      else if (c === 'red') red++;
+    }
+    return { yellow: yellow, red: red, total: yellow + red };
   }
 
   var api = {
@@ -227,7 +224,8 @@
     getYearFromDate: getYearFromDate,
     tendanceYearsWindow: tendanceYearsWindow,
     computeRowTendance: computeRowTendance,
-    filterByType: filterByType
+    filterByType: filterByType,
+    countClientsPerdus: countClientsPerdus
   };
 
   root.PlanTendance = api;

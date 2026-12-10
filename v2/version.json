@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-10-v2-plan-tendance-004",
-  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-004",
-  "label": "feat — PLAN regroupement C→P (session locale) + TENDANCE"
+  "build": "2026-12-10-v2-plan-tendance-005",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-005",
+  "label": "fix — TENDANCE filtres prioritaires, perdus, commentaires Alain"
 }

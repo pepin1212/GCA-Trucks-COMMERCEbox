@@ -255,7 +255,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2026-12-10-v2-plan-tendance-004', 'APP_BUILD ' + build);
+  assert(build === '2026-12-10-v2-plan-tendance-005', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);
@@ -293,12 +293,14 @@ async function runViewport(browser, base, label, viewport) {
   assert(mid.red > 0, 'cases rouges');
   assert(mid.comments.some((c) => /Aucun DAF/i.test(c)), 'comment sans DAF');
   assert(mid.comments.some((c) => /Hors DAF depuis/i.test(c)), 'comment rouge');
-  assert(mid.comments.some((c) => /Retour DAF|Aucune immat|Premier DAF/i.test(c)), 'comment jaune/retour');
+  assert(mid.comments.every((c) => !/Retour DAF/i.test(c)), 'pas de Retour DAF');
+  assert(mid.comments.some((c) => /Aucune immat|Premier DAF|Hors DAF/i.test(c)), 'comment neutre/état');
   assert(mid.incl === before.incl, 'inclusions conservées');
   assert(mid.aside === before.aside, 'aside conservé');
   assert(JSON.stringify(mid.objs) === JSON.stringify(before.objs), 'objectifs conservés');
   assert(mid.names.some((n) => /SANS DAF/i.test(n)) && mid.names.some((n) => /UNE IMMAT/i.test(n)), 'lignes conservées');
-  assert(/partielle|dernière immat/i.test(mid.legendText), 'légende date dernière immat');
+  assert(/dernière immat/i.test(mid.legendText) && !/partielle/i.test(mid.legendText), 'légende date sans partielle');
+  assert(/Clients perdus\s*:\s*\d+/i.test(mid.legendText), 'compteur perdus: ' + mid.legendText);
 
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-on.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-tendance-on.png`), fullPage: false });
