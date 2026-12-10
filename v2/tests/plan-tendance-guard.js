@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-005';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-005';
+var BUILD = '2026-12-10-v2-plan-tendance-006';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-006';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -36,5 +36,16 @@ assert(!/['\"]Retour DAF/.test(logic), 'pas de libellé Retour DAF');
 assert(logic.indexOf('countClientsPerdus') >= 0, 'countClientsPerdus');
 assert(cpLogic.indexOf('groupRowsByCp') >= 0, 'cp group');
 assert(html.indexOf('workViews.tendance') < 0 && html.indexOf('workViews.groupCp') < 0, 'pas persist cloud');
+assert(logic.indexOf('horsByYear') >= 0, 'horsByYear dans compute');
+// Ordre colonnes PLAN : SCORE juste après CLIENT ; ACC/EXC/INA après VILLE
+var planHeads = html.match(/function headHtml\(\)\{[\s\S]*?\n  function /g) || [];
+var hh = planHeads.filter(function (b) { return b.indexOf("TRACT. 4-6") >= 0; })[0];
+assert(hh, 'headHtml PLAN trouvé');
+assert(hh.indexOf("colBtn('client'") < hh.indexOf("colBtn('score'"), 'SCORE après CLIENT');
+assert(hh.indexOf("colBtn('score'") < hh.indexOf("colBtn('visit'"), 'VISITES après SCORE');
+assert(hh.indexOf("colBtn('ville'") < hh.indexOf("colBtn('acc'"), 'ACCESSIBLE après VILLE');
+assert(hh.indexOf("colBtn('tr','TRACT. 4-6')") >= 0, 'TRACT. 4-6 dans head (tendance+normal)');
+assert(hh.indexOf("colBtn('po','PORT. 5-7')") >= 0, 'PORT. 5-7 dans head');
+assert(hh.indexOf('colspan="2"') >= 0 && /p\[1]==='d'\?'DAF'/.test(hh), 'sous-colonnes DAF/HORS');
 
 console.log('OK plan-tendance-guard');

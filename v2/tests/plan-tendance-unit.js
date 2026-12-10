@@ -105,12 +105,25 @@ function V(date, marque, type) {
   ];
   var all = PT.computeRowTendance(veh, YEARS, { typeFilter: 'tous' });
   assert(all.color === 'red' && all.totHors === 1, 'tous → rouge');
+  assert(all.horsByYear && all.horsByYear[2024] === 1 && all.horsByYear[2022] === 0, 'horsByYear 2024');
+  assert(all.byYear[2022] === 1 && all.byYear[2024] === 0, 'byYear DAF 2022');
   var tr = PT.computeRowTendance(veh, YEARS, { typeFilter: 'tracteur' });
   assert(tr.color === 'yellow' && tr.totHors === 0, 'filtre tracteur ignore porteur hors → jaune');
   assert(tr.comment.indexOf('Retour DAF') < 0, 'pas Retour DAF');
   assert(/Premier DAF|Aucune immat/i.test(tr.comment), 'comment tracteur: ' + tr.comment);
   var po = PT.computeRowTendance(veh, YEARS, { typeFilter: 'porteur' });
   assert(po.color === '' && po.comment.indexOf('Aucun DAF') >= 0, 'filtre porteur seul → pas DAF');
+})();
+
+(function horsByYearPresence() {
+  var r = PT.computeRowTendance([
+    V('2020-01-01', 'DAF'),
+    V('2020-06-01', 'VOLVO'),
+    V('2023-01-01', 'MAN')
+  ], YEARS);
+  assert(r.horsByYear[2020] === 1 && r.horsByYear[2023] === 1, 'hors par année');
+  assert(r.byYear[2020] === 1 && r.byYear[2023] === 0, 'DAF seul 2020');
+  assert(r.totHors === 2 && r.totDaf === 1, 'totaux');
 })();
 
 (function perdus() {
