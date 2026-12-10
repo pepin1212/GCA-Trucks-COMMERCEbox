@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-10-v2-plan-tendance-012",
-  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-012",
-  "label": "012 — PLAN : zéros immat masqués + export ExcelJS fills TENDANCE"
+  "build": "2026-12-10-v2-plan-tendance-013",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-013",
+  "label": "013 — PLAN : barre boutons wrap, tous visibles (Excel inclus)"
 }

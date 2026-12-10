@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-012';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-012';
+var BUILD = '2026-12-10-v2-plan-tendance-013';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-013';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -71,6 +71,13 @@ assert(/plan-year-sep\{border-right:3px solid/.test(html.replace(/\s+/g,' '))
 assert(html.indexOf('function buildPlanExcelPayload') >= 0, 'buildPlanExcelPayload');
 assert(html.indexOf("addGroup(years[yi], ['DAF','HORS'])") >= 0 || html.indexOf("addGroup(years[yi], ['DAF','HORS'])") >= 0
   || /addGroup\([^,]+,\s*\['DAF',\s*'HORS'\]\)/.test(html), 'export groupes DAF/HORS');
+assert(/#screen-plan \.plan-hdr-actions\{[^}]*flex-wrap:wrap/.test(html.replace(/\s+/g, ' '))
+  || /plan-hdr-actions\{display:flex;align-items:center;gap:4px;flex-wrap:wrap/.test(html),
+  'barre PLAN : flex-wrap wrap');
+assert(/plan-hdr-title-row\{[^}]*padding-right:max\(14px, min\(220px, 56vw\)\)/.test(html.replace(/\s+/g, ' '))
+  || html.indexOf('padding-right:max(14px, min(220px, 56vw))') >= 0
+    && html.indexOf('#screen-plan .plan-hdr-title-row') >= 0,
+  'réserve 56vw sur le titre PLAN, pas sur toute la barre');
 assert(html.indexOf('vendor/exceljs.min.js') >= 0, 'script ExcelJS local');
 assert(html.indexOf('buildPlanExcelJsWorkbook') >= 0 && html.indexOf('mergeCells') >= 0, 'export ExcelJS fusions');
 assert(html.indexOf('function countCell') >= 0 && /countCell\(nDaf\)/.test(html), 'zéros immat → vide Excel');

@@ -16,7 +16,7 @@ const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
 
 const WIDTHS = [390, 768, 1280, 1600];
-const BUILD = '2026-12-10-v2-plan-tendance-012';
+const BUILD = '2026-12-10-v2-plan-tendance-013';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -143,10 +143,31 @@ async function measure(page) {
     const pill = document.getElementById('v2-storage-pill');
     const saveBar = tools ? tools.querySelector('.save-bar') : null;
     const hdr = document.querySelector('#screen-plan .screen-header.plan-hdr');
+    // Emprise réelle des boutons (hors padding-right réservé à la jauge)
+    let actionsContent = null;
+    if (actions) {
+      const kids = Array.from(actions.children);
+      if (kids.length) {
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        kids.forEach((el) => {
+          const r = el.getBoundingClientRect();
+          left = Math.min(left, r.left);
+          top = Math.min(top, r.top);
+          right = Math.max(right, r.right);
+          bottom = Math.max(bottom, r.bottom);
+        });
+        actionsContent = {
+          left, top, right, bottom,
+          width: right - left, height: bottom - top,
+          position: getComputedStyle(actions).position
+        };
+      }
+    }
     return {
       title: boxOf(title),
       titleBlock: boxOf(titleBlock),
       actions: boxOf(actions),
+      actionsContent,
       tools: boxOf(tools),
       pill: boxOf(pill),
       saveBar: boxOf(saveBar),
@@ -162,24 +183,27 @@ async function measure(page) {
 function assertNoOverlap(m, tag) {
   assert(m.title, tag + ': titre présent');
   assert(m.actions, tag + ': barre actions présente');
+  assert(m.actionsContent, tag + ': boutons présents dans la barre');
   assert(m.tools && m.tools.width > 0, tag + ': jauge/indicateurs visibles');
   assert(m.pill && m.pill.width > 0, tag + ': pill stockage visible');
   assert(/Plan de ventes/i.test(m.title.text), tag + ': titre complet « Plan de ventes »: ' + m.title.text);
-  assert(m.title.scrollW <= m.title.clientW + 2, tag + ': titre non tronqué (scrollW=' + m.title.scrollW + ' clientW=' + m.title.clientW + ')');
+  // overflow:visible sur le titre : tolérance subpixel / emoji (pas de coupe CSS ellipsis)
+  assert(m.title.scrollW <= m.title.clientW + 6, tag + ': titre non tronqué (scrollW=' + m.title.scrollW + ' clientW=' + m.title.clientW + ')');
   assert(m.actions.position !== 'absolute' && m.actions.position !== 'fixed', tag + ': barre pas absolute/fixed (' + m.actions.position + ')');
 
-  assert(!overlap(m.title, m.actions), tag + ': titre ∩ barre boutons');
+  const act = m.actionsContent;
+  assert(!overlap(m.title, act), tag + ': titre ∩ barre boutons');
   assert(!overlap(m.title, m.tools), tag + ': titre ∩ tools/jauge');
   assert(!overlap(m.title, m.pill), tag + ': titre ∩ pill');
   if (m.saveBar && m.saveBar.width > 0) {
     assert(!overlap(m.title, m.saveBar), tag + ': titre ∩ save-bar');
-    assert(!overlap(m.actions, m.saveBar), tag + ': barre ∩ save-bar');
+    assert(!overlap(act, m.saveBar), tag + ': boutons ∩ save-bar');
   }
-  assert(!overlap(m.actions, m.tools), tag + ': barre ∩ tools/jauge');
-  assert(!overlap(m.actions, m.pill), tag + ': barre ∩ pill');
+  assert(!overlap(act, m.tools), tag + ': boutons ∩ tools/jauge');
+  assert(!overlap(act, m.pill), tag + ': boutons ∩ pill');
 
-  // Contenu actions reste à gauche de la zone tools
-  assert(m.actions.right <= m.tools.left + 1, tag + ': barre.right (' + m.actions.right.toFixed(1) + ') ≤ tools.left (' + m.tools.left.toFixed(1) + ')');
+  // Contenu boutons reste à gauche de la zone tools
+  assert(act.right <= m.tools.left + 1, tag + ': boutons.right (' + act.right.toFixed(1) + ') ≤ tools.left (' + m.tools.left.toFixed(1) + ')');
   assert(m.title.right <= m.tools.left + 1, tag + ': titre.right ≤ tools.left');
 }
 
