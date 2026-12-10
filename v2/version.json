@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-autofill-toutes-fiches-001",
-  "cache": "daf-commercebox-v2-autofill-toutes-fiches-2026-12-09-001",
-  "label": "feat — Remplir auto toutes les fiches (Plus), sans dép. forcé, 1 flush cloud"
+  "build": "2026-12-10-v2-plan-tendance-005",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-005",
+  "label": "fix — TENDANCE filtres prioritaires, perdus, commentaires Alain"
 }
