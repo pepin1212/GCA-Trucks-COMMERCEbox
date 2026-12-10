@@ -16,7 +16,7 @@ const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
 
 const WIDTHS = [390, 768, 1280, 1600];
-const BUILD = '2026-12-10-v2-plan-tendance-008';
+const BUILD = '2026-12-10-v2-plan-tendance-009';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);

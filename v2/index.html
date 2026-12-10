@@ -106,9 +106,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .plan-table td.plan-col-tot.plan-hors{color:#2a3040;}
 .plan-table td.plan-col-tot.plan-zero{color:#606880;}
 .plan-table thead th.plan-col-tot{background:#ffffff;color:#1a1e24;}
-/* TENDANCE — cases DAF vides après dernier DAF (jaune/rouge). HORS>0 = rendu PLAN normal (.plan-hors). */
+/* TENDANCE — fond jaune/rouge perdu sur cases DAF vides ET HORS (mêmes années) */
 .plan-table td.plan-tendance-yellow{background:#f5e6a8!important;color:#5c4b00;font-weight:700;}
 .plan-table td.plan-tendance-red{background:#f0b4b4!important;color:#5c1010;font-weight:700;}
+/* HORS colorés : même fond, texte PLAN d’origine (plan-hors / plan-zero) */
+.plan-table td.plan-hors.plan-tendance-yellow,
+.plan-table td.plan-hors.plan-tendance-red{color:var(--text2)!important;font-weight:700;}
+.plan-table td[data-kind="h"].plan-zero.plan-tendance-yellow,
+.plan-table td[data-kind="h"].plan-zero.plan-tendance-red{color:var(--text3)!important;font-weight:600;}
 .plan-tendance-comment{text-align:left!important;font-size:9px;font-weight:600;color:var(--text2);max-width:220px;white-space:normal;line-height:1.25;}
 #plan-tendance-toggle.on{background:var(--daf-bg);color:var(--daf);border-color:var(--daf-border);font-weight:800;}
 #plan-cp-group-toggle.on{background:var(--daf-bg);color:var(--daf);border-color:var(--daf-border);font-weight:800;}
@@ -930,7 +935,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-10-v2-plan-tendance-008';
+const APP_BUILD='2026-12-10-v2-plan-tendance-009';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -24416,8 +24421,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }catch(e){}
     box.innerHTML='<strong>TENDANCE</strong> · années '+meta.years[0]+'→'+meta.years[meta.years.length-1]
       +' · Dernière immat. '+escH(meta.lastImmatISO||'—')
-      +'<span class="swatch y"></span>Jaune : aucune immat. après le dernier DAF'
-      +'<span class="swatch r"></span>Rouge : hors DAF après le dernier DAF'
+      +'<span class="swatch y"></span>Jaune : aucune immat. après le dernier DAF (cases DAF et HORS)'
+      +'<span class="swatch r"></span>Rouge : hors DAF après le dernier DAF (cases DAF et HORS)'
       +' · <strong>Clients perdus : '+perdus.total+'</strong> (jaunes '+perdus.yellow+', rouges '+perdus.red+')'
       +' · lecture seule';
     box.classList.add('show');
@@ -24661,7 +24666,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var soft=meta&&meta.soft?' plan-col-soft':'';
     var tot=meta&&meta.tot?' plan-col-tot':'';
     var ySep=meta&&meta.yearSep?' plan-year-sep':'';
-    var extra=(tot||soft)+ySep;
+    var extraCls=(meta&&meta.extraCls)||'';
+    var extra=(tot||soft)+ySep+extraCls;
     var label=meta&&(meta.soft||meta.tot)?'<strong>'+n+'</strong>':String(n);
     if(!n){
       // Même rendu plan-zero + « 0 » ; data-* si cliquable (DAF/HORS/TRACT/PORT) pour cibler HORS y compris à 0
@@ -24949,13 +24955,13 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         var nHors=(tend.horsByYear&&tend.horsByYear[yy])||0;
         var sep=idx<years.length-1;
         var emptyColor=(nDaf===0 && colored[yy])?colorCls:'';
-        // DAF à 0 = case vide (+ jaune/rouge perdu) — spec TENDANCE ; HORS = rendu PLAN numTd pour toute valeur y compris 0
+        // DAF à 0 = case vide (+ jaune/rouge) ; HORS = même fond perdu sur les mêmes années (texte PLAN conservé)
         if(nDaf>0){
           html+='<td class="plan-num plan-daf" data-key="'+attr(r.key)+'" data-year="'+yy+'" data-kind="d" title="Voir les immatriculations DAF">'+nDaf+'</td>';
         }else{
           html+='<td class="plan-zero'+emptyColor+'" data-key="'+attr(r.key)+'" data-year="'+yy+'" data-kind="d">&nbsp;</td>';
         }
-        html+=numTd({d:0,h:nHors},'h',{clickable:true,key:r.key,year:yy,yearSep:sep});
+        html+=numTd({d:0,h:nHors},'h',{clickable:true,key:r.key,year:yy,yearSep:sep,extraCls:colored[yy]?colorCls:''});
       });
       // Ordre : TOTAL → TRACT → PORT → commentaire
       html+='<td class="plan-col-tot '+(tend.totDaf?'plan-daf':'plan-zero')+'"><strong>'+(tend.totDaf||0)+'</strong></td>';
@@ -25878,9 +25884,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-008"></script>
-<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-008"></script>
-<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-008"></script>
+<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-009"></script>
+<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-009"></script>
+<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-009"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

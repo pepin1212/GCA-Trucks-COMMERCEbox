@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-008';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-008';
+var BUILD = '2026-12-10-v2-plan-tendance-009';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-009';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -59,5 +59,8 @@ assert(html.indexOf('#f0bc7a') < 0, 'pas de couleur orange HORS');
 assert(html.indexOf('Hors DAF immatriculé') < 0, 'pas de légende Orange HORS');
 assert(html.indexOf('swatch o') < 0 && html.indexOf('swatch.o') < 0, 'pas de swatch orange');
 assert(/\.plan-hors\{color:var\(--text2\)/.test(html), 'HORS d’origine = var(--text2)');
+assert(html.indexOf('cases DAF et HORS') >= 0, 'légende DAF et HORS');
+assert(html.indexOf('extraCls:colored[yy]?colorCls') >= 0 || html.indexOf('extraCls:colored[yy]?colorCls:') >= 0
+  || /extraCls:\s*colored\[yy\]\s*\?\s*colorCls/.test(html), 'HORS reçoit colorCls perdu');
 
 console.log('OK plan-tendance-guard');
