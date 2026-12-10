@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-006';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-006';
+var BUILD = '2026-12-10-v2-plan-tendance-007';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-007';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -47,5 +47,15 @@ assert(hh.indexOf("colBtn('ville'") < hh.indexOf("colBtn('acc'"), 'ACCESSIBLE ap
 assert(hh.indexOf("colBtn('tr','TRACT. 4-6')") >= 0, 'TRACT. 4-6 dans head (tendance+normal)');
 assert(hh.indexOf("colBtn('po','PORT. 5-7')") >= 0, 'PORT. 5-7 dans head');
 assert(hh.indexOf('colspan="2"') >= 0 && /p\[1]==='d'\?'DAF'/.test(hh), 'sous-colonnes DAF/HORS');
+// TOTAL 10 ANS juste devant TRACT. 4-6
+var totAt = hh.indexOf("'TOTAL 10 ANS'");
+var trAt = hh.indexOf("colBtn('tr','TRACT. 4-6')");
+var poAt = hh.indexOf("colBtn('po','PORT. 5-7')");
+var cmtAt = hh.indexOf("colBtn('tendance_comment'");
+assert(totAt >= 0 && totAt < trAt && trAt < poAt, 'TOTAL avant TRACT avant PORT');
+assert(cmtAt > poAt, 'Commentaire tendance après PORT');
+assert(html.indexOf('plan-tendance-hors') >= 0, 'CSS/classe HORS ambre');
+assert(html.indexOf('Hors DAF immatriculé') >= 0, 'légende Hors DAF immatriculé');
+assert(html.indexOf('swatch o') >= 0 || html.indexOf("swatch.o") >= 0, 'swatch orange légende');
 
 console.log('OK plan-tendance-guard');

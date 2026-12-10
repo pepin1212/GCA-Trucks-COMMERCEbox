@@ -235,6 +235,12 @@ async function snapState(page) {
       idx('ACCESSIBLE') > idx('VILLE') &&
       idx('EXCLUS') > idx('ACCESSIBLE') &&
       idx('INACTIFS') > idx('EXCLUS');
+    const totBeforeTract =
+      idx('TOTAL 10 ANS') >= 0 &&
+      idx('TRACT. 4-6') > idx('TOTAL 10 ANS') &&
+      idx('PORT. 5-7') > idx('TRACT. 4-6');
+    const commentAfterPort = !labels.includes('Commentaire tendance')
+      || idx('Commentaire tendance') > idx('PORT. 5-7');
     const dafCount = labels.filter((t) => t === 'DAF').length;
     const horsCount = labels.filter((t) => t === 'HORS').length;
     return {
@@ -249,10 +255,13 @@ async function snapState(page) {
       headText,
       labels,
       orderOk,
+      totBeforeTract,
+      commentAfterPort,
       dafCount,
       horsCount,
       yellow: document.querySelectorAll('td.plan-tendance-yellow').length,
       red: document.querySelectorAll('td.plan-tendance-red').length,
+      horsOrange: document.querySelectorAll('td.plan-tendance-hors').length,
       comments: Array.from(document.querySelectorAll('.plan-tendance-comment')).map((c) => c.textContent),
       hasTract: /TRACT/.test(headText),
       hasPort: /PORT/.test(headText),
@@ -274,7 +283,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2026-12-10-v2-plan-tendance-006', 'APP_BUILD ' + build);
+  assert(build === '2026-12-10-v2-plan-tendance-007', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);
@@ -295,11 +304,13 @@ async function runViewport(browser, base, label, viewport) {
   assert(before.barre.ids.indexOf('plan-tendance-toggle') >= 0, 'TENDANCE dans la barre');
   assert(before.barre.actionsHeight <= 48, 'barre compacte hauteur: ' + before.barre.actionsHeight);
   assert(before.orderOk, 'ordre colonnes off: CLIENT→SCORE→VISITES … VILLE→ACC/EXC/INA');
+  assert(before.totBeforeTract, 'TOTAL avant TRACT/PORT (off)');
   assert(before.hasTract && before.hasPort, 'TRACT + PORT en vue normale');
   assert(before.dafCount >= 11 && before.horsCount >= 11, 'DAF/HORS années+totaux off: ' + before.dafCount + '/' + before.horsCount);
+  assert(before.horsOrange === 0, 'pas de HORS ambre hors TENDANCE');
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-avant.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-apres.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v5-${label}-off.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v6-${label}-off.png`), fullPage: false });
 
   await clickTendance(page);
   await page.waitForFunction(() => {
@@ -314,9 +325,12 @@ async function runViewport(browser, base, label, viewport) {
   assert(mid.hasTotal10 && mid.hasCommentCol, 'colonnes total + commentaire');
   assert(mid.hasTract && mid.hasPort, 'TRACT + PORT conservés en TENDANCE');
   assert(mid.orderOk, 'ordre colonnes on');
+  assert(mid.totBeforeTract, 'TOTAL avant TRACT/PORT (on)');
+  assert(mid.commentAfterPort, 'Commentaire après PORT');
   assert(mid.dafCount >= 11 && mid.horsCount >= 11, 'DAF/HORS années+totaux on: ' + mid.dafCount + '/' + mid.horsCount);
   assert(mid.yellow > 0, 'cases jaunes');
   assert(mid.red > 0, 'cases rouges');
+  assert(mid.horsOrange > 0, 'cases HORS ambre (>0): ' + mid.horsOrange);
   assert(mid.comments.some((c) => /Aucun DAF/i.test(c)), 'comment sans DAF');
   assert(mid.comments.some((c) => /Hors DAF depuis/i.test(c)), 'comment rouge');
   assert(mid.comments.every((c) => !/Retour DAF/i.test(c)), 'pas de Retour DAF');
@@ -327,10 +341,11 @@ async function runViewport(browser, base, label, viewport) {
   assert(mid.names.some((n) => /SANS DAF/i.test(n)) && mid.names.some((n) => /UNE IMMAT/i.test(n)), 'lignes conservées');
   assert(/dernière immat/i.test(mid.legendText) && !/partielle/i.test(mid.legendText), 'légende date sans partielle');
   assert(/Clients perdus\s*:\s*\d+/i.test(mid.legendText), 'compteur perdus: ' + mid.legendText);
+  assert(/Hors DAF immatriculé/i.test(mid.legendText), 'légende orange hors: ' + mid.legendText);
 
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-on.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-tendance-on.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v5-${label}-on.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v6-${label}-on.png`), fullPage: false });
   // Sur iPhone : défiler la barre d’actions pour confirmer l’accès à TENDANCE
   if (label === 'iphone') {
     await page.evaluate(() => {
@@ -346,7 +361,7 @@ async function runViewport(browser, base, label, viewport) {
   });
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-scroll.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v5-${label}-scroll.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v6-${label}-scroll.png`), fullPage: false });
 
   await clickTendance(page);
   await page.waitForFunction(() => {
@@ -360,7 +375,8 @@ async function runViewport(browser, base, label, viewport) {
   assert(after.incl === before.incl && after.aside === before.aside, 'inclusions après off');
   assert(JSON.stringify(after.objs) === JSON.stringify(before.objs), 'objectifs après off');
   assert(after.hasTract && after.hasPort, 'colonnes PLAN normales (TRACT./PORT.)');
-  assert(after.orderOk, 'ordre colonnes après off');
+  assert(after.orderOk && after.totBeforeTract, 'ordre colonnes après off');
+  assert(after.horsOrange === 0, 'plus de HORS ambre après off');
   assert(!after.hasCommentCol, 'plus de colonne commentaire');
 
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-off.png`), fullPage: false });
