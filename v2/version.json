@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-10-v2-plan-tendance-009",
-  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-009",
-  "label": "fix — TENDANCE fond jaune/rouge aussi sur HORS (même années)"
+  "build": "2026-12-10-v2-plan-tendance-010",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-010",
+  "label": "fix — TENDANCE chiffres noirs sur cases colorées + séparateurs années 3px"
 }

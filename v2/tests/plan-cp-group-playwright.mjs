@@ -14,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const V2 = path.join(__dirname, '..');
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
-const BUILD = '2026-12-10-v2-plan-tendance-009';
+const BUILD = '2026-12-10-v2-plan-tendance-010';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
