@@ -386,7 +386,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2026-12-10-v2-plan-tendance-009', 'APP_BUILD ' + build);
+  assert(build === '2026-12-10-v2-plan-tendance-010', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);
@@ -413,7 +413,7 @@ async function runViewport(browser, base, label, viewport) {
   const horsOff = assertHorsOff(before, 'vue normale');
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-avant.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-apres.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v8-${label}-off.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v9-${label}-off.png`), fullPage: false });
 
   await clickTendance(page);
   await page.waitForFunction(() => {
@@ -434,11 +434,34 @@ async function runViewport(browser, base, label, viewport) {
   assert(mid.yellow > 0, 'cases jaunes');
   assert(mid.red > 0, 'cases rouges');
   const horsOn = assertHorsTendanceLikeDaf(mid, 'TENDANCE');
-  // Texte HORS conserve les couleurs PLAN (même hors fond perdu)
-  const horsZeroOn = mid.horsCells.find((c) => c.text === '0' && c.hasTendanceColor);
-  const horsPosOn = mid.horsCells.find((c) => Number(c.text) > 0 && c.hasTendanceColor);
-  assert(horsZeroOn && horsZeroOn.color === horsOff.zeroColor, 'texte HORS=0 = couleur PLAN sur fond perdu');
-  assert(horsPosOn && horsPosOn.color === horsOff.posColor, 'texte HORS>0 = couleur PLAN sur fond perdu');
+  // Chiffres dans cases colorées = noir (contraste) ; hors coloré = couleurs PLAN
+  const blackish = (c) => {
+    const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (!m) return /^(#000|#000000|rgb\(0,\s*0,\s*0\))$/i.test(c);
+    return Number(m[1]) <= 20 && Number(m[2]) <= 20 && Number(m[3]) <= 20;
+  };
+  const coloredHors = mid.horsCells.filter((c) => c.hasTendanceColor);
+  assert(coloredHors.length > 0 && coloredHors.every((c) => blackish(c.color)),
+    'HORS colorés en noir: ' + (coloredHors[0] && coloredHors[0].color));
+  const coloredDaf = [];
+  mid.yearPairs.forEach((row) => {
+    Object.keys(row.byYear).forEach((y) => {
+      const d = row.byYear[y].d;
+      if (d && (d.yellow || d.red)) coloredDaf.push(d);
+    });
+  });
+  assert(coloredDaf.length > 0 && coloredDaf.every((d) => blackish(d.color)),
+    'DAF colorés en noir: ' + (coloredDaf[0] && coloredDaf[0].color));
+  const uncoloredHors = mid.horsCells.filter((c) => !c.hasTendanceColor && c.text === '0');
+  assert(uncoloredHors.length > 0 && uncoloredHors.every((c) => c.color === horsOff.zeroColor),
+    'HORS hors coloré = couleur PLAN inchangée');
+  // Séparateur d’années (plan-year-sep) ≥ 3px
+  const sepW = await page.evaluate(() => {
+    const el = document.querySelector('#plan-head th.plan-year-sep, #plan-body td.plan-year-sep');
+    if (!el) return 0;
+    return parseFloat(getComputedStyle(el).borderRightWidth) || 0;
+  });
+  assert(sepW >= 3, 'bordure année ≥ 3px: ' + sepW);
   assert(mid.comments.some((c) => /Aucun DAF/i.test(c)), 'comment sans DAF');
   assert(mid.comments.some((c) => /Hors DAF depuis/i.test(c)), 'comment rouge');
   assert(mid.comments.every((c) => !/Retour DAF/i.test(c)), 'pas de Retour DAF');
@@ -453,7 +476,7 @@ async function runViewport(browser, base, label, viewport) {
 
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-on.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-tendance-on.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v8-${label}-on.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v9-${label}-on.png`), fullPage: false });
   // Sur iPhone : défiler la barre d’actions pour confirmer l’accès à TENDANCE
   if (label === 'iphone') {
     await page.evaluate(() => {
@@ -469,7 +492,7 @@ async function runViewport(browser, base, label, viewport) {
   });
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-scroll.png`), fullPage: false });
-  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v8-${label}-scroll.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-v9-${label}-scroll.png`), fullPage: false });
 
   await clickTendance(page);
   await page.waitForFunction(() => {

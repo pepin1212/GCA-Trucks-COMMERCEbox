@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-009';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-009';
+var BUILD = '2026-12-10-v2-plan-tendance-010';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-010';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -62,5 +62,11 @@ assert(/\.plan-hors\{color:var\(--text2\)/.test(html), 'HORS d’origine = var(-
 assert(html.indexOf('cases DAF et HORS') >= 0, 'légende DAF et HORS');
 assert(html.indexOf('extraCls:colored[yy]?colorCls') >= 0 || html.indexOf('extraCls:colored[yy]?colorCls:') >= 0
   || /extraCls:\s*colored\[yy\]\s*\?\s*colorCls/.test(html), 'HORS reçoit colorCls perdu');
+assert(/plan-tendance-yellow\{[^}]*color:#000/.test(html.replace(/\s+/g,' '))
+  || /td\.plan-tendance-yellow\{background:#f5e6a8!important;color:#000/.test(html), 'chiffres noirs sur jaune');
+assert(/td\.plan-tendance-red\{background:#f0b4b4!important;color:#000/.test(html), 'chiffres noirs sur rouge');
+assert(/plan-year-sep\{border-right:3px solid/.test(html.replace(/\s+/g,' '))
+  || /\.plan-table th\.plan-year-sep,\.plan-table td\.plan-year-sep\{border-right:3px solid/.test(html),
+  'séparateur années 3px (CB-49)');
 
 console.log('OK plan-tendance-guard');

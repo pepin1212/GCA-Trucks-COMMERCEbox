@@ -2,8 +2,8 @@
 // Incrémenter CACHE + version.json à chaque release V2.
 // Stratégie: network-first (timeout court → cache) pour HTML/JS/CSS principaux
 // afin de ne jamais afficher une ancienne UI quand le réseau répond.
-const CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-009';
-const APP_BUILD = '2026-12-10-v2-plan-tendance-009';
+const CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-010';
+const APP_BUILD = '2026-12-10-v2-plan-tendance-010';
 const NET_TIMEOUT_MS = 2800;
 
 function bustUrl(url) {
