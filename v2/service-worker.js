@@ -2,8 +2,8 @@
 // Incrémenter CACHE + version.json à chaque release V2.
 // Stratégie: network-first (timeout court → cache) pour HTML/JS/CSS principaux
 // afin de ne jamais afficher une ancienne UI quand le réseau répond.
-const CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-011';
-const APP_BUILD = '2026-12-10-v2-plan-tendance-011';
+const CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-012';
+const APP_BUILD = '2026-12-10-v2-plan-tendance-012';
 const NET_TIMEOUT_MS = 2800;
 
 function bustUrl(url) {
@@ -29,6 +29,7 @@ function isCriticalShell(url) {
     || /\/v2\/map-clients\.js$/.test(path)
     || /\/v2\/plan-tendance\.js$/.test(path)
     || /\/v2\/plan-cp-group\.js$/.test(path)
+    || /\/v2\/vendor\/exceljs\.min\.js$/.test(path)
     || /\/v2\/version\.json$/.test(path)
     || /\.css$/i.test(path) && /\/v2\//.test(path) && !/\/vendor\//.test(path);
 }
@@ -106,7 +107,10 @@ self.addEventListener('install', function (e) {
       var assets = [
         'index.html',
         'map-clients.js',
+        'plan-tendance.js',
+        'plan-cp-group.js',
         'version.json',
+        'vendor/exceljs.min.js',
         'vendor/leaflet/leaflet.js',
         'vendor/leaflet/leaflet.css',
         'vendor/leaflet/leaflet.markercluster.js',
