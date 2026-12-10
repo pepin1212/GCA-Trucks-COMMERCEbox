@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-010';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-010';
+var BUILD = '2026-12-10-v2-plan-tendance-011';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-011';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -68,5 +68,9 @@ assert(/td\.plan-tendance-red\{background:#f0b4b4!important;color:#000/.test(htm
 assert(/plan-year-sep\{border-right:3px solid/.test(html.replace(/\s+/g,' '))
   || /\.plan-table th\.plan-year-sep,\.plan-table td\.plan-year-sep\{border-right:3px solid/.test(html),
   'séparateur années 3px (CB-49)');
+assert(html.indexOf('function buildPlanExcelPayload') >= 0, 'buildPlanExcelPayload');
+assert(html.indexOf("addGroup(years[yi], ['DAF','HORS'])") >= 0 || html.indexOf("addGroup(years[yi], ['DAF','HORS'])") >= 0
+  || /addGroup\([^,]+,\s*\['DAF',\s*'HORS'\]\)/.test(html), 'export groupes DAF/HORS');
+assert(html.indexOf("ws['!merges']") >= 0 || html.indexOf('ws["!merges"]') >= 0, 'export fusions !merges');
 
 console.log('OK plan-tendance-guard');
