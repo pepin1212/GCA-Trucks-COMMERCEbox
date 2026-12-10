@@ -84,9 +84,12 @@
     opts = opts || {};
     var isDafFn = opts.isDaf;
     var list = filterByType(veh, opts.typeFilter, opts.isTracteur, opts.isPorteur);
-    var byYear = {};
+    var byYear = {}, horsByYear = {};
     var yi, y;
-    for (yi = 0; yi < years.length; yi++) byYear[years[yi]] = 0;
+    for (yi = 0; yi < years.length; yi++) {
+      byYear[years[yi]] = 0;
+      horsByYear[years[yi]] = 0;
+    }
 
     var totDaf = 0, totHors = 0;
     var lastDafT = null;
@@ -105,12 +108,14 @@
         dafYearSet[y] = true;
         if (lastDafT == null || t > lastDafT) lastDafT = t;
       } else {
+        horsByYear[y]++;
         totHors++;
       }
     }
 
     var result = {
       byYear: byYear,
+      horsByYear: horsByYear,
       totDaf: totDaf,
       totHors: totHors,
       totVolume: totDaf + totHors,

@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-10-v2-plan-tendance-005",
-  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-005",
-  "label": "fix — TENDANCE filtres prioritaires, perdus, commentaires Alain"
+  "build": "2026-12-10-v2-plan-tendance-006",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-006",
+  "label": "fix — TENDANCE conserve DAF/HORS + TRACT/PORT ; ordre SCORE/VISITES + ACC après VILLE"
 }
