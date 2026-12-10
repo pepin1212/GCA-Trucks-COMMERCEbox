@@ -106,6 +106,16 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .plan-table td.plan-col-tot.plan-hors{color:#2a3040;}
 .plan-table td.plan-col-tot.plan-zero{color:#606880;}
 .plan-table thead th.plan-col-tot{background:#ffffff;color:#1a1e24;}
+/* TENDANCE — cases annuelles vides après dernier DAF */
+.plan-table td.plan-tendance-yellow{background:#f5e6a8!important;color:#5c4b00;font-weight:700;}
+.plan-table td.plan-tendance-red{background:#f0b4b4!important;color:#5c1010;font-weight:700;}
+.plan-tendance-comment{text-align:left!important;font-size:9px;font-weight:600;color:var(--text2);max-width:220px;white-space:normal;line-height:1.25;}
+#plan-tendance-toggle.on{background:var(--daf-bg);color:var(--daf);border-color:var(--daf-border);font-weight:800;}
+#plan-tendance-legend{display:none;padding:4px 10px;font-size:10px;color:var(--text2);background:var(--bg2);border-bottom:1px solid var(--border);line-height:1.4;}
+#plan-tendance-legend.show{display:block;}
+#plan-tendance-legend .swatch{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin:0 4px 0 8px;border:1px solid rgba(0,0,0,.15);}
+#plan-tendance-legend .swatch.y{background:#f5e6a8;}
+#plan-tendance-legend .swatch.r{background:#f0b4b4;}
 .plan-obj{width:42px;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;color:var(--green);font-weight:800;font-size:11px;text-align:center;padding:4px 2px;}
 .plan-act{min-width:34px;height:28px;border:1px solid var(--border2);border-radius:6px;background:var(--bg3);color:var(--text);font-weight:800;font-size:12px;cursor:pointer;padding:0 4px;}
 .plan-act.x{color:var(--daf);border-color:var(--daf-border);background:var(--daf-bg);}
@@ -691,6 +701,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
         <button type="button" class="gf-chip" id="plan-filter-toggle" title="Afficher ou réduire Filtres + KPI">Réduire</button>
         <button type="button" class="gf-chip" id="plan-action-add">+ Action</button>
         <button type="button" class="gf-chip" id="plan-export-xlsx" title="Exporter le tableau filtré vers Excel">Excel</button>
+        <button type="button" class="gf-chip" id="plan-tendance-toggle" title="Vue analyse : évolution DAF par client (lecture seule)" aria-pressed="false">TENDANCE</button>
       </div>
     </div>
   </div>
@@ -699,6 +710,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
     <input type="text" id="plan-search" placeholder="Client, ville, canton…" autocomplete="off">
     <button type="button" class="btn btn-ghost btn-sm" id="plan-search-clear" title="Effacer la recherche" style="min-width:30px;height:30px;padding:0;border-radius:50%;font-size:13px;line-height:1;">✕</button>
   </div>
+  <div id="plan-tendance-legend" aria-live="polite"></div>
   <div id="plan-filters" class="collapsed"></div>
   <div id="plan-kpi" class="collapsed"></div>
   <div id="plan-compact" class="show"></div>
@@ -866,7 +878,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-09-v2-autofill-toutes-fiches-001';
+const APP_BUILD='2026-12-10-v2-plan-tendance-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -23824,9 +23836,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
 <script>
 /* DAF_COMMERCE-Box — Plan de ventes (concept validé 2026-11-09) */
 (function(){
-  var UI={filtersOpen:false, geo:false, vend:false, q:''};
-  var VIEW={start:-1, rows:[], lastKpi:null};
+  var UI={filtersOpen:false, geo:false, vend:false, q:'', tendance:false};
+  var VIEW={start:-1, rows:[], lastKpi:null, tendanceMeta:null};
   var SORT={key:'client', dir:1};
+  var SORT_BEFORE_TENDANCE=null;
   var COLF={};
   var RH=40;
   var PLAN_CACHE_VER=0;
@@ -24161,7 +24174,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function planViewSnapshot(){
     var gf={};
     PLAN_VIEW_KEYS.forEach(function(k){gf[k]=GF[k];});
-    return {gf:gf, sort:{key:SORT.key, dir:SORT.dir}, colf:COLF, filtersOpen:!!UI.filtersOpen};
+    // TENDANCE = session locale : ne pas pousser le tri tendance_* dans workViews / cloud
+    var sortKey=SORT.key, sortDir=SORT.dir;
+    if(UI.tendance && SORT_BEFORE_TENDANCE){
+      sortKey=SORT_BEFORE_TENDANCE.key;
+      sortDir=SORT_BEFORE_TENDANCE.dir;
+    }else if(String(sortKey||'').indexOf('tendance_')===0 && SORT_BEFORE_TENDANCE){
+      sortKey=SORT_BEFORE_TENDANCE.key;
+      sortDir=SORT_BEFORE_TENDANCE.dir;
+    }
+    return {gf:gf, sort:{key:sortKey, dir:sortDir}, colf:COLF, filtersOpen:!!UI.filtersOpen};
   }
   function restorePlanView(){
     var st=getAppSettings();
@@ -24275,12 +24297,70 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(key==='exc')return r.exc?1:0;
     if(key==='ina')return r.ina?1:0;
     if(key==='visit')return r.visit||'';
+    if(key==='tendance_vol')return (r.tendance&&r.tendance.totVolume)||0;
+    if(key==='tendance_comment')return (r.tendance&&r.tendance.comment)||'';
     if(key.indexOf('act_')===0){
       var st=(r.actions&&r.actions[key.slice(4)])||'';
       return st==='done'?2:(st==='X'?1:0);
     }
     var n=numVal(r,key);
     return n==null?'':n;
+  }
+
+  function planAllVehiclesForTendanceWindow(){
+    try{return DB.getVehicles()||[];}catch(e){return [];}
+  }
+  function ensureTendanceOnRow(r, years){
+    if(!r)return null;
+    if(r.tendance && r._tendanceYears===years.join(','))return r.tendance;
+    var veh=vehiclesForEntity(r.ent);
+    var tf=GF.planTypeFilter||'tous';
+    var PT=window.PlanTendance;
+    if(!PT||typeof PT.computeRowTendance!=='function'){
+      r.tendance={byYear:{},totDaf:0,totHors:0,totVolume:0,color:'',comment:'',coloredYears:[]};
+      r._tendanceYears=years.join(',');
+      return r.tendance;
+    }
+    r.tendance=PT.computeRowTendance(veh, years, {
+      typeFilter:tf,
+      isDaf:isDaf,
+      isTracteur:isTracteur,
+      isPorteur:isPorteur
+    });
+    r._tendanceYears=years.join(',');
+    return r.tendance;
+  }
+  function paintTendanceLegend(meta){
+    var box=$('plan-tendance-legend'), btn=$('plan-tendance-toggle');
+    if(btn){
+      btn.classList.toggle('on', !!UI.tendance);
+      btn.setAttribute('aria-pressed', UI.tendance?'true':'false');
+    }
+    if(!box)return;
+    if(!UI.tendance||!meta){box.classList.remove('show'); box.innerHTML=''; return;}
+    var partial=meta.partialLatestYear
+      ?(' · <strong>Année '+meta.maxYear+' partielle</strong> (dernière immat. '+escH(meta.lastImmatISO||'—')+')')
+      :(' · Dernière immat. '+escH(meta.lastImmatISO||'—'));
+    box.innerHTML='<strong>TENDANCE</strong> · années '+meta.years[0]+'→'+meta.years[meta.years.length-1]+partial
+      +'<span class="swatch y"></span>Jaune : aucune immat. après le dernier DAF'
+      +'<span class="swatch r"></span>Rouge : hors DAF après le dernier DAF'
+      +' · Cases = nb DAF uniquement · lecture seule';
+    box.classList.add('show');
+  }
+  function togglePlanTendance(){
+    if(UI.tendance){
+      UI.tendance=false;
+      if(SORT_BEFORE_TENDANCE){SORT={key:SORT_BEFORE_TENDANCE.key, dir:SORT_BEFORE_TENDANCE.dir}; SORT_BEFORE_TENDANCE=null;}
+      VIEW.tendanceMeta=null;
+      renderPlanVentes({keepScroll:true});
+      try{toast('TENDANCE désactivée');}catch(e){}
+      return;
+    }
+    UI.tendance=true;
+    SORT_BEFORE_TENDANCE={key:SORT.key, dir:SORT.dir};
+    SORT={key:'tendance_vol', dir:-1};
+    renderPlanVentes({keepScroll:true});
+    try{toast('TENDANCE activée — analyse lecture seule');}catch(e){}
   }
   function colActive(col){
     var f=COLF[col]; if(!f)return false;
@@ -24649,10 +24729,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }catch(e){console.error(e);toast('Export Excel impossible');}
   }
 
-  function colSpan(){return 4 + 5 + 20 + 6 + 1 + actionsList().length + 2;}
+  function colSpan(){
+    if(UI.tendance){
+      var years=(VIEW.tendanceMeta&&VIEW.tendanceMeta.years)||[];
+      return 4 + 5 + years.length + 2 + 1 + 1 + actionsList().length + 2;
+    }
+    return 4 + 5 + 20 + 6 + 1 + actionsList().length + 2;
+  }
 
   function headHtml(){
-    var n=activeYear(), acts=actionsList(), html='<tr>', yi, sub=[];
+    var acts=actionsList(), html='<tr>', yi, sub=[];
     html+='<th class="c-inc" rowspan="2">'+colBtn('inc','INCL.')+'</th>';
     html+='<th class="c-prj" rowspan="2">'+colBtn('prj','PRJ')+'</th>';
     html+='<th class="c-cp" rowspan="2">'+colBtn('cp','C/P')+'</th>';
@@ -24662,10 +24748,27 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     html+='<th rowspan="2" title="Site : aucune immat. sur '+INACTIVE_PURCHASE_YEARS+' ans ou parc vide. Groupe : inactif seulement si tous les sites le sont.">'+colBtn('ina','INACTIFS')+'</th>';
     html+='<th rowspan="2" title="Visité / À visiter / Ne pas visiter">'+colBtn('visit','VISITES')+'</th>';
     html+='<th rowspan="2" class="plan-col-soft" title="Même score que la fiche : renouvelables, actifs, DAF, urgent.">'+colBtn('score','SCORE')+'</th>';
+
+    if(UI.tendance){
+      var years=(VIEW.tendanceMeta&&VIEW.tendanceMeta.years)||[];
+      for(yi=0;yi<years.length;yi++){
+        var ySep=yi<years.length-1?' class="plan-year-sep"':'';
+        html+='<th rowspan="2"'+ySep+' title="Immatriculations DAF uniquement">'+colBtn('ty'+years[yi], String(years[yi]))+'</th>';
+      }
+      html+='<th colspan="2" class="plan-col-tot" title="Total immatriculations sur 10 ans (DAF + Hors DAF) — tri TENDANCE">'+colBtn('tendance_vol','Total immatriculations 10 ans')+'</th>';
+      html+='<th rowspan="2" title="Commentaire calculé">'+colBtn('tendance_comment','Commentaire tendance')+'</th>';
+      html+='<th rowspan="2">'+colBtn('objectif','OBJECTIF')+'</th>';
+      acts.forEach(function(a){html+='<th rowspan="2" title="'+attr(a.label)+'">'+colBtn('act_'+a.id, escH(a.label))+'</th>';});
+      html+='<th rowspan="2">'+colBtn('canton','CANTON')+'</th><th rowspan="2">'+colBtn('ville','VILLE')+'</th></tr><tr>';
+      html+='<th class="plan-col-tot">'+colBtn('tendance_daf','DAF')+'</th><th class="plan-col-tot">'+colBtn('tendance_hors','HORS')+'</th>';
+      html+='</tr>';
+      return html;
+    }
+
+    var n=activeYear();
     for(yi=9;yi>=0;yi--){
-      // Bordure plus marquée après chaque année sauf la dernière (N) → séparation visuelle année↔année
-      var ySep=yi>0?' class="plan-year-sep"':'';
-      html+='<th colspan="2"'+ySep+'>'+colBtn('n'+yi,String(n-yi))+'</th>';
+      var ySep2=yi>0?' class="plan-year-sep"':'';
+      html+='<th colspan="2"'+ySep2+'>'+colBtn('n'+yi,String(n-yi))+'</th>';
       sub.push(['n'+yi,'d',false],['n'+yi,'h',yi>0]);
     }
     html+='<th colspan="2" class="plan-col-soft" title="Tracteurs immat. N-6 → N-4">'+colBtn('tr','TRACT. 4-6')+'</th>';
@@ -24738,16 +24841,37 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var vMeta=(typeof visitStatusMeta==='function')?visitStatusMeta(r.visit):{key:'',label:visitLabel(r.visit)};
     html+='<td><button type="button" class="plan-visit-btn'+(vMeta.key?' '+vMeta.key:'')+'" data-key="'+attr(r.key)+'" data-sk="'+attr(r.sk)+'">'+escH(vMeta.label||visitLabel(r.visit))+'</button></td>';
     html+='<td class="plan-score plan-col-soft" title="Score du site"><strong>'+r.score+'</strong></td>';
-    YEAR_AGE_KEYS.forEach(function(k){
-      var age=parseInt(String(k).slice(1),10);
-      var y=activeYear()-age;
-      var meta={clickable:true,key:r.key,year:y};
-      // yearSep sur HORS de N-9…N-1 uniquement (transition vers l’année suivante)
-      html+=numTd(r[k],'d',meta)+numTd(r[k],'h',Object.assign({},meta,{yearSep:age>0}));
-    });
-    html+=numTd(r.tr,'d',{soft:true,clickable:true,key:r.key,scope:'tr'})+numTd(r.tr,'h',{soft:true,clickable:true,key:r.key,scope:'tr'});
-    html+=numTd(r.po,'d',{soft:true,clickable:true,key:r.key,scope:'po'})+numTd(r.po,'h',{soft:true,clickable:true,key:r.key,scope:'po'});
-    html+=numTd(r.tot,'d',{tot:true,clickable:true,key:r.key,scope:'tot'})+numTd(r.tot,'h',{tot:true,clickable:true,key:r.key,scope:'tot'});
+    if(UI.tendance){
+      var years=(VIEW.tendanceMeta&&VIEW.tendanceMeta.years)||[];
+      var tend=ensureTendanceOnRow(r, years)||{};
+      var colored={};
+      (tend.coloredYears||[]).forEach(function(yy){colored[yy]=true;});
+      var colorCls=tend.color==='red'?' plan-tendance-red':(tend.color==='yellow'?' plan-tendance-yellow':'');
+      years.forEach(function(yy, idx){
+        var nDaf=(tend.byYear&&tend.byYear[yy])||0;
+        var sep=idx<years.length-1?' plan-year-sep':'';
+        var emptyColor=(nDaf===0 && colored[yy])?colorCls:'';
+        if(nDaf>0){
+          html+='<td class="plan-num plan-daf'+sep+'" data-key="'+attr(r.key)+'" data-year="'+yy+'" data-kind="d" title="Voir les immatriculations DAF">'+nDaf+'</td>';
+        }else{
+          html+='<td class="plan-zero'+sep+emptyColor+'" data-key="'+attr(r.key)+'" data-year="'+yy+'">&nbsp;</td>';
+        }
+      });
+      var td=tend.totDaf||0, th=tend.totHors||0;
+      html+='<td class="plan-col-tot '+(td?'plan-daf':'plan-zero')+'"><strong>'+td+'</strong></td>';
+      html+='<td class="plan-col-tot '+(th?'plan-hors':'plan-zero')+'"><strong>'+th+'</strong></td>';
+      html+='<td class="plan-tendance-comment">'+escH(tend.comment||'')+'</td>';
+    }else{
+      YEAR_AGE_KEYS.forEach(function(k){
+        var age=parseInt(String(k).slice(1),10);
+        var y=activeYear()-age;
+        var meta={clickable:true,key:r.key,year:y};
+        html+=numTd(r[k],'d',meta)+numTd(r[k],'h',Object.assign({},meta,{yearSep:age>0}));
+      });
+      html+=numTd(r.tr,'d',{soft:true,clickable:true,key:r.key,scope:'tr'})+numTd(r.tr,'h',{soft:true,clickable:true,key:r.key,scope:'tr'});
+      html+=numTd(r.po,'d',{soft:true,clickable:true,key:r.key,scope:'po'})+numTd(r.po,'h',{soft:true,clickable:true,key:r.key,scope:'po'});
+      html+=numTd(r.tot,'d',{tot:true,clickable:true,key:r.key,scope:'tot'})+numTd(r.tot,'h',{tot:true,clickable:true,key:r.key,scope:'tot'});
+    }
     html+='<td><input class="plan-obj" type="number" min="0" step="1" data-key="'+attr(r.key)+'" value="'+(r.objectif||0)+'"></td>';
     acts.forEach(function(a){
       var st=r.actions[a.id]||'';
@@ -25141,6 +25265,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     safeOn('plan-year-add','click',addYearModal);
     safeOn('plan-action-add','click',addActionModal);
     safeOn('plan-export-xlsx','click',exportPlanExcel);
+    safeOn('plan-tendance-toggle','click',function(e){
+      e.preventDefault(); e.stopPropagation();
+      togglePlanTendance();
+    });
     var sc=$('plan-scroll');
     if(sc&&!sc._planScroll){
       sc._planScroll=true;
@@ -25313,15 +25441,32 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     opts=opts||{};
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
     try{restorePlanView();}catch(e){}
+    // TENDANCE = état session local uniquement (pas dans workViews / cloud)
     ensurePlanReady();
     ensureGF(); bindStatic();
     var keep=!!opts.keepScroll;
     var scTop=keep&&$('plan-scroll')?$('plan-scroll').scrollTop:0;
     var rows=buildModels().filter(function(r){return passesFilters(r.ent,r);});
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
+
+    var tendanceMeta=null;
+    if(UI.tendance && window.PlanTendance){
+      tendanceMeta=window.PlanTendance.tendanceYearsWindow(planAllVehiclesForTendanceWindow(), {fallbackYear:YEAR});
+      VIEW.tendanceMeta=tendanceMeta;
+      rows.forEach(function(r){ensureTendanceOnRow(r, tendanceMeta.years);});
+      if(SORT.key!=='tendance_vol' && SORT.key!=='tendance_comment' && SORT.key!=='tendance_daf' && SORT.key!=='tendance_hors' && !SORT_BEFORE_TENDANCE){
+        // filet de sécurité si activation sans SORT dédié
+        SORT={key:'tendance_vol', dir:-1};
+      }
+    }else{
+      VIEW.tendanceMeta=null;
+    }
+
     var key=SORT.key||'client', dir=SORT.dir||1;
     rows.sort(function(a,b){
       var va=sortVal(a,key), vb=sortVal(b,key);
+      if(key==='tendance_daf'){va=(a.tendance&&a.tendance.totDaf)||0; vb=(b.tendance&&b.tendance.totDaf)||0;}
+      if(key==='tendance_hors'){va=(a.tendance&&a.tendance.totHors)||0; vb=(b.tendance&&b.tendance.totHors)||0;}
       if(va==null&&vb==null)return 0;
       if(va==null)return 1;
       if(vb==null)return -1;
@@ -25331,10 +25476,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     });
     VIEW.rows=rows; VIEW.start=-1;
     paintYearSelect();
+    paintTendanceLegend(tendanceMeta);
     if(UI.filtersOpen)paintFilters();
     else { var fb=$('plan-filters'); if(fb)fb.innerHTML=''; }
     var search=$('plan-search'); if(search)search.value=GF.planSearch||'';
-    var sub=$('plan-sub'); if(sub)sub.textContent='Année '+activeYear()+' · '+rows.length+' ligne(s)';
+    var sub=$('plan-sub');
+    if(sub){
+      sub.textContent=UI.tendance
+        ?('TENDANCE · '+rows.length+' ligne(s) · Plan '+activeYear()+' (sélections conservées)')
+        :('Année '+activeYear()+' · '+rows.length+' ligne(s)');
+    }
     var head=$('plan-head');
     if(!head||!$('plan-body'))ensureTable();
     else head.innerHTML=headHtml();
@@ -25606,7 +25757,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./map-clients.js?v=2026-12-09-v2-autofill-toutes-fiches-001"></script>
+<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-001"></script>
+<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-001"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-09-v2-autofill-toutes-fiches-001",
-  "cache": "daf-commercebox-v2-autofill-toutes-fiches-2026-12-09-001",
-  "label": "feat — Remplir auto toutes les fiches (Plus), sans dép. forcé, 1 flush cloud"
+  "build": "2026-12-10-v2-plan-tendance-001",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-001",
+  "label": "feat — PLAN bouton TENDANCE (analyse DAF lecture seule, session locale)"
 }
