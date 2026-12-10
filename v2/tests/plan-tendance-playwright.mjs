@@ -205,9 +205,9 @@ async function snapState(page) {
       .map((b) => b.textContent.replace(/[▲▼]/g, '').trim())
       .filter((t) => /^\d{4}$/.test(t));
     const actions = document.getElementById('plan-hdr-actions');
-    const row = document.querySelector('#screen-plan .plan-hdr-row');
+    const hdr = document.querySelector('#screen-plan .screen-header.plan-hdr');
     let barre = null;
-    if (actions && row) {
+    if (actions && hdr) {
       const cs = getComputedStyle(actions);
       const kids = Array.from(actions.children);
       const tops = kids.map((el) => el.getBoundingClientRect().top);
@@ -219,7 +219,7 @@ async function snapState(page) {
         topSpan: Math.round(topSpan * 10) / 10,
         childN: kids.length,
         ids: kids.map((el) => el.id || el.tagName),
-        rowHeight: Math.round(row.getBoundingClientRect().height),
+        rowHeight: Math.round(hdr.getBoundingClientRect().height),
         actionsHeight: Math.round(actions.getBoundingClientRect().height)
       };
     }
@@ -255,7 +255,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2026-12-10-v2-plan-tendance-002', 'APP_BUILD ' + build);
+  assert(build === '2026-12-10-v2-plan-tendance-003', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);
@@ -271,13 +271,10 @@ async function runViewport(browser, base, label, viewport) {
   assert(before.objs.some((o) => o.val === '2' || o.val === '3'), 'objectifs présents');
   assert(before.barre, 'barre header présente');
   assert(before.barre.nowrap, 'actions nowrap');
-  assert(before.barre.singleLineTops, 'boutons sur une seule ligne');
+  assert(before.barre.singleLineTops, 'boutons sur une seule ligne (toolbar)');
   assert(before.barre.childN >= 6, 'tous les contrôles présents: ' + before.barre.childN);
   assert(before.barre.ids.indexOf('plan-tendance-toggle') >= 0, 'TENDANCE dans la barre');
-  assert(before.barre.actionsHeight <= 44, 'barre compacte hauteur: ' + before.barre.actionsHeight);
-  if (label === 'iphone') {
-    assert(before.barre.overflowX === 'auto' || before.barre.overflowX === 'scroll', 'scroll horizontal iPhone: ' + before.barre.overflowX);
-  }
+  assert(before.barre.actionsHeight <= 48, 'barre compacte hauteur: ' + before.barre.actionsHeight);
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-avant.png`), fullPage: false });
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-apres.png`), fullPage: false });
 

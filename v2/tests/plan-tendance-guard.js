@@ -17,8 +17,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-002';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-002';
+var BUILD = '2026-12-10-v2-plan-tendance-003';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-003';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -33,10 +33,10 @@ assert(html.indexOf('togglePlanTendance') >= 0, 'togglePlanTendance');
 assert(html.indexOf('SORT_BEFORE_TENDANCE') >= 0, 'restauration tri');
 assert(html.indexOf('UI.tendance') >= 0, 'état session');
 assert(html.indexOf('Commentaire tendance') >= 0, 'colonne commentaire');
-assert(html.indexOf('plan-hdr-actions') >= 0, 'barre actions compacte');
-assert(html.indexOf('plan-hdr-row') >= 0, 'header PLAN 1 ligne');
-assert(/#screen-plan \.plan-hdr-actions\{[^}]*flex-wrap:nowrap/.test(html.replace(/\n/g, ' '))
-  || html.indexOf('plan-hdr-actions{display:flex') >= 0, 'CSS nowrap actions');
+assert(html.indexOf('plan-hdr-actions') >= 0, 'barre actions');
+assert(html.indexOf('plan-hdr-title-row') >= 0, 'titre sur ligne dédiée');
+assert(html.indexOf('padding-right:max(14px, min(220px, 56vw))') >= 0, 'réserve jauge 56vw');
+assert(html.indexOf('plan-hdr-actions') >= 0 && html.indexOf('position:relative;z-index:1') >= 0, 'actions dans le flux');
 assert(logic.indexOf('computeRowTendance') >= 0, 'logic compute');
 assert(logic.indexOf('tendanceYearsWindow') >= 0, 'logic window');
 // Pas d’écriture cloud liée à l’activation

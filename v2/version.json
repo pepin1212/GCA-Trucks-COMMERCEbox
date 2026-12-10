@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-10-v2-plan-tendance-002",
-  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-002",
-  "label": "feat — PLAN barre actions 1 ligne + TENDANCE (lecture seule)"
+  "build": "2026-12-10-v2-plan-tendance-003",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-003",
+  "label": "fix — PLAN header sans chevauchement titre/jauge + TENDANCE"
 }
