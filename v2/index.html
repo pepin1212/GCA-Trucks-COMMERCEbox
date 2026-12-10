@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.json">
 <title>DAF_COMMERCE-Box V2</title>
 <script src="../xlsx.full.min.js" onerror="window._xlsxLoadError=true;"></script>
+<script src="./vendor/exceljs.min.js" onerror="window._exceljsLoadError=true;"></script>
 <style>
 :root{--bg:#0a0c0f;--bg2:#111418;--bg3:#1a1e24;--bg4:#222830;--border:#2a3040;--border2:#3a4255;--text:#e8eaf0;--text2:#a0a8b8;--text3:#606880;--daf:#e8a020;--daf2:#f0b840;--daf-bg:rgba(232,160,32,.12);--daf-border:rgba(232,160,32,.3);--blue:#4a90d9;--blue-bg:rgba(74,144,217,.12);--green:#3ab87a;--green-bg:rgba(58,184,122,.12);--red:#e05050;--red-bg:rgba(224,80,80,.12);--orange:#e07830;--orange-bg:rgba(224,120,48,.12);--purple:#8060d0;--purple-bg:rgba(128,96,208,.12);--radius:12px;--radius-sm:8px;--nav-h:68px;--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -932,7 +933,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-10-v2-plan-tendance-011';
+const APP_BUILD='2026-12-10-v2-plan-tendance-012';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -24665,9 +24666,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var ySep=meta&&meta.yearSep?' plan-year-sep':'';
     var extraCls=(meta&&meta.extraCls)||'';
     var extra=(tot||soft)+ySep+extraCls;
-    var label=meta&&(meta.soft||meta.tot)?'<strong>'+n+'</strong>':String(n);
+    // Comptages immat : 0 → cellule vide (classes couleur TENDANCE conservées)
+    var label=n?(meta&&(meta.soft||meta.tot)?'<strong>'+n+'</strong>':String(n)):'&nbsp;';
     if(!n){
-      // Même rendu plan-zero + « 0 » ; data-* si cliquable (DAF/HORS/TRACT/PORT) pour cibler HORS y compris à 0
+      // plan-zero + data-* cliquable (DAF/HORS/TRACT/PORT) même à 0 pour cibler la case colorée
       if(meta&&meta.clickable){
         return '<td class="plan-zero'+extra+'" data-key="'+attr(meta.key||'')+'" data-year="'+attr(meta.year||'')+'" data-scope="'+attr(meta.scope||'')+'" data-kind="'+kind+'" title="Voir les immatriculations">'+label+'</td>';
       }
@@ -24769,6 +24771,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
 
   function pairVal(pair, kind){return pair?(pair[kind]||0):0;}
+  /** Comptage immat pour Excel : 0 → chaîne vide (cellule blanche, fill TENDANCE possible). */
+  function countCell(n){n=Number(n)||0;return n>0?n:'';}
+  function pairCount(pair, kind){return countCell(pair?(pair[kind]||0):0);}
   function prjExportLabel(r){
     var f=r&&r.flags||{};
     if(f.hasProjet)return 'PRJ';
@@ -24779,8 +24784,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   /**
    * Payload export PLAN — 2 lignes d’en-tête + fusions (comme l’écran).
    * Retourne { aoa, merges, fills, years, tendance, n, colMeta } pour tests.
-   * fills = indices 0-based {r,c,rgb} pour cases TENDANCE perdues (xlsx community
-   * n’écrit pas toujours les styles ; le test peut les réappliquer via openpyxl).
+   * fills = indices 0-based {r,c,rgb} pour cases TENDANCE perdues.
+   * L’export écrit les fills via ExcelJS (vendor/exceljs.min.js).
    */
   function buildPlanExcelPayload(){
     var rows=(VIEW.rows||[]).filter(function(r){return r && !r._cpSep;});
@@ -24850,27 +24855,28 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
           var yy=years[yi];
           var nDaf=(tend.byYear&&tend.byYear[yy])||0;
           var nHors=(tend.horsByYear&&tend.horsByYear[yy])||0;
-          // Aligné écran : DAF à 0 → vide ; HORS affiche 0
-          line.push(nDaf>0?nDaf:'', nHors);
+          // Aligné écran : comptages immat à 0 → vide (fill jaune/rouge conservé)
+          line.push(countCell(nDaf), countCell(nHors));
           if(rgb && colored[yy]){
             fills.push({r:dataRow,c:yearStartCol+yi*2,rgb:rgb});
             fills.push({r:dataRow,c:yearStartCol+yi*2+1,rgb:rgb});
           }
         }
-        line.push(tend.totDaf||0, tend.totHors||0);
-        line.push(pairVal(r.tr,'d'),pairVal(r.tr,'h'));
-        line.push(pairVal(r.po,'d'),pairVal(r.po,'h'));
+        line.push(countCell(tend.totDaf), countCell(tend.totHors));
+        line.push(pairCount(r.tr,'d'),pairCount(r.tr,'h'));
+        line.push(pairCount(r.po,'d'),pairCount(r.po,'h'));
         line.push(tend.comment||'');
       }else{
         YEAR_AGE_KEYS.forEach(function(k){
-          line.push(pairVal(r[k],'d'),pairVal(r[k],'h'));
+          line.push(pairCount(r[k],'d'),pairCount(r[k],'h'));
         });
         line.push(
-          pairVal(r.tot,'d'),pairVal(r.tot,'h'),
-          pairVal(r.tr,'d'),pairVal(r.tr,'h'),
-          pairVal(r.po,'d'),pairVal(r.po,'h')
+          pairCount(r.tot,'d'),pairCount(r.tot,'h'),
+          pairCount(r.tr,'d'),pairCount(r.tr,'h'),
+          pairCount(r.po,'d'),pairCount(r.po,'h')
         );
       }
+      // OBJECTIF / SCORE : 0 reste une vraie info numérique (non masqué)
       line.push(r.objectif||0);
       acts.forEach(function(a){
         var st=(r.actions&&r.actions[a.id])||'';
@@ -24895,31 +24901,66 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       }
     };
   }
+  function downloadPlanExcelBuffer(buf, fileName){
+    var blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url; a.download=fileName; a.rel='noopener';
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ try{URL.revokeObjectURL(url);}catch(e){} try{a.remove();}catch(e2){} }, 1500);
+  }
+  /** Construit le workbook ExcelJS (fills natifs) — aussi exposé aux tests. */
+  function buildPlanExcelJsWorkbook(payload){
+    if(typeof ExcelJS==='undefined'||!ExcelJS.Workbook) throw new Error('ExcelJS absent');
+    var wb=new ExcelJS.Workbook();
+    var ws=wb.addWorksheet('Plan '+payload.n,{views:[{state:'normal'}]});
+    var ri, ci, row, cell, m, f;
+    for(ri=0;ri<payload.aoa.length;ri++){
+      row=payload.aoa[ri];
+      for(ci=0;ci<row.length;ci++){
+        cell=ws.getCell(ri+1, ci+1);
+        if(row[ci]===''||row[ci]==null) cell.value=null;
+        else cell.value=row[ci];
+        if(ri<2){
+          cell.font={bold:true,color:{argb:'FF000000'}};
+          cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};
+        }
+      }
+    }
+    (payload.merges||[]).forEach(function(mrg){
+      ws.mergeCells(mrg.s.r+1, mrg.s.c+1, mrg.e.r+1, mrg.e.c+1);
+    });
+    (payload.fills||[]).forEach(function(fill){
+      cell=ws.getCell(fill.r+1, fill.c+1);
+      cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF'+String(fill.rgb||'').replace(/^FF/i,'')}};
+      cell.font={bold:true,color:{argb:'FF000000'}};
+      cell.alignment={horizontal:'center',vertical:'middle'};
+    });
+    return wb;
+  }
   function exportPlanExcel(){
-    if(typeof XLSX==='undefined'){toast('Export Excel impossible — xlsx.full.min.js absent');return;}
+    if(typeof ExcelJS==='undefined'||!ExcelJS.Workbook){
+      toast('Export Excel impossible — vendor/exceljs.min.js absent');
+      return;
+    }
     var payload=buildPlanExcelPayload();
     if(!payload.aoa || payload.aoa.length<3){toast('Aucune ligne à exporter avec ces filtres');return;}
     try{
-      var wb=XLSX.utils.book_new();
-      var ws=XLSX.utils.aoa_to_sheet(payload.aoa);
-      ws['!merges']=payload.merges.slice();
-      // Styles : tentés pour forks style-aware ; xlsx.full.min community ignore souvent les fills
-      (payload.fills||[]).forEach(function(f){
-        var addr=XLSX.utils.encode_cell({r:f.r,c:f.c});
-        if(!ws[addr])return;
-        ws[addr].s={
-          fill:{patternType:'solid',fgColor:{rgb:f.rgb}},
-          font:{color:{rgb:'000000'},bold:true},
-          alignment:{horizontal:'center',vertical:'center'}
-        };
+      var wb=buildPlanExcelJsWorkbook(payload);
+      var fname='Plan_de_ventes_'+(payload.tendance?'TENDANCE_':'')+payload.n+'_'+new Date().toISOString().slice(0,10)+'.xlsx';
+      wb.xlsx.writeBuffer().then(function(buf){
+        downloadPlanExcelBuffer(buf, fname);
+        toast('Plan '+payload.n+(payload.tendance?' TENDANCE':'')+' exporté · '+(payload.aoa.length-2)+' ligne(s)');
+      }).catch(function(e){
+        console.error(e); toast('Export Excel impossible');
       });
-      XLSX.utils.book_append_sheet(wb,ws,'Plan '+payload.n);
-      XLSX.writeFile(wb,'Plan_de_ventes_'+(payload.tendance?'TENDANCE_':'')+payload.n+'_'+new Date().toISOString().slice(0,10)+'.xlsx');
-      toast('Plan '+payload.n+(payload.tendance?' TENDANCE':'')+' exporté · '+(payload.aoa.length-2)+' ligne(s)');
     }catch(e){console.error(e);toast('Export Excel impossible');}
   }
   // Hook tests / debug
-  try{ window.buildPlanExcelPayload=buildPlanExcelPayload; }catch(eHook){}
+  try{
+    window.buildPlanExcelPayload=buildPlanExcelPayload;
+    window.buildPlanExcelJsWorkbook=buildPlanExcelJsWorkbook;
+  }catch(eHook){}
 
   function colSpan(){
     // INCL PRJ C/P CLIENT SCORE VISITES | années×2 | TOT TR PO | [comment] | OBJ | acts | CANTON VILLE | ACC EXC INA
@@ -25058,9 +25099,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         }
         html+=numTd({d:0,h:nHors},'h',{clickable:true,key:r.key,year:yy,yearSep:sep,extraCls:colored[yy]?colorCls:''});
       });
-      // Ordre : TOTAL → TRACT → PORT → commentaire
-      html+='<td class="plan-col-tot '+(tend.totDaf?'plan-daf':'plan-zero')+'"><strong>'+(tend.totDaf||0)+'</strong></td>';
-      html+='<td class="plan-col-tot '+(tend.totHors?'plan-hors':'plan-zero')+'"><strong>'+(tend.totHors||0)+'</strong></td>';
+      // Ordre : TOTAL → TRACT → PORT → commentaire (0 → vide)
+      html+='<td class="plan-col-tot '+(tend.totDaf?'plan-daf':'plan-zero')+'">'+(tend.totDaf?'<strong>'+tend.totDaf+'</strong>':'&nbsp;')+'</td>';
+      html+='<td class="plan-col-tot '+(tend.totHors?'plan-hors':'plan-zero')+'">'+(tend.totHors?'<strong>'+tend.totHors+'</strong>':'&nbsp;')+'</td>';
       html+=numTd(r.tr,'d',{soft:true,clickable:true,key:r.key,scope:'tr'})+numTd(r.tr,'h',{soft:true,clickable:true,key:r.key,scope:'tr'});
       html+=numTd(r.po,'d',{soft:true,clickable:true,key:r.key,scope:'po'})+numTd(r.po,'h',{soft:true,clickable:true,key:r.key,scope:'po'});
       html+='<td class="plan-tendance-comment">'+escH(tend.comment||'')+'</td>';
@@ -25979,9 +26020,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-011"></script>
-<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-011"></script>
-<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-011"></script>
+<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-012"></script>
+<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-012"></script>
+<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-012"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

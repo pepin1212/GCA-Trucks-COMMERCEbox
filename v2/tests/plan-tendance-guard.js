@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-011';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-011';
+var BUILD = '2026-12-10-v2-plan-tendance-012';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-012';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -71,6 +71,13 @@ assert(/plan-year-sep\{border-right:3px solid/.test(html.replace(/\s+/g,' '))
 assert(html.indexOf('function buildPlanExcelPayload') >= 0, 'buildPlanExcelPayload');
 assert(html.indexOf("addGroup(years[yi], ['DAF','HORS'])") >= 0 || html.indexOf("addGroup(years[yi], ['DAF','HORS'])") >= 0
   || /addGroup\([^,]+,\s*\['DAF',\s*'HORS'\]\)/.test(html), 'export groupes DAF/HORS');
-assert(html.indexOf("ws['!merges']") >= 0 || html.indexOf('ws["!merges"]') >= 0, 'export fusions !merges');
+assert(html.indexOf('vendor/exceljs.min.js') >= 0, 'script ExcelJS local');
+assert(html.indexOf('buildPlanExcelJsWorkbook') >= 0 && html.indexOf('mergeCells') >= 0, 'export ExcelJS fusions');
+assert(html.indexOf('function countCell') >= 0 && /countCell\(nDaf\)/.test(html), 'zéros immat → vide Excel');
+assert(/label=n\?\(meta&&\(meta\.soft\|\|meta\.tot\)/.test(html.replace(/\s+/g,' '))
+  || /label=n\?\(meta&&\(meta\.soft\|\|meta\.tot\)\?'<strong>'/.test(html),
+  'zéros immat → vide écran (numTd)');
+assert(fs.existsSync(path.join(root, 'vendor/exceljs.min.js')), 'vendor/exceljs.min.js présent');
+assert(sw.indexOf('vendor/exceljs.min.js') >= 0, 'SW cache exceljs');
 
 console.log('OK plan-tendance-guard');

@@ -16,7 +16,7 @@ const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
 
 const WIDTHS = [390, 768, 1280, 1600];
-const BUILD = '2026-12-10-v2-plan-tendance-011';
+const BUILD = '2026-12-10-v2-plan-tendance-012';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -34,8 +34,12 @@ async function startServer() {
     let u = decodeURIComponent((req.url || '/').split('?')[0]);
     if (u === '/' || u === '/v2' || u === '/v2/') u = '/index.html';
     if (u.startsWith('/v2/')) u = u.slice(3);
-    const fp = path.join(V2, u.replace(/^\//, ''));
-    if (!fp.startsWith(V2) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) {
+    let fp = path.join(V2, u.replace(/^\//, ''));
+    const ROOT = path.join(V2, '..');
+    if (u === '/xlsx.full.min.js' || u.endsWith('/xlsx.full.min.js')) {
+      fp = path.join(ROOT, 'xlsx.full.min.js');
+    }
+    if ((!fp.startsWith(V2) && !fp.startsWith(ROOT)) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) {
       res.writeHead(404); res.end('missing'); return;
     }
     res.writeHead(200, { 'Content-Type': contentType(fp), 'Cache-Control': 'no-store' });
@@ -75,13 +79,18 @@ async function boot(page, base) {
   });
   await page.goto(base + '/index.html?t=' + Date.now(), { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction(() => typeof DB !== 'undefined' && DB.isCoreReady && DB.isCoreReady(), null, { timeout: 120000 });
+  // Laisser le boot cloud terminer (sinon showScreen('plan') est écrasé par Marché)
+  await page.waitForFunction(() => window.__v2Booting === false || window.__v2Booting == null, null, { timeout: 120000 }).catch(() => {});
+  await page.waitForTimeout(400);
   await page.evaluate(() => {
     window.v2AllowLocalWrite = function () { return true; };
     window.autoSave = function () {};
     window.toast = function () {};
+    try { window.__v2Booting = false; } catch (e) {}
     const g = document.getElementById('v2-auth-gate');
     if (g) g.style.display = 'none';
     document.body.classList.remove('v2-booting', 'v2-sync-banner-on', 'v2-update-banner-on');
+    document.documentElement.classList.remove('v2-booting');
     const ban = document.getElementById('v2-sync-banner');
     if (ban) { ban.style.display = 'none'; ban.style.pointerEvents = 'none'; }
     document.querySelectorAll('[class*=toast],.toast').forEach((el) => el.remove());
@@ -175,32 +184,71 @@ function assertNoOverlap(m, tag) {
 }
 
 async function setTendance(page, on) {
-  await page.evaluate((want) => {
-    window.toast = function () {};
-    const b = document.getElementById('plan-tendance-toggle');
-    const isOn = b && b.classList.contains('on');
-    if (want !== isOn && b) b.click();
-  }, on);
+  for (let i = 0; i < 5; i++) {
+    const done = await page.evaluate((want) => {
+      window.toast = function () {};
+      try { window.__v2Booting = false; } catch (e) {}
+      const b = document.getElementById('plan-tendance-toggle');
+      const isOn = !!(b && b.classList.contains('on'));
+      if (want === isOn) return true;
+      if (b) b.click();
+      return false;
+    }, on);
+    if (done) break;
+    // renderPlanVentes({keepScroll}) est debounce ~40ms avant paintTendanceLegend
+    await page.waitForTimeout(80);
+    const ok = await page.evaluate((want) => {
+      const b = document.getElementById('plan-tendance-toggle');
+      return !!(b && b.classList.contains('on')) === !!want;
+    }, on);
+    if (ok) break;
+  }
   await page.waitForFunction((want) => {
     const b = document.getElementById('plan-tendance-toggle');
     return !!(b && b.classList.contains('on')) === !!want;
-  }, on, { timeout: 10000 });
-  await page.waitForTimeout(250);
+  }, on, { timeout: 15000 });
+  await page.waitForTimeout(200);
 }
 
 async function goPlan(page) {
   await page.evaluate(() => {
-    if (typeof showScreen === 'function') showScreen('plan');
-    else {
-      document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
-      const sc = document.getElementById('screen-plan');
-      if (sc) sc.classList.add('active');
-      window.currentScreen = 'plan';
-      if (typeof renderPlanVentes === 'function') renderPlanVentes();
+    try { window.__v2Booting = false; } catch (e) {}
+    // Empêcher le boot cloud de ramener Marché après coup (currentScreen est une var de closure)
+    if (!window.__planTestShowWrapped) {
+      window.__planTestShowWrapped = true;
+      const orig = window.showScreen;
+      window.showScreen = function (name) {
+        if (window.__lockPlanScreen && name !== 'plan') return;
+        return orig.apply(this, arguments);
+      };
+      window.__origShowScreen = orig;
     }
+    window.__lockPlanScreen = true;
+    if (typeof window.showScreen === 'function') window.showScreen('plan');
+    else if (typeof window.__origShowScreen === 'function') window.__origShowScreen('plan');
   });
-  await page.waitForSelector('#plan-hdr-actions', { timeout: 30000 });
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => {
+    const sc = document.getElementById('screen-plan');
+    return !!(sc && sc.classList.contains('active'));
+  }, null, { timeout: 30000 });
+  await page.waitForTimeout(80);
+  await page.evaluate(() => {
+    if (typeof renderPlanVentes === 'function') renderPlanVentes();
+  });
+  await page.waitForTimeout(120);
+  await page.waitForSelector('#plan-hdr-actions', { state: 'attached', timeout: 30000 });
+  await page.evaluate(() => {
+    const b = document.getElementById('plan-tendance-toggle');
+    if (b) b.click();
+  });
+  await page.waitForTimeout(80);
+  const wired = await page.evaluate(() => document.getElementById('plan-tendance-toggle')?.classList.contains('on'));
+  assert(wired, 'handler TENDANCE branché (bindStatic)');
+  await page.evaluate(() => {
+    const b = document.getElementById('plan-tendance-toggle');
+    if (b && b.classList.contains('on')) b.click();
+  });
+  await page.waitForTimeout(80);
 }
 
 async function runWidth(browser, base, width) {
@@ -226,24 +274,39 @@ async function runWidth(browser, base, width) {
   assert(!m.tendanceOn, width + ' OFF état');
 
   const label = width === 390 ? 'iphone' : (width === 1280 ? 'mac' : 'w' + width);
-  if (width === 390 || width === 1280) {
-    await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-v3-${label}-off.png`), fullPage: false });
-    await page.locator('#screen-plan .screen-header.plan-hdr').screenshot({
-      path: path.join(MEDIA, `tendance-plan-barre-v3-${label}-header-off.png`)
-    });
+  async function shotHeader(suffix) {
+    await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-v3-${label}-${suffix}.png`), fullPage: false });
+    const hdr = page.locator('#screen-plan.active .screen-header.plan-hdr, #screen-plan .screen-header.plan-hdr');
+    try {
+      await hdr.first().screenshot({
+        path: path.join(MEDIA, `tendance-plan-barre-v3-${label}-header-${suffix}.png`),
+        timeout: 5000
+      });
+    } catch (e) {
+      // Fallback clip si l’élément est couvert / non « visible » Playwright
+      const clip = await page.evaluate(() => {
+        const el = document.querySelector('#screen-plan .screen-header.plan-hdr');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return null;
+        return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: r.width, height: r.height };
+      });
+      if (clip) {
+        await page.screenshot({
+          path: path.join(MEDIA, `tendance-plan-barre-v3-${label}-header-${suffix}.png`),
+          clip
+        });
+      }
+    }
   }
+  if (width === 390 || width === 1280) await shotHeader('off');
 
   // ON
   await setTendance(page, true);
   m = await measure(page);
   assertNoOverlap(m, width + 'px ON');
   assert(m.tendanceOn && m.legendOn, width + ' ON + légende');
-  if (width === 390 || width === 1280) {
-    await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-v3-${label}-on.png`), fullPage: false });
-    await page.locator('#screen-plan .screen-header.plan-hdr').screenshot({
-      path: path.join(MEDIA, `tendance-plan-barre-v3-${label}-header-on.png`)
-    });
-  }
+  if (width === 390 || width === 1280) await shotHeader('on');
 
   await context.close();
   return { width, ok: true };

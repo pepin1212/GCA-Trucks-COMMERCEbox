@@ -325,12 +325,14 @@ function assertHorsOff(state, label) {
   assert(state.horsOrange === 0, label + ': pas de plan-tendance-hors');
   assert(state.horsCells.length > 0, label + ': cellules HORS présentes');
   assert(state.horsCells.every((c) => !c.hasTendanceColor), label + ': pas de jaune/rouge HORS hors TENDANCE');
-  const zeros = state.horsCells.filter((c) => c.text === '0');
+  // 0 immat → cellule vide (pas de chiffre « 0 »)
+  const zeros = state.horsCells.filter((c) => c.text === '' && c.hasPlanZero);
   const pos = state.horsCells.filter((c) => /^\d+$/.test(c.text) && Number(c.text) > 0);
-  assert(zeros.length > 0, label + ': au moins un HORS=0');
+  assert(zeros.length > 0, label + ': au moins un HORS vide (ex-0)');
   assert(pos.length > 0, label + ': au moins un HORS>0');
-  assert(zeros.every((c) => c.hasPlanZero && !c.hasPlanHors), label + ': HORS=0 = plan-zero');
+  assert(zeros.every((c) => c.hasPlanZero && !c.hasPlanHors), label + ': HORS vide = plan-zero');
   assert(pos.every((c) => c.hasPlanHors && !c.hasPlanZero), label + ': HORS>0 = plan-hors');
+  assert(state.horsCells.every((c) => c.text !== '0'), label + ': aucun chiffre 0 affiché');
   return { zeroColor: zeros[0].color, posColor: pos[0].color };
 }
 
@@ -351,15 +353,20 @@ function assertHorsTendanceLikeDaf(state, label) {
         assert(pair.d.yellow === pair.h.yellow && pair.d.red === pair.h.red,
           label + ' ' + row.name + ' ' + y + ': même teinte DAF/HORS');
         assert(pair.d.bg === pair.h.bg, label + ' ' + row.name + ' ' + y + ': même fond ' + pair.d.bg + ' vs ' + pair.h.bg);
-        assert(/^\d+$/.test(pair.h.text), label + ' ' + row.name + ' ' + y + ': HORS texte visible « ' + pair.h.text + ' »');
+        assert(pair.h.text === '' || /^\d+$/.test(pair.h.text),
+          label + ' ' + row.name + ' ' + y + ': HORS texte « ' + pair.h.text + ' »');
         matched++;
-        if (pair.h.text === '0') horsZeroColored++;
+        if (pair.h.text === '') horsZeroColored++;
         if (Number(pair.h.text) > 0) horsPosColored++;
+        if (pair.d.text === '') {
+          assert(pair.d.hasPlanZero || pair.d.yellow || pair.d.red,
+            label + ' ' + row.name + ' ' + y + ': DAF vide coloré ou plan-zero');
+        }
       }
     });
   });
   assert(matched > 0, label + ': paires DAF/HORS colorées');
-  assert(horsZeroColored > 0, label + ': HORS=0 coloré (fond perdu)');
+  assert(horsZeroColored > 0, label + ': HORS vide coloré (fond perdu, sans 0)');
   assert(horsPosColored > 0, label + ': HORS>0 coloré (fond perdu)');
   // Reprise DAF (TENDANCE RETOUR) : seul 2026 coloré après DAF 2025
   const retourRow = state.yearPairs.find((r) => /RETOUR/i.test(r.name));
@@ -386,7 +393,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2026-12-10-v2-plan-tendance-011', 'APP_BUILD ' + build);
+  assert(build === '2026-12-10-v2-plan-tendance-012', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);
@@ -452,7 +459,7 @@ async function runViewport(browser, base, label, viewport) {
   });
   assert(coloredDaf.length > 0 && coloredDaf.every((d) => blackish(d.color)),
     'DAF colorés en noir: ' + (coloredDaf[0] && coloredDaf[0].color));
-  const uncoloredHors = mid.horsCells.filter((c) => !c.hasTendanceColor && c.text === '0');
+  const uncoloredHors = mid.horsCells.filter((c) => !c.hasTendanceColor && c.text === '' && c.hasPlanZero);
   assert(uncoloredHors.length > 0 && uncoloredHors.every((c) => c.color === horsOff.zeroColor),
     'HORS hors coloré = couleur PLAN inchangée');
   // Séparateur d’années (plan-year-sep) ≥ 3px

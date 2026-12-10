@@ -1,7 +1,7 @@
 'use strict';
 /**
- * Playwright — export Excel PLAN : en-têtes groupés DAF/HORS + fusions
- * (vue normale et TENDANCE), alignement données, comparaison à l’écran.
+ * Playwright — export Excel PLAN : en-têtes groupés DAF/HORS + fusions,
+ * zéros immat vides, fills TENDANCE natifs via ExcelJS.
  * node v2/tests/plan-export-excel-playwright.mjs
  */
 import { chromium } from '/tmp/fusion-sw-fresh/node_modules/playwright/index.mjs';
@@ -10,10 +10,7 @@ import path from 'path';
 import { createServer } from 'http';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
-import { createRequire } from 'module';
-
-const require = createRequire(import.meta.url);
-const XLSX = require('../../xlsx.full.min.js');
+import vm from 'vm';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const V2 = path.join(__dirname, '..');
@@ -23,16 +20,39 @@ const OUT = '/tmp/plan-export-excel';
 fs.mkdirSync(MEDIA, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 
-const BUILD = '2026-12-10-v2-plan-tendance-011';
+const BUILD = '2026-12-10-v2-plan-tendance-012';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
 }
 
+/** Charge ExcelJS UMD (browser build) dans un sandbox Node. */
+function loadExcelJS() {
+  const code = fs.readFileSync(path.join(V2, 'vendor/exceljs.min.js'), 'utf8');
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setImmediate,
+    clearImmediate
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.global = sandbox;
+  sandbox.navigator = { userAgent: 'node' };
+  vm.createContext(sandbox);
+  vm.runInContext(code, sandbox);
+  assert(sandbox.ExcelJS && sandbox.ExcelJS.Workbook, 'ExcelJS UMD chargé');
+  return sandbox.ExcelJS;
+}
+
+const ExcelJS = loadExcelJS();
+
 function contentType(p) {
   if (p.endsWith('.html')) return 'text/html; charset=utf-8';
   if (p.endsWith('.js')) return 'application/javascript; charset=utf-8';
   if (p.endsWith('.json')) return 'application/json';
+  if (p.endsWith('.css')) return 'text/css; charset=utf-8';
   return 'application/octet-stream';
 }
 
@@ -147,8 +167,8 @@ async function goPlan(page) {
       if (typeof renderPlanVentes === 'function') renderPlanVentes();
     }
   });
-  await page.waitForSelector('#plan-body tr', { timeout: 30000 });
-  await page.waitForTimeout(400);
+  await page.waitForSelector('#plan-body tr', { state: 'attached', timeout: 60000 });
+  await page.waitForTimeout(500);
 }
 
 async function snapExport(page) {
@@ -164,25 +184,65 @@ async function snapExport(page) {
     const r1 = trs[1] ? Array.from(trs[1].querySelectorAll('th')).map((th) => strip(th.textContent)) : [];
     const payload = typeof window.buildPlanExcelPayload === 'function' ? window.buildPlanExcelPayload() : null;
     const names = Array.from(document.querySelectorAll('.plan-name')).map((n) => n.textContent);
+    // Écran : aucun « 0 » dans les cellules de comptage immat
+    const immatZeroText = Array.from(document.querySelectorAll(
+      '#plan-body td.plan-zero, #plan-body td.plan-num, #plan-body td.plan-daf, #plan-body td.plan-hors, #plan-body td.plan-col-tot'
+    )).filter((td) => (td.textContent || '').trim() === '0').length;
     return {
-      r0, r1, payload, names,
+      r0, r1, payload, names, immatZeroText,
+      exceljs: typeof ExcelJS !== 'undefined' && !!(ExcelJS && ExcelJS.Workbook),
       tendanceOn: !!(document.getElementById('plan-tendance-toggle') && document.getElementById('plan-tendance-toggle').classList.contains('on')),
       build: typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''
     };
   });
 }
 
-function writePayloadXlsx(payload, filePath) {
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(payload.aoa);
-  ws['!merges'] = (payload.merges || []).slice();
-  XLSX.utils.book_append_sheet(wb, ws, 'Plan ' + payload.n);
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+async function writePayloadXlsx(payload, filePath) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Plan ' + payload.n, { views: [{ state: 'normal' }] });
+  payload.aoa.forEach((row, ri) => {
+    row.forEach((val, ci) => {
+      const cell = ws.getCell(ri + 1, ci + 1);
+      cell.value = (val === '' || val == null) ? null : val;
+      if (ri < 2) {
+        cell.font = { bold: true, color: { argb: 'FF000000' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      }
+    });
+  });
+  (payload.merges || []).forEach((m) => {
+    ws.mergeCells(m.s.r + 1, m.s.c + 1, m.e.r + 1, m.e.c + 1);
+  });
+  (payload.fills || []).forEach((f) => {
+    const cell = ws.getCell(f.r + 1, f.c + 1);
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + String(f.rgb || '').replace(/^FF/i, '') } };
+    cell.font = { bold: true, color: { argb: 'FF000000' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
   fs.writeFileSync(filePath, buf);
   return filePath;
 }
 
-function verifyWithOpenpyxl(filePath, payload, label) {
+/** Export réel via le helper navigateur (même code que le bouton Excel). */
+async function writeBrowserExport(page, filePath) {
+  const b64 = await page.evaluate(async () => {
+    const payload = window.buildPlanExcelPayload();
+    const wb = window.buildPlanExcelJsWorkbook(payload);
+    const buf = await wb.xlsx.writeBuffer();
+    const bytes = new Uint8Array(buf);
+    let s = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(s);
+  });
+  fs.writeFileSync(filePath, Buffer.from(b64, 'base64'));
+  return filePath;
+}
+
+function verifyWithOpenpyxl(filePath, payload, label, expectFills) {
   const py = `
 import openpyxl, json, sys
 wb=openpyxl.load_workbook(${JSON.stringify(filePath)})
@@ -191,7 +251,6 @@ merges=sorted(str(r) for r in ws.merged_cells.ranges)
 payload=json.loads(sys.stdin.read())
 exp=[]
 for m in payload['merges']:
-  # openpyxl A1 style
   def col(c):
     s=''
     c+=1
@@ -203,13 +262,9 @@ for m in payload['merges']:
   b=col(m['e']['c'])+str(m['e']['r']+1)
   exp.append(a+':'+b if a!=b else a)
 exp=sorted(exp)
-# Row1 groups: years + TOTAL + TRACT + PORT must be horizontal merges
-horiz=[m for m in merges if m.split(':')[0][0]!=m.split(':')[-1][0] or (':' in m and m.split(':')[0][1:]=='1' and m.split(':')[1][1:]=='1')]
 row0=list(ws.iter_rows(min_row=1,max_row=1,values_only=True))[0]
 row1=list(ws.iter_rows(min_row=2,max_row=2,values_only=True))[0]
-# Expand row0 empties under merges for comparison length
 assert len(row0)==len(row1)==payload['colMeta']['nCols'], (len(row0), len(row1), payload['colMeta']['nCols'])
-# Subheaders DAF/HORS pairs for years
 nY=payload['colMeta']['nYears']
 ys=payload['colMeta']['yearStartCol']
 for i in range(nY):
@@ -219,20 +274,49 @@ ts=payload['colMeta']['totStartCol']
 assert row0[ts]=='TOTAL 10 ANS' and row1[ts]=='DAF' and row1[ts+1]=='HORS'
 assert row0[ts+2]=='TRACT. 4-6' and row1[ts+2]=='DAF'
 assert row0[ts+4]=='PORT. 5-7' and row1[ts+4]=='DAF'
-# Data rows align
 assert ws.max_row==len(payload['aoa'])
+zero_hits=0
 for r in range(3, ws.max_row+1):
   for c in range(1, payload['colMeta']['nCols']+1):
     got=ws.cell(r,c).value
     expv=payload['aoa'][r-1][c-1]
     if expv=='' and (got is None or got==''): continue
     assert got==expv or str(got)==str(expv), (r,c,got,expv)
-# Expected merges present
-missing=[e for e in exp if e not in merges and not e.endswith(e.split(':')[0]) ]
-# vertical leaves appear as A1:A2 etc
+    if got==0 or got=='0':
+      # SCORE (col 5, 1-based=5) et OBJECTIF peuvent être 0 ; comptages immat non
+      hdr=str(payload['aoa'][0][c-1] or '') + '|' + str(payload['aoa'][1][c-1] or '')
+      if hdr in ('SCORE|','OBJECTIF|') or payload['aoa'][0][c-1] in ('SCORE','OBJECTIF'):
+        continue
+      # sous-en-tête DAF/HORS sous année/TOTAL/TRACT/PORT → comptage
+      if payload['aoa'][1][c-1] in ('DAF','HORS'):
+        zero_hits+=1
+assert zero_hits==0, 'zéros immat dans xlsx: '+str(zero_hits)
 for e in exp:
   assert e in merges, 'missing merge '+e+' in '+str(merges)
-print(json.dumps({'ok':True,'label':${JSON.stringify(label)},'merges':len(merges),'rows':ws.max_row,'cols':ws.max_column}))
+# Fills natifs ExcelJS
+colored=0
+fill_rgbs=set()
+for row in ws.iter_rows(min_row=3, max_row=ws.max_row):
+  for cell in row:
+    fg=None
+    if cell.fill and cell.fill.fgColor is not None:
+      fg=cell.fill.fgColor.rgb
+      if hasattr(fg,'rgb'): fg=fg.rgb
+      fg=str(fg) if fg is not None else None
+    if fg in ('00F5E6A8','F5E6A8','FFF5E6A8','00F0B4B4','F0B4B4','FFF0B4B4'):
+      colored+=1
+      fill_rgbs.add(fg)
+      # chiffres noirs
+      fc=cell.font.color.rgb if cell.font and cell.font.color else None
+      if hasattr(fc,'rgb'): fc=fc.rgb
+      assert fc in (None,'00000000','FF000000','000000'), (cell.coordinate, fc)
+expect_fills=${expectFills ? 'True' : 'False'}
+if expect_fills:
+  assert colored>0, 'aucun fill natif dans xlsx'
+  assert colored>=len(payload.get('fills') or []), (colored, len(payload.get('fills') or []))
+else:
+  assert colored==0, 'vue normale ne doit pas avoir de fills TENDANCE'
+print(json.dumps({'ok':True,'label':${JSON.stringify(label)},'merges':len(merges),'rows':ws.max_row,'cols':ws.max_column,'fillsNative':colored,'fillRgbs':sorted(fill_rgbs)}))
 `;
   const r = spawnSync('python3', ['-c', py], {
     input: JSON.stringify(payload),
@@ -242,30 +326,6 @@ print(json.dumps({'ok':True,'label':${JSON.stringify(label)},'merges':len(merges
     throw new Error('openpyxl verify failed (' + label + '): ' + (r.stderr || r.stdout));
   }
   return JSON.parse(r.stdout.trim().split('\n').pop());
-}
-
-function applyFillsOpenpyxl(filePath, payload) {
-  const py = `
-import openpyxl
-from openpyxl.styles import PatternFill, Font, Alignment
-wb=openpyxl.load_workbook(${JSON.stringify(filePath)})
-ws=wb.active
-fills=${JSON.stringify(payload.fills || [])}
-for f in fills:
-  cell=ws.cell(f['r']+1, f['c']+1)
-  cell.fill=PatternFill('solid', fgColor=f['rgb'])
-  cell.font=Font(color='000000', bold=True)
-  cell.alignment=Alignment(horizontal='center', vertical='center')
-# header style
-for c in range(1, ws.max_column+1):
-  for r in (1,2):
-    cell=ws.cell(r,c)
-    cell.font=Font(bold=True)
-wb.save(${JSON.stringify(filePath)})
-print('fills', len(fills))
-`;
-  const r = spawnSync('python3', ['-c', py], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error('apply fills: ' + r.stderr);
 }
 
 function writeHtmlPreview(payload, htmlPath) {
@@ -283,7 +343,7 @@ function writeHtmlPreview(payload, htmlPath) {
     + '.r{background:#f0b4b4!important;color:#000!important;font-weight:800}'
     + '.note{margin-top:10px;color:#a0a8b8;font-size:11px}'
     + '</style></head><body>'
-    + '<h2>Export PLAN ' + (payload.tendance ? 'TENDANCE' : 'normal') + ' · en-têtes groupés DAF/HORS</h2><table>';
+    + '<h2>Export PLAN ' + (payload.tendance ? 'TENDANCE' : 'normal') + ' · ExcelJS fills natifs</h2><table>';
   payload.aoa.forEach((row, ri) => {
     html += '<tr>';
     row.forEach((val, ci) => {
@@ -294,9 +354,9 @@ function writeHtmlPreview(payload, htmlPath) {
     });
     html += '</tr>';
   });
-  html += '</table><p class="note">Fusions openpyxl : ' + (payload.merges || []).length
+  html += '</table><p class="note">Fusions : ' + (payload.merges || []).length
     + ' · fills payload : ' + ((payload.fills || []).length)
-    + ' (réappliqués ici ; xlsx.full.min community n’écrit pas les styles)</p></body></html>';
+    + ' · écrits nativement par ExcelJS (rélecture openpyxl)</p></body></html>';
   fs.writeFileSync(htmlPath, html);
   return htmlPath;
 }
@@ -315,7 +375,6 @@ function assertScreenMatchesPayload(snap, label) {
   const p = snap.payload;
   assert(p.aoa && p.aoa.length >= 3, label + ': lignes données');
   assert(p.merges && p.merges.length > 0, label + ': merges');
-  // Screen groups: year headers colspan=2
   const yearHeads = snap.r0.filter((h) => /^\d{4}$/.test(h.text));
   assert(yearHeads.length === p.years.length, label + ': nb années écran/export ' + yearHeads.length + '/' + p.years.length);
   yearHeads.forEach((h, i) => {
@@ -326,17 +385,25 @@ function assertScreenMatchesPayload(snap, label) {
   const tr = snap.r0.find((h) => /TRACT/.test(h.text));
   const po = snap.r0.find((h) => /PORT/.test(h.text));
   assert(tot && tot.colspan === 2 && tr && tr.colspan === 2 && po && po.colspan === 2, label + ': TOTAL/TRACT/PORT colspan');
-  // subheaders DAF/HORS count
   const dafN = snap.r1.filter((t) => t === 'DAF').length;
   const horsN = snap.r1.filter((t) => t === 'HORS').length;
   assert(dafN === p.years.length + 3 && horsN === dafN, label + ': sous-cols DAF/HORS écran');
-  // Export row1 DAF/HORS same count
   const pDaf = p.aoa[1].filter((t) => t === 'DAF').length;
   assert(pDaf === dafN, label + ': export DAF count ' + pDaf);
   if (p.tendance) {
     assert(snap.r0.some((h) => /Commentaire/.test(h.text)), label + ': commentaire écran');
     assert(p.colMeta.commentCol >= 0, label + ': commentaire export');
   }
+  // Aucun 0 dans les colonnes DAF/HORS du payload
+  let bad = 0;
+  for (let r = 2; r < p.aoa.length; r++) {
+    for (let c = 0; c < p.aoa[r].length; c++) {
+      if (p.aoa[1][c] === 'DAF' || p.aoa[1][c] === 'HORS') {
+        if (p.aoa[r][c] === 0 || p.aoa[r][c] === '0') bad++;
+      }
+    }
+  }
+  assert(bad === 0, label + ': payload sans 0 immat (' + bad + ')');
 }
 
 async function main() {
@@ -349,23 +416,29 @@ async function main() {
     const page = await browser.newPage();
     await boot(page, base);
     assert(await page.evaluate(() => APP_BUILD) === BUILD, 'build');
+    assert(await page.evaluate(() => typeof ExcelJS !== 'undefined' && !!ExcelJS.Workbook), 'ExcelJS navigateur');
     await seed(page);
     await goPlan(page);
 
     // --- Vue normale ---
     let snap = await snapExport(page);
     assert(!snap.tendanceOn, 'tendance off');
+    assert(snap.exceljs, 'ExcelJS dispo');
+    assert(snap.immatZeroText === 0, 'écran normal sans chiffre 0 immat: ' + snap.immatZeroText);
     assertScreenMatchesPayload(snap, 'normal');
+    assert((snap.payload.fills || []).length === 0, 'pas de fills vue normale');
     const offPath = path.join(OUT, 'plan-export-normal.xlsx');
-    writePayloadXlsx(snap.payload, offPath);
-    const offV = verifyWithOpenpyxl(offPath, snap.payload, 'normal');
-    applyFillsOpenpyxl(offPath, snap.payload);
+    await writePayloadXlsx(snap.payload, offPath);
+    const offBrowser = path.join(OUT, 'plan-export-normal-browser.xlsx');
+    await writeBrowserExport(page, offBrowser);
+    const offV = verifyWithOpenpyxl(offPath, snap.payload, 'normal', false);
+    verifyWithOpenpyxl(offBrowser, snap.payload, 'normal-browser', false);
     const offHtml = writeHtmlPreview(snap.payload, path.join(OUT, 'plan-export-normal.html'));
     const offPng = path.join(MEDIA, 'plan-export-excel-mac-normal.png');
     const offShot = await screenshotHtml(browser, offHtml, offPng, { width: 1600, height: 500 });
     const offIphone = path.join(MEDIA, 'plan-export-excel-iphone-normal.png');
     await screenshotHtml(browser, offHtml, offIphone, { width: 390, height: 700 });
-    fs.copyFileSync(offPath, path.join(MEDIA, 'plan-export-excel-normal.xlsx'));
+    fs.copyFileSync(offBrowser, path.join(MEDIA, 'plan-export-excel-normal.xlsx'));
 
     // --- TENDANCE ---
     await page.evaluate(() => {
@@ -379,42 +452,60 @@ async function main() {
     await page.waitForTimeout(400);
     snap = await snapExport(page);
     assert(snap.tendanceOn, 'tendance on');
+    assert(snap.immatZeroText === 0, 'écran TENDANCE sans chiffre 0 immat: ' + snap.immatZeroText);
     assertScreenMatchesPayload(snap, 'tendance');
     assert((snap.payload.fills || []).length > 0, 'fills TENDANCE présents dans payload');
+    // Cases colorées à 0 : fill présent + valeur vide
+    const emptyColored = (snap.payload.fills || []).filter((f) => {
+      const v = snap.payload.aoa[f.r][f.c];
+      return v === '' || v == null;
+    });
+    assert(emptyColored.length > 0, 'fills sur cellules vides (ex-0)');
     const onPath = path.join(OUT, 'plan-export-tendance.xlsx');
-    writePayloadXlsx(snap.payload, onPath);
-    const onV = verifyWithOpenpyxl(onPath, snap.payload, 'tendance');
-    applyFillsOpenpyxl(onPath, snap.payload);
-    // Re-verify a fill landed
-    const fillCheck = spawnSync('python3', ['-c', `
-import openpyxl
-wb=openpyxl.load_workbook('${onPath}')
-ws=wb.active
-colored=0
-for row in ws.iter_rows(min_row=3, max_row=ws.max_row):
-  for cell in row:
-    fg=cell.fill.fgColor.rgb if cell.fill and cell.fill.fgColor else None
-    if fg in ('00F5E6A8','F5E6A8','00F0B4B4','F0B4B4'):
-      colored+=1
-print(colored)
-`], { encoding: 'utf8' });
-    assert(Number(fillCheck.stdout.trim()) > 0, 'fills openpyxl appliqués: ' + fillCheck.stdout);
+    await writePayloadXlsx(snap.payload, onPath);
+    const onBrowser = path.join(OUT, 'plan-export-tendance-browser.xlsx');
+    await writeBrowserExport(page, onBrowser);
+    const onV = verifyWithOpenpyxl(onPath, snap.payload, 'tendance', true);
+    const onVb = verifyWithOpenpyxl(onBrowser, snap.payload, 'tendance-browser', true);
     const onHtml = writeHtmlPreview(snap.payload, path.join(OUT, 'plan-export-tendance.html'));
     const onPng = path.join(MEDIA, 'plan-export-excel-mac-tendance.png');
     const onShot = await screenshotHtml(browser, onHtml, onPng, { width: 1600, height: 500 });
     const onIphone = path.join(MEDIA, 'plan-export-excel-iphone-tendance.png');
     await screenshotHtml(browser, onHtml, onIphone, { width: 390, height: 700 });
-    fs.copyFileSync(onPath, path.join(MEDIA, 'plan-export-excel-tendance.xlsx'));
+    fs.copyFileSync(onBrowser, path.join(MEDIA, 'plan-export-excel-tendance.xlsx'));
+
+    // Tentative LibreOffice (souvent absent en headless)
+    let loNote = 'LibreOffice Calc absent — aperçus HTML→PNG';
+    const loBin = ['soffice', 'libreoffice'].find((b) => {
+      const which = spawnSync('which', [b], { encoding: 'utf8' });
+      return which.status === 0;
+    });
+    if (loBin) {
+      const loOut = path.join(OUT, 'lo');
+      fs.mkdirSync(loOut, { recursive: true });
+      const conv = spawnSync(loBin, [
+        '--headless', '--convert-to', 'png', '--outdir', loOut, onBrowser
+      ], { encoding: 'utf8', timeout: 60000 });
+      const pngs = fs.existsSync(loOut) ? fs.readdirSync(loOut).filter((f) => f.endsWith('.png')) : [];
+      if (conv.status === 0 && pngs.length) {
+        fs.copyFileSync(path.join(loOut, pngs[0]), path.join(MEDIA, 'plan-export-excel-libreoffice-tendance.png'));
+        loNote = 'LibreOffice PNG généré';
+      } else {
+        loNote = 'LibreOffice présent mais conversion échouée — HTML→PNG';
+      }
+    }
 
     console.log(JSON.stringify({
       ok: true,
       build: BUILD,
       normal: offV,
       tendance: onV,
+      tendanceBrowser: onVb,
       fills: (snap.payload.fills || []).length,
+      emptyColored: emptyColored.length,
       pngNormal: offShot,
       pngTendance: onShot,
-      note: 'LibreOffice Calc absent (writer-nogui only) — aperçus HTML→PNG ; Excel iPhone non vérifié'
+      note: loNote + ' ; Excel iPhone non vérifié'
     }));
     console.log('OK plan-export-excel-playwright');
   } finally {

@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-10-v2-plan-tendance-011",
-  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-011",
-  "label": "fix — export PLAN Excel : en-têtes groupés DAF/HORS + fusions"
+  "build": "2026-12-10-v2-plan-tendance-012",
+  "cache": "daf-commercebox-v2-plan-tendance-2026-12-10-012",
+  "label": "012 — PLAN : zéros immat masqués + export ExcelJS fills TENDANCE"
 }
