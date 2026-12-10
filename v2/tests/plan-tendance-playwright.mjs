@@ -204,6 +204,25 @@ async function snapState(page) {
     const years = Array.from(head ? head.querySelectorAll('button.plan-col, .plan-col') : [])
       .map((b) => b.textContent.replace(/[▲▼]/g, '').trim())
       .filter((t) => /^\d{4}$/.test(t));
+    const actions = document.getElementById('plan-hdr-actions');
+    const row = document.querySelector('#screen-plan .plan-hdr-row');
+    let barre = null;
+    if (actions && row) {
+      const cs = getComputedStyle(actions);
+      const kids = Array.from(actions.children);
+      const tops = kids.map((el) => el.getBoundingClientRect().top);
+      const topSpan = tops.length ? Math.max(...tops) - Math.min(...tops) : 0;
+      barre = {
+        nowrap: cs.flexWrap === 'nowrap',
+        overflowX: cs.overflowX,
+        singleLineTops: topSpan <= 10,
+        topSpan: Math.round(topSpan * 10) / 10,
+        childN: kids.length,
+        ids: kids.map((el) => el.id || el.tagName),
+        rowHeight: Math.round(row.getBoundingClientRect().height),
+        actionsHeight: Math.round(actions.getBoundingClientRect().height)
+      };
+    }
     return {
       incl,
       aside,
@@ -219,7 +238,8 @@ async function snapState(page) {
       comments: Array.from(document.querySelectorAll('.plan-tendance-comment')).map((c) => c.textContent),
       hasTract: /TRACT/.test(headText),
       hasTotal10: /Total immatriculations 10 ans/i.test(headText),
-      hasCommentCol: /Commentaire tendance/i.test(headText)
+      hasCommentCol: /Commentaire tendance/i.test(headText),
+      barre
     };
   });
 }
@@ -235,7 +255,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2026-12-10-v2-plan-tendance-001', 'APP_BUILD ' + build);
+  assert(build === '2026-12-10-v2-plan-tendance-002', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);
@@ -249,7 +269,17 @@ async function runViewport(browser, base, label, viewport) {
   assert(before.names.some((n) => /SANS DAF/i.test(n)), 'ligne sans DAF');
   assert(before.names.some((n) => /UNE IMMAT/i.test(n)), 'ligne une immat');
   assert(before.objs.some((o) => o.val === '2' || o.val === '3'), 'objectifs présents');
+  assert(before.barre, 'barre header présente');
+  assert(before.barre.nowrap, 'actions nowrap');
+  assert(before.barre.singleLineTops, 'boutons sur une seule ligne');
+  assert(before.barre.childN >= 6, 'tous les contrôles présents: ' + before.barre.childN);
+  assert(before.barre.ids.indexOf('plan-tendance-toggle') >= 0, 'TENDANCE dans la barre');
+  assert(before.barre.actionsHeight <= 44, 'barre compacte hauteur: ' + before.barre.actionsHeight);
+  if (label === 'iphone') {
+    assert(before.barre.overflowX === 'auto' || before.barre.overflowX === 'scroll', 'scroll horizontal iPhone: ' + before.barre.overflowX);
+  }
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-avant.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-apres.png`), fullPage: false });
 
   await clickTendance(page);
   await page.waitForFunction(() => {
@@ -274,6 +304,16 @@ async function runViewport(browser, base, label, viewport) {
   assert(/partielle|dernière immat/i.test(mid.legendText), 'légende date dernière immat');
 
   await page.screenshot({ path: path.join(MEDIA, `tendance-plan-${label}-on.png`), fullPage: false });
+  await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-tendance-on.png`), fullPage: false });
+  // Sur iPhone : défiler la barre d’actions pour confirmer l’accès à TENDANCE
+  if (label === 'iphone') {
+    await page.evaluate(() => {
+      const a = document.getElementById('plan-hdr-actions');
+      if (a) a.scrollLeft = a.scrollWidth;
+    });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(MEDIA, `tendance-plan-barre-${label}-scroll-actions.png`), fullPage: false });
+  }
   await page.evaluate(() => {
     const sc = document.getElementById('plan-scroll');
     if (sc) sc.scrollLeft = sc.scrollWidth;

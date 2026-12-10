@@ -116,6 +116,27 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 #plan-tendance-legend .swatch{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin:0 4px 0 8px;border:1px solid rgba(0,0,0,.15);}
 #plan-tendance-legend .swatch.y{background:#f5e6a8;}
 #plan-tendance-legend .swatch.r{background:#f0b4b4;}
+/* PLAN — barre d’actions haute : 1 ligne compacte (scroll horizontal sur étroit) */
+#screen-plan > .screen-header.plan-hdr{
+  padding-top:8px;padding-bottom:4px;
+  /* Moins d’espace réservé à la jauge que le défaut écrans (56vw) → plus de boutons visibles */
+  padding-right:max(12px, min(92px, 24vw));
+}
+#screen-plan .plan-hdr-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;width:100%;}
+#screen-plan .plan-hdr-title{flex:0 1 auto;min-width:0;max-width:min(34%, 7.75rem);}
+#screen-plan .plan-hdr-title .screen-title{font-size:14px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0;}
+#screen-plan .plan-hdr-title .screen-sub{font-size:9px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+#screen-plan .plan-hdr-actions{display:flex;align-items:center;gap:4px;flex:1 1 auto;flex-wrap:nowrap;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:1px 2px 2px 0;}
+#screen-plan .plan-hdr-actions::-webkit-scrollbar{display:none;}
+#screen-plan .plan-hdr-actions > *{flex-shrink:0;}
+#screen-plan .plan-hdr-actions .gf-chip{padding:3px 7px;font-size:9px;}
+#screen-plan .plan-hdr-actions #plan-year-select{width:auto;min-width:64px;padding:4px 6px;font-size:11px;font-weight:800;}
+@media (min-width:900px){
+  #screen-plan > .screen-header.plan-hdr{padding-right:max(14px, min(220px, 56vw));}
+  #screen-plan .plan-hdr-title{max-width:none;flex:0 0 auto;}
+  #screen-plan .plan-hdr-title .screen-title{font-size:17px;}
+  #screen-plan .plan-hdr-actions{flex:0 1 auto;overflow-x:visible;justify-content:flex-end;margin-left:auto;}
+}
 .plan-obj{width:42px;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;color:var(--green);font-weight:800;font-size:11px;text-align:center;padding:4px 2px;}
 .plan-act{min-width:34px;height:28px;border:1px solid var(--border2);border-radius:6px;background:var(--bg3);color:var(--text);font-weight:800;font-size:12px;cursor:pointer;padding:0 4px;}
 .plan-act.x{color:var(--daf);border-color:var(--daf-border);background:var(--daf-bg);}
@@ -689,14 +710,14 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 </div>
 
 <div class="screen" id="screen-plan">
-  <div class="screen-header">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-      <div>
+  <div class="screen-header plan-hdr">
+    <div class="plan-hdr-row">
+      <div class="plan-hdr-title">
         <div class="screen-title">🎯 Plan de ventes</div>
         <div class="screen-sub" id="plan-sub">Sélection commerciale annuelle</div>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <select id="plan-year-select" class="form-input" style="width:auto;min-width:88px;padding:5px 8px;font-size:12px;font-weight:800;"></select>
+      <div class="plan-hdr-actions" id="plan-hdr-actions" role="toolbar" aria-label="Actions du plan">
+        <select id="plan-year-select" class="form-input" title="Année du plan"></select>
         <button type="button" class="gf-chip" id="plan-year-add">+ Ajouter</button>
         <button type="button" class="gf-chip" id="plan-filter-toggle" title="Afficher ou réduire Filtres + KPI">Réduire</button>
         <button type="button" class="gf-chip" id="plan-action-add">+ Action</button>
@@ -878,7 +899,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-10-v2-plan-tendance-001';
+const APP_BUILD='2026-12-10-v2-plan-tendance-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -25757,8 +25778,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-001"></script>
-<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-001"></script>
+<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-002"></script>
+<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-002"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){
