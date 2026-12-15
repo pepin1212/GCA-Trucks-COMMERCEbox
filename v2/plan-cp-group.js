@@ -1,6 +1,8 @@
 /**
  * PLAN — regroupement présentation C puis P (lecture seule).
- * C/P = valeur déjà calculée par le PLAN (statsFromVehicles).
+ * C/P = valeur déjà calculée par le PLAN (statsFromVehicles) :
+ *   C = au moins un DAF immatriculé dans tout l’historique ;
+ *   P = aucun DAF jamais.
  * Pure / testable ; aucune écriture DB / cloud.
  */
 (function (root) {

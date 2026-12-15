@@ -764,7 +764,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
       <button type="button" class="gf-chip" id="plan-filter-toggle" title="Afficher ou réduire Filtres + KPI">Réduire</button>
       <button type="button" class="gf-chip" id="plan-action-add">+ Action</button>
       <button type="button" class="gf-chip" id="plan-export-xlsx" title="Exporter le tableau filtré vers Excel">Excel</button>
-      <button type="button" class="gf-chip" id="plan-cp-group-toggle" title="Regrouper : tous les C puis tous les P (tri conservé dans chaque bloc)" aria-pressed="false">C → P</button>
+      <button type="button" class="gf-chip" id="plan-cp-group-toggle" title="Regrouper : Clients C (au moins 1 DAF dans l’historique) puis Prospects P (aucun DAF jamais) — tri conservé dans chaque bloc" aria-pressed="false">C → P</button>
       <button type="button" class="gf-chip" id="plan-tendance-toggle" title="Vue analyse : évolution DAF par client (lecture seule)" aria-pressed="false">TENDANCE</button>
     </div>
   </div>
@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-10-v2-plan-tendance-013';
+const APP_BUILD='2026-12-10-v2-plan-tendance-014';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -15107,6 +15107,7 @@ document.addEventListener('DOMContentLoaded',function(){
     html+=sec('9. Activité','<p>Le journal liste les actions de cet appareil. Chaque ligne a <strong>Fiche client</strong> et <strong>Supprimer</strong>. Le filtre <strong>Projet / Pas de projet / Visite</strong> garde aussi le résultat d’un projet. La création d’un projet laisse une ligne. Le passage de EN COURS à GAGNÉ, ou vers un autre résultat, laisse une deuxième ligne.</p><p>Le journal part dans le JSON et dans le coffre. Un appareil neuf le retrouve avec le reste de la base.</p>');
     html+=sec('10. Plus','<p><strong>BASE CRM</strong> charge les clients. <strong>Nouvelles immatriculations</strong> ajoute une plaque qui n’est pas encore dans le parc. Si la plaque existe déjà, la fenêtre montre le véhicule déjà enregistré avant la validation. Cette plaque n’est pas ajoutée une seconde fois. Rattachement : SIRET exact, sinon SIREN, sinon TVA (fiche unique ou multi-sites via nom/ville/site principal). Aucune nouvelle fiche créée automatiquement. <strong>Remplacer tout le parc</strong> est à part et demande confirmation.</p><p><strong>Mémoriser les fichiers d’origine</strong> se fait une fois. Cela ne change pas les fiches ni le parc. <strong>Exporter les deux Excel</strong> reprend les colonnes de ces fichiers. Une cellule modifiée est en rouge. Une fiche créée ou une immatriculation ajoutée est en rouge sur toute la ligne. Les fichiers d’origine ne sont pas réécrits. Projets, affaires, commissions et journal restent dans le JSON et le coffre.</p><p><strong>Créer un client</strong> exige Nom + SIRET (TVA auto si vide). Alerte si le SIRET est déjà sur une fiche ou sur une immat. sans client. <strong>Qualité</strong> signale les écarts de TVA, de SIRET et de rattachement. <strong>Forcer la mise à jour</strong> recharge la version de l’application. <strong>Tout effacer</strong> vide la base de cet appareil après confirmation. La copie déjà envoyée au coffre reste en ligne.</p>');
     html+=sec('11. Récupérer un appareil neuf','<p>Installez l’application, puis Plus → Charger sauvegarde JSON, ou récupérez le coffre. La base revient telle qu’elle était à l’enregistrement : clients, fiches modifiées, clients créés, immatriculations, possession OUI/NON, projets, affaires, commissions, archives, groupes, contacts, exclusions, accessibles, réglages d’IMMAT et journal Activité.</p><p>Le coffre et le JSON portent le même contenu. Si le coffre est injoignable, le JSON suffit. La connexion au coffre, elle, se refait sur le nouvel appareil.</p>');
+    html+=sec('12. Plan de ventes — C/P','<p>Colonne <strong>C/P</strong> : <strong>C</strong> = client avec au moins un DAF immatriculé à n’importe quelle date de l’historique ; <strong>P</strong> = aucun DAF jamais. Pas de fenêtre N-5…N-1, pas de notion d’ancien client. Le bouton <strong>C → P</strong> regroupe l’affichage (C puis P) sans changer les données. TRACT 4-6, PORT, totaux et TENDANCE restent indépendants de cette règle.</p>');
     html+='</div>';
     openSheet('Mode d’emploi complet',html);
     renderModeEmploi=window.renderModeEmploi;
@@ -24110,11 +24111,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var set={}, y; for(y=n+from;y<=n+to;y++)set[y]=true; return set;
   }
 
+  /** C = au moins un DAF immatriculé dans tout l’historique (plus de fenêtre N-5…N-1). P = aucun DAF jamais. */
   function isClientC(veh, n){
-    var y0=n-5, y1=n-1, i,v,y;
-    for(i=0;i<veh.length;i++){
-      v=veh[i]; if(!isDaf(v))continue; y=getYear(v.date);
-      if(y&&y>=y0&&y<=y1)return true;
+    var i, v;
+    for(i=0;i<(veh||[]).length;i++){
+      v=veh[i];
+      if(isDaf(v))return true;
     }
     return false;
   }
@@ -24602,7 +24604,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         age=n-y;
         if(age>=5&&age<=7){if(daf)po.d++; else po.h++;}
       }
-      if(!cp&&daf&&y&&y>=n-5&&y<=n-1)cp=true;
+      // C/P : tout DAF historique (même sans date) — indépendant de TRACT/PORT/totaux
+      if(!cp&&daf)cp=true;
     }
     return {
       n9:ages.n9,n8:ages.n8,n7:ages.n7,n6:ages.n6,n5:ages.n5,n4:ages.n4,
@@ -24985,7 +24988,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     // Ordre Alain : SCORE après CLIENT ; TOTAL avant TRACT/PORT ; ACC/EXC/INA après VILLE
     html+='<th class="c-inc" rowspan="2">'+colBtn('inc','INCL.')+'</th>';
     html+='<th class="c-prj" rowspan="2">'+colBtn('prj','PRJ')+'</th>';
-    html+='<th class="c-cp" rowspan="2">'+colBtn('cp','C/P')+'</th>';
+    html+='<th class="c-cp" rowspan="2" title="C = au moins un DAF immatriculé (toute date) · P = aucun DAF jamais">'+colBtn('cp','C/P')+'</th>';
     html+='<th class="c-nom" rowspan="2">'+colBtn('client','CLIENT')+'</th>';
     html+='<th rowspan="2" class="plan-col-soft" title="Même score que la fiche : renouvelables, actifs, DAF, urgent.">'+colBtn('score','SCORE')+'</th>';
     html+='<th rowspan="2" title="Visité / À visiter / Ne pas visiter">'+colBtn('visit','VISITES')+'</th>';
@@ -25057,7 +25060,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }else{
       var opts=col==='inc'
         ?[['','Vide'],['ok','✓ OK'],['aside','✕ Mis de côté']]
-        :(col==='cp'?[['C','Client C'],['P','Prospect P']]:(col==='prj'?[['prj','PROJET'],['pas','PAS DE PROJET'],['vis','SIMPLE VISITE'],['','Vide']]:[['','Vide'],['X','X'],['done','Fait ✓']]));
+        :(col==='cp'?[['C','Client C (≥1 DAF historique)'],['P','Prospect P (aucun DAF)']]:(col==='prj'?[['prj','PROJET'],['pas','PAS DE PROJET'],['vis','SIMPLE VISITE'],['','Vide']]:[['','Vide'],['X','X'],['done','Fait ✓']]));
       opts.forEach(function(o){
         html+='<label style="display:flex;gap:6px;padding:4px 0;font-size:12px;"><input type="checkbox" class="plan-vfilt" value="'+attr(o[0])+'"'+((f.vals||[]).indexOf(o[0])>=0?' checked':'')+'> '+escH(o[1])+'</label>';
       });
@@ -26028,9 +26031,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-013"></script>
-<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-013"></script>
-<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-013"></script>
+<script src="./plan-tendance.js?v=2026-12-10-v2-plan-tendance-014"></script>
+<script src="./plan-cp-group.js?v=2026-12-10-v2-plan-tendance-014"></script>
+<script src="./map-clients.js?v=2026-12-10-v2-plan-tendance-014"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){
