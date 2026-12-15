@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2026-12-10-v2-plan-tendance-013';
-var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-013';
+var BUILD = '2026-12-10-v2-plan-tendance-014';
+var CACHE = 'daf-commercebox-v2-plan-tendance-2026-12-10-014';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -35,6 +35,11 @@ assert(html.indexOf('planVehiclesForTendanceWindow') >= 0, 'filtres avant fenêt
 assert(!/['\"]Retour DAF/.test(logic), 'pas de libellé Retour DAF');
 assert(logic.indexOf('countClientsPerdus') >= 0, 'countClientsPerdus');
 assert(cpLogic.indexOf('groupRowsByCp') >= 0, 'cp group');
+assert(html.indexOf('au moins un DAF immatriculé (toute date)') >= 0
+  || html.indexOf('au moins un DAF immatriculé dans tout') >= 0, 'infobulle C/P historique');
+assert(html.indexOf('if(!cp&&daf)cp=true') >= 0, 'C/P = tout DAF historique');
+assert(html.indexOf('y>=n-5&&y<=n-1)cp=true') < 0, 'plus de fenêtre N-5…N-1 pour C/P');
+assert(cpLogic.indexOf('aucun DAF jamais') >= 0, 'commentaire C/P plan-cp-group');
 assert(html.indexOf('workViews.tendance') < 0 && html.indexOf('workViews.groupCp') < 0, 'pas persist cloud');
 assert(logic.indexOf('horsByYear') >= 0, 'horsByYear dans compute');
 // Ordre colonnes PLAN : SCORE juste après CLIENT ; ACC/EXC/INA après VILLE
