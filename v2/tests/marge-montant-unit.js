@@ -34,13 +34,14 @@ var src = [
   extractFn('marginFilled'),
   extractFn('marginEuroOf'),
   extractFn('marginPctOf'),
+  extractFn('marginPctDisplay'),
   extractFn('marginInputValue'),
   extractFn('pctFromMarginAmount'),
   extractFn('primeCommission')
 ].join('\n');
 
 var api = {};
-eval(src + '\napi.marginEuroOf=marginEuroOf;api.marginPctOf=marginPctOf;api.marginFilled=marginFilled;api.marginInputValue=marginInputValue;api.pctFromMarginAmount=pctFromMarginAmount;api.primeCommission=primeCommission;api.hasStoredMarginAmount=hasStoredMarginAmount;');
+eval(src + '\napi.marginEuroOf=marginEuroOf;api.marginPctOf=marginPctOf;api.marginPctDisplay=marginPctDisplay;api.marginFilled=marginFilled;api.marginInputValue=marginInputValue;api.pctFromMarginAmount=pctFromMarginAmount;api.primeCommission=primeCommission;api.hasStoredMarginAmount=hasStoredMarginAmount;');
 
 function avgPct(rows) {
   var sum = 0, n = 0;
@@ -65,13 +66,16 @@ var ancienne = { salePrice: 119000, marginPct: 9.6 };
 assert(api.hasStoredMarginAmount(ancienne) === false, 'pas de montant stocké');
 assert(api.marginEuroOf(ancienne) === Math.round(119000 * 9.6) / 100, 'marge calculée actuelle conservée');
 assert(api.marginEuroOf(ancienne) === 11424, '119000 × 9,60 % = 11424');
-assert(api.marginPctOf(ancienne) === 9.6, '% enregistré conservé à l’affichage');
+assert(api.marginPctOf(ancienne) === 9.6, '% enregistré conservé pour la prime tant que la ligne n’est pas modifiée');
+assert(Math.abs(api.marginPctDisplay(ancienne) - 9.6) < 1e-9, '% affiché calculé depuis le montant et le prix');
 assert(api.marginInputValue(ancienne) === 11424, 'saisie préremplie avec la marge calculée, sans l’enregistrer');
 
 // Montant déjà stocké : on l’affiche, on ne recalcule pas prix × %
 var stockee = { salePrice: 119000, marginPct: 9.6, marginEuro: 11421.34 };
 assert(api.marginEuroOf(stockee) === 11421.34, 'montant stocké prioritaire');
 assert(Math.abs(api.marginPctOf(stockee) - (11421.34 / 119000 * 100)) < 1e-9, '% depuis le montant stocké');
+assert(Math.abs(api.marginPctDisplay(stockee) - (11421.34 / 119000 * 100)) < 1e-9, '% affiché depuis le montant stocké et le prix');
+assert(api.marginPctDisplay(vide) == null, 'pas de % affiché si marge vide');
 
 // Marge vide ≠ 0
 var vide = { salePrice: 110000, marginPct: '', marginEuro: '' };
