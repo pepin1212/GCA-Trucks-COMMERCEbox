@@ -12,8 +12,8 @@ var repo = path.join(root, '..');
 var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
-var BUILD = '2026-12-30-v2-marge-montant-002';
-var CACHE = 'daf-commercebox-v2-marge-montant-2026-12-30-002';
+var BUILD = '2026-12-30-v2-affaires-projets-table-001';
+var CACHE = 'daf-commercebox-v2-affaires-projets-table-2026-12-30-001';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
