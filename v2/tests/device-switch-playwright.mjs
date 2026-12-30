@@ -1,5 +1,6 @@
 /**
- * Connexion nouvel appareil : reprend la main, l’ancien se ferme.
+ * Autre appareil actif : le bouton « Utiliser cet appareil à la place » s’affiche,
+ * puis ferme l’ancienne session. Pas de reprise automatique à la connexion.
  * Cloud simulé — aucune requête réelle vers Supabase.
  * node v2/tests/device-switch-playwright.mjs
  */
@@ -169,14 +170,47 @@ await oldPage.waitForFunction(() => {
     && splash && getComputedStyle(splash).display === 'none';
 }, { timeout: 25000 });
 assert(cloud.active_device_id === 'device-mac-old', 'Mac garde le verrou au premier login');
-await oldPage.screenshot({ path: path.join(MEDIA, 'device-switch-01-mac-ouvert.png'), fullPage: true });
+await oldPage.screenshot({ path: path.join(MEDIA, 'device-btn-00-mac-ouvert.png'), fullPage: true });
 
 const newPage = await openDevice('device-iphone-new', 'iPhone');
 await newPage.waitForSelector('#v2-auth-email', { visible: true, timeout: 20000 });
-await newPage.screenshot({ path: path.join(MEDIA, 'device-switch-02-iphone-login.png'), fullPage: true });
+await newPage.screenshot({ path: path.join(MEDIA, 'device-btn-01-iphone-login.png'), fullPage: true });
 await newPage.type('#v2-auth-email', 'alain-test@example.invalid');
 await newPage.type('#v2-auth-pass', 'secret1');
 await newPage.click('#v2-auth-in');
+
+await newPage.waitForFunction(() => {
+  const lock = document.getElementById('v2-device-lock-panel');
+  const take = document.getElementById('v2-device-takeover');
+  return lock && getComputedStyle(lock).display !== 'none'
+    && take && getComputedStyle(take).display !== 'none'
+    && (take.textContent || '').indexOf('Utiliser cet appareil à la place') >= 0;
+}, { timeout: 25000 });
+
+const blocked = await newPage.evaluate(() => {
+  const lock = document.getElementById('v2-device-lock-panel');
+  const take = document.getElementById('v2-device-takeover');
+  const title = document.getElementById('v2-device-lock-title');
+  const msg = document.getElementById('v2-device-lock-msg');
+  const box = take ? take.getBoundingClientRect() : { width: 0, height: 0 };
+  return {
+    lockVisible: !!(lock && getComputedStyle(lock).display !== 'none'),
+    btnVisible: !!(take && getComputedStyle(take).display !== 'none' && box.width > 40 && box.height > 20),
+    btnText: take ? take.textContent : '',
+    title: title ? title.textContent : '',
+    msg: msg ? msg.textContent : '',
+    build: typeof APP_BUILD === 'string' ? APP_BUILD : ''
+  };
+});
+assert(blocked.lockVisible, 'écran Autre appareil actif');
+assert(blocked.title === 'Autre appareil actif', 'titre verrou');
+assert(blocked.btnVisible, 'bouton visible sur iPhone');
+assert(blocked.btnText.indexOf('Utiliser cet appareil à la place') >= 0, 'libellé bouton');
+assert(blocked.msg.indexOf('utilise déjà COMMERCEbox') >= 0, 'message autre appareil');
+assert(cloud.active_device_id === 'device-mac-old', 'Mac garde le verrou tant que le bouton n’est pas touché');
+assert(blocked.build === BUILD, 'build');
+await newPage.screenshot({ path: path.join(MEDIA, 'device-btn-02-iphone-bouton.png'), fullPage: true });
+await newPage.click('#v2-device-takeover');
 
 await newPage.waitForFunction(() => {
   const lock = document.getElementById('v2-device-lock-panel');
@@ -184,23 +218,11 @@ await newPage.waitForFunction(() => {
   const gate = document.getElementById('v2-auth-gate');
   const splash = document.getElementById('v2-boot-splash');
   const gateHidden = gate && getComputedStyle(gate).display === 'none';
-  const splashHidden = splash && getComputedStyle(splash).display === 'none';
+  const splashHidden = !splash || getComputedStyle(splash).display === 'none' || splash.classList.contains('v2-boot-done');
   return !lockVisible && gateHidden && splashHidden;
 }, { timeout: 25000 });
 
-const blocked = await newPage.evaluate(() => {
-  const lock = document.getElementById('v2-device-lock-panel');
-  const title = document.getElementById('v2-device-lock-title');
-  return {
-    lockVisible: !!(lock && getComputedStyle(lock).display !== 'none'),
-    title: title ? title.textContent : '',
-    build: typeof APP_BUILD === 'string' ? APP_BUILD : ''
-  };
-});
-assert(!blocked.lockVisible, 'iPhone non bloqué par Autre appareil actif');
-assert(blocked.title !== 'Autre appareil actif' || !blocked.lockVisible, 'pas d’écran de refus');
 assert(cloud.active_device_id === 'device-iphone-new', 'verrou passé à l’iPhone, obtenu ' + cloud.active_device_id);
-assert(blocked.build === BUILD, 'build');
 await newPage.waitForFunction(() => {
   try { return (DB.getClients() || []).length >= 1; } catch (e) { return false; }
 }, { timeout: 15000 });
@@ -212,7 +234,7 @@ const iphoneData = await newPage.evaluate(() => ({
 }));
 assert(iphoneData.clients >= 1, 'iPhone a rechargé le cloud');
 await newPage.waitForFunction(() => localStorage.getItem('daf_v2_cloud_rev') === '4', { timeout: 10000 });
-await newPage.screenshot({ path: path.join(MEDIA, 'device-switch-03-iphone-reprend.png'), fullPage: true });
+await newPage.screenshot({ path: path.join(MEDIA, 'device-btn-03-iphone-entre.png'), fullPage: true });
 
 await oldPage.waitForFunction(() => {
   const title = document.getElementById('v2-device-lock-title');
@@ -231,7 +253,7 @@ const oldState = await oldPage.evaluate(() => ({
   msg: (document.getElementById('v2-device-lock-msg') || {}).textContent || '',
   auth: (document.getElementById('v2-auth-msg') || {}).textContent || ''
 }));
-await oldPage.screenshot({ path: path.join(MEDIA, 'device-switch-04-mac-ferme.png'), fullPage: true });
+await oldPage.screenshot({ path: path.join(MEDIA, 'device-btn-04-mac-ferme.png'), fullPage: true });
 assert(
   (oldState.title + ' ' + oldState.msg + ' ' + oldState.auth).indexOf('Session reprise ailleurs') >= 0,
   'Mac voit Session reprise ailleurs: ' + JSON.stringify(oldState)
