@@ -93,11 +93,17 @@ async function main() {
           }]
         },
         {
-          id: 'deal_beta', projectId: '', client: 'Client Beta', created: '2026-01-15',
-          status: 'GAGNE', suiviStatus: 'GAGNE', comment: 'garde-beta',
+          id: 'deal_beta', projectId: '', client: 'Client Beta', created: '2026-02-10',
+          status: 'EN_COURS', suiviStatus: 'PROPO_A_FAIRE', comment: 'garde-beta',
           lines: [
-            { id: 'line_b1', created: '2026-01-15', type: 'Porteur', model: 'XB290FA', qty: 1, result: 'GAGNE', vnvo: 'VO', maintenance: 'Non', paccar: 'Non' },
-            { id: 'line_b2', created: '2026-01-15', type: 'Porteur', model: 'XD410FA', qty: 1, result: 'GAGNE', vnvo: 'VO', maintenance: 'FullCare', paccar: 'Non' }
+            { id: 'line_b1', created: '2026-02-10', type: 'Porteur', model: 'XB290FA', qty: 1, result: 'EN_COURS', vnvo: 'VN', maintenance: 'Non', paccar: 'Non' }
+          ]
+        },
+        {
+          id: 'deal_gamma', projectId: '', client: 'Client Beta', created: '2026-01-15',
+          status: 'EN_COURS', suiviStatus: 'CLIENT_A_RELANCER', comment: 'garde-gamma',
+          lines: [
+            { id: 'line_g1', created: '2026-01-15', type: 'Tracteur', model: 'XF480FT', qty: 1, result: 'EN_COURS', vnvo: 'VN', maintenance: 'FlexCare', paccar: 'Non' }
           ]
         }
       ];
@@ -136,7 +142,11 @@ async function main() {
         firstContrat: first ? first.children[7].textContent.trim() : '',
         firstPaccar: first ? first.children[8].textContent.trim() : '',
         qtyInputs: card.querySelectorAll('.aff-proj-qty').length,
+        alphaQty: (card.querySelector('.aff-proj-qty[data-deal="deal_alpha"]') || {}).value || '',
         betaQty: (card.querySelector('.aff-proj-qty[data-deal="deal_beta"]') || {}).value || '',
+        gammaQty: (card.querySelector('.aff-proj-qty[data-deal="deal_gamma"]') || {}).value || '',
+        betaClient: ((card.querySelector('tr[data-deal-row="deal_beta"] .aff-proj-client') || {}).textContent || '').trim(),
+        gammaClient: ((card.querySelector('tr[data-deal-row="deal_gamma"] .aff-proj-client') || {}).textContent || '').trim(),
         suiviSelects: card.querySelectorAll('.aff-proj-suivi').length,
         sortButtons: card.querySelectorAll('.aff-proj-sort').length,
         filterInputs: card.querySelectorAll('.aff-proj-filter').length,
@@ -147,7 +157,7 @@ async function main() {
 
     assert(view.firstId === 'affaires-projets-table', 'tableau en tête: ' + view.firstId);
     assert(JSON.stringify(view.heads) === JSON.stringify(['DATE CREATION','Résultat Projet','NOM CLIENT','Qté','VN/VO','Type','Modèle','Contrat','PACCAR Finance','STATUT ACTUEL']), 'en-têtes ' + view.heads.join('|'));
-    assert(view.rowCount === 2, 'une ligne par projet, vu ' + view.rowCount);
+    assert(view.rowCount === 3, 'une ligne par affaire, vu ' + view.rowCount);
     assert(view.firstClient === 'Client Alpha', 'tri date récente, client ' + view.firstClient);
     assert(view.firstDate === '02/03/2026', 'date ' + view.firstDate);
     assert(view.firstResult === 'EN COURS', 'résultat ' + view.firstResult);
@@ -156,14 +166,16 @@ async function main() {
     assert(view.firstModel === 'XG530FT', 'modèle ' + view.firstModel);
     assert(view.firstContrat === 'FlexCare', 'contrat ' + view.firstContrat);
     assert(view.firstPaccar === 'Oui', 'paccar ' + view.firstPaccar);
-    assert(view.qtyInputs === 2, 'une seule quantité par projet, vu ' + view.qtyInputs);
-    assert(view.betaQty === '2', 'total des deux lignes Beta, vu ' + view.betaQty);
-    assert(view.suiviSelects === 2, 'un statut par projet');
+    assert(view.qtyInputs === 3, 'une seule quantité par affaire, vu ' + view.qtyInputs);
+    assert(view.alphaQty === '2', 'affaire quantité 2, vu ' + view.alphaQty);
+    assert(view.betaQty === '1' && view.gammaQty === '1', 'deux affaires quantité 1');
+    assert(view.betaClient === 'Client Beta' && view.gammaClient === 'Client Beta', 'même client, deux affaires');
+    assert(view.suiviSelects === 3, 'un statut par affaire');
     assert(view.sortButtons === 10, 'tri sur chaque colonne');
     assert(view.filterInputs === 10, 'filtre sur chaque colonne');
     assert(view.otherEditors === 0, 'aucune autre case de donnée éditable');
 
-    await page.screenshot({ path: path.join(MEDIA, 'affaires-projets-qty-desktop.png'), fullPage: false });
+    await page.screenshot({ path: path.join(MEDIA, 'affaires-ligne-affaire-desktop.png'), fullPage: false });
 
     const before = await page.evaluate(() => {
       const d = (getHotDeals() || []).find((x) => x.id === 'deal_alpha');
@@ -203,34 +215,28 @@ async function main() {
     assert(afterSuivi.lines[0].model === 'XG530FT', 'modèle conservé après statut');
     assert(afterSuivi.client === 'Client Alpha', 'client conservé après statut');
 
-    const beta = await page.evaluate(() => {
-      const row = document.querySelector('#affaires-projets-table tr[data-deal-row="deal_beta"]');
-      return {
-        model: row.children[6].textContent.trim(),
-        contrat: row.children[7].textContent.trim(),
-        qtyCount: row.querySelectorAll('.aff-proj-qty').length,
-        qty: (row.querySelector('.aff-proj-qty') || {}).value || '',
-        result: row.children[1].textContent.trim()
-      };
-    });
-    assert(beta.model === 'XB290FA / XD410FA', 'modèles joints ' + beta.model);
-    assert(beta.contrat === 'Non / FullCare', 'contrats joints ' + beta.contrat);
-    assert(beta.qtyCount === 1, 'une quantité sur le projet à deux lignes');
-    assert(beta.qty === '2', 'total Beta avant modification');
-    assert(beta.result === 'GAGNÉ', 'résultat gagné');
-
-    await page.fill('#affaires-projets-table .aff-proj-qty[data-deal="deal_beta"]', '3');
+    await page.fill('#affaires-projets-table .aff-proj-qty[data-deal="deal_beta"]', '2');
     await page.dispatchEvent('#affaires-projets-table .aff-proj-qty[data-deal="deal_beta"]', 'change');
     await page.waitForTimeout(500);
-    const betaAfter = await page.evaluate(() => {
-      const d = (getHotDeals() || []).find((x) => x.id === 'deal_beta');
-      return JSON.parse(JSON.stringify(d));
+    const afterSplit = await page.evaluate(() => {
+      const all = getHotDeals() || [];
+      const beta = all.find((x) => x.id === 'deal_beta');
+      const gamma = all.find((x) => x.id === 'deal_gamma');
+      return {
+        rows: document.querySelectorAll('#affaires-projets-table tr[data-deal-row]').length,
+        betaQty: beta && beta.lines[0].qty,
+        betaModel: beta && beta.lines[0].model,
+        betaSuivi: beta && beta.suiviStatus,
+        gammaQty: gamma && gamma.lines[0].qty,
+        gammaModel: gamma && gamma.lines[0].model,
+        gammaSuivi: gamma && gamma.suiviStatus
+      };
     });
-    assert(betaAfter.lines[0].qty === 2, 'hausse portée sur la première ligne');
-    assert(betaAfter.lines[1].qty === 1, 'deuxième ligne inchangée');
-    assert(betaAfter.lines[0].model === 'XB290FA' && betaAfter.lines[1].model === 'XD410FA', 'modèles conservés');
-    assert(betaAfter.lines[0].maintenance === 'Non' && betaAfter.lines[1].maintenance === 'FullCare', 'contrats conservés');
-    assert(betaAfter.suiviStatus === 'GAGNE', 'suivi conservé');
+    assert(afterSplit.rows === 3, 'toujours trois affaires');
+    assert(afterSplit.betaQty === 2, 'quantité enregistrée sur l’affaire Beta');
+    assert(afterSplit.betaModel === 'XB290FA' && afterSplit.betaSuivi === 'PROPO_A_FAIRE', 'autres champs Beta inchangés');
+    assert(afterSplit.gammaQty === 1 && afterSplit.gammaModel === 'XF480FT', 'affaire Gamma non fusionnée');
+    assert(afterSplit.gammaSuivi === 'CLIENT_A_RELANCER', 'suivi Gamma inchangé');
 
     await page.fill('#affaires-projets-table .aff-proj-filter[data-filter="client"]', 'Alpha');
     await page.waitForTimeout(300);
@@ -242,7 +248,7 @@ async function main() {
     await page.click('#affaires-projets-table .aff-proj-sort[data-sort="client"]');
     await page.waitForTimeout(300);
     const sorted = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table .aff-proj-client')).map((b) => b.textContent.trim()));
-    assert(sorted[0] === 'Client Alpha' && sorted[1] === 'Client Beta', 'tri client croissant: ' + sorted.join(','));
+    assert(sorted[0] === 'Client Alpha' && sorted[1] === 'Client Beta' && sorted[2] === 'Client Beta', 'tri client croissant: ' + sorted.join(','));
     await page.screenshot({ path: path.join(MEDIA, 'affaires-projets-tri-filtre-desktop.png'), fullPage: false });
 
     await page.setViewportSize({ width: 390, height: 844 });

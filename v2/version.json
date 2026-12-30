@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-30-v2-affaires-qty-tri-filtre-001",
-  "cache": "daf-commercebox-v2-affaires-qty-tri-filtre-2026-12-30-001",
-  "label": "001 — quantité unique, tri et filtre du tableau AFFAIRES"
+  "build": "2026-12-30-v2-affaires-ligne-affaire-001",
+  "cache": "daf-commercebox-v2-affaires-ligne-affaire-2026-12-30-001",
+  "label": "001 — une ligne par affaire, quantité de l’affaire"
 }

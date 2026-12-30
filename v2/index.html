@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-30-v2-affaires-qty-tri-filtre-001';
+const APP_BUILD='2026-12-30-v2-affaires-ligne-affaire-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -26411,9 +26411,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-30-v2-affaires-qty-tri-filtre-001"></script>
-<script src="./plan-cp-group.js?v=2026-12-30-v2-affaires-qty-tri-filtre-001"></script>
-<script src="./map-clients.js?v=2026-12-30-v2-affaires-qty-tri-filtre-001"></script>
+<script src="./plan-tendance.js?v=2026-12-30-v2-affaires-ligne-affaire-001"></script>
+<script src="./plan-cp-group.js?v=2026-12-30-v2-affaires-ligne-affaire-001"></script>
+<script src="./map-clients.js?v=2026-12-30-v2-affaires-ligne-affaire-001"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
@@ -26596,8 +26596,20 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     try{if(typeof norm==='function')return norm(s);}catch(e){}
     return s.toLowerCase();
   }
+  function uniqueAffaires(list){
+    var seen={}, out=[];
+    arr(list).forEach(function(d){
+      if(!d)return;
+      var id=String(d.id||'');
+      if(!id||seen[id])return;
+      seen[id]=1;
+      out.push(d);
+    });
+    return out;
+  }
   function visibleDeals(){
-    var list=deals().slice();
+    // Une ligne = une affaire. Deux affaires du même client restent deux lignes.
+    var list=uniqueAffaires(deals());
     var vnvoF=window.affairesVnVoFilter||'all';
     var yearsF=Array.isArray(window.affairesYearsFilter)?window.affairesYearsFilter.map(String):[];
     var q=String(window.affairesSearch||'').trim();
@@ -26708,10 +26720,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       window.saveHotDeals(all);
     }
   }
-  /* Quantité affichée = total de l’affaire.
-     1 ligne : on écrit cette quantité sur la ligne.
-     Plusieurs lignes : on ajuste seulement les quantités, en commençant par la première pour une hausse,
-     et par la dernière pour une baisse. Chaque ligne garde au moins 1. Les autres champs restent inchangés. */
+  /* Quantité affichée = quantité de l’affaire (1, 2 ou plus).
+     Elle s’enregistre sur cette affaire seulement. Les autres affaires, même du même client, ne bougent pas.
+     Les autres champs de l’affaire restent inchangés. */
   function applyDealQty(d, wanted){
     var lines=arr(d.lines);
     if(!lines.length)return false;
@@ -26759,7 +26770,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var lines=arr(d.lines);
     if(!applyDealQty(d, raw)){
       if(lines.length>1 && parseInt(raw,10)<lines.length){
-        try{toast('Quantité minimale : '+lines.length+' (une par ligne véhicule)');}catch(e0){}
+        try{toast('Quantité minimale : '+lines.length);}catch(e0){}
         try{if(typeof window.renderAffaires==='function')window.renderAffaires();}catch(e1){}
       }
       return;
