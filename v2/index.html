@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-30-v2-sync-appareil-002';
+const APP_BUILD='2026-12-30-v2-sync-appareil-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6173,6 +6173,9 @@ setTimeout(function(){
       if(splash)splash.setAttribute('data-boot-timeout','1');
       return;
     }
+    // Connexion ou « Autre appareil actif » : ne pas masquer le gate (et le bouton) après 16 s.
+    var gateWait=$('v2-auth-gate');
+    if(gateWait && gateWait.style.display!=='none')return;
     v2RevealBootUI();
   }catch(e){}
 },16000);
@@ -22560,6 +22563,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function handleSessionStolen(meta){
     if(_ejecting)return;
+    // Un appareil qui n’a pas le verrou (écran de reprise) ne doit pas s’éjecter tout seul.
+    if(!_lockHeld)return;
     _ejecting=true;
     _lockHeld=false;
     stopHeartbeat();
@@ -23013,7 +23018,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }
     if(_saving){if(force)scheduleRetry();return Promise.resolve();}
     if(!configured()){setStatus('error','Config Supabase V2 manquante','Config');return Promise.resolve();}
-    if(!_lockHeld && _booted){setStatus('error','Autre appareil actif — sync bloquée','Verrou');return Promise.resolve();}
+    // Sans verrou (écran « Autre appareil actif », boot pas fini) : ne pas pousser
+    // et ne pas traiter la session comme volée — sinon doSave éjecte et le bouton disparaît.
+    if(!_lockHeld){return Promise.resolve();}
     if(lsGet(LS_APPLY)==='1')return Promise.resolve();
     // Fenêtre anti-push parasite : seulement s’il n’y a pas d’édition locale en attente
     if(!force && !_localDirty && _suppressSaveUntil && Date.now()<_suppressSaveUntil){
@@ -23167,6 +23174,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function scheduleSave(){
     if(lsGet(LS_APPLY)==='1')return;
+    // Pas encore titulaire du verrou : ne pas marquer dirty ni lancer un push.
+    if(!_lockHeld)return;
     // Batch autofill / outils Plus : dirty local OK, pas de flush cloud par fiche
     if(window._v2SuppressCloudSchedule){
       markLocalDirtyPersist();
@@ -26298,9 +26307,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-30-v2-sync-appareil-002"></script>
-<script src="./plan-cp-group.js?v=2026-12-30-v2-sync-appareil-002"></script>
-<script src="./map-clients.js?v=2026-12-30-v2-sync-appareil-002"></script>
+<script src="./plan-tendance.js?v=2026-12-30-v2-sync-appareil-003"></script>
+<script src="./plan-cp-group.js?v=2026-12-30-v2-sync-appareil-003"></script>
+<script src="./map-clients.js?v=2026-12-30-v2-sync-appareil-003"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){

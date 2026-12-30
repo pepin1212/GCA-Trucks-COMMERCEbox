@@ -110,9 +110,14 @@ async function mockSupabase(page) {
       req.respond({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify([cloud]) });
       return;
     }
-    if (u.pathname === '/rest/v1/v2_store' && (req.method() === 'PATCH' || req.method() === 'POST')) {
+      if (u.pathname === '/rest/v1/v2_store' && (req.method() === 'PATCH' || req.method() === 'POST')) {
       let body = {};
       try { body = JSON.parse(req.postData() || '{}'); } catch (e) { body = {}; }
+      const want = u.searchParams.get('active_device_id');
+      if (want && want.indexOf('eq.') === 0 && cloud.active_device_id !== want.slice(3)) {
+        req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '[]' });
+        return;
+      }
       if (Object.prototype.hasOwnProperty.call(body, 'active_device_id')) cloud.active_device_id = body.active_device_id;
       if (Object.prototype.hasOwnProperty.call(body, 'heartbeat_at')) cloud.heartbeat_at = body.heartbeat_at;
       if (body.device) cloud.device = body.device;
@@ -210,6 +215,31 @@ assert(blocked.msg.indexOf('utilise déjà COMMERCEbox') >= 0, 'message autre ap
 assert(cloud.active_device_id === 'device-mac-old', 'Mac garde le verrou tant que le bouton n’est pas touché');
 assert(blocked.build === BUILD, 'build');
 await newPage.screenshot({ path: path.join(MEDIA, 'device-btn-02-iphone-bouton.png'), fullPage: true });
+// Le bouton doit rester visible : pas d’éjection fantôme, pas de masquage après 16 s.
+await new Promise((r) => setTimeout(r, 17000));
+const still = await newPage.evaluate(() => {
+  const lock = document.getElementById('v2-device-lock-panel');
+  const take = document.getElementById('v2-device-takeover');
+  const gate = document.getElementById('v2-auth-gate');
+  const br = take.getBoundingClientRect();
+  const topEl = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+  return {
+    gate: getComputedStyle(gate).display,
+    lock: getComputedStyle(lock).display,
+    btn: getComputedStyle(take).display,
+    text: take.textContent,
+    h: br.height,
+    top: topEl && (topEl.id || topEl.tagName),
+    session: !!localStorage.getItem('daf_v2_cloud_session')
+  };
+});
+assert(still.gate !== 'none' && still.lock !== 'none', 'écran verrou encore affiché après 17 s');
+assert(still.btn !== 'none' && still.h > 20, 'bouton encore visible après 17 s');
+assert(still.text.indexOf('Utiliser cet appareil à la place') >= 0, 'libellé toujours là');
+assert(still.top === 'v2-device-takeover', 'bouton cliquable, pas recouvert');
+assert(still.session, 'session conservée tant que le bouton n’est pas touché');
+assert(cloud.active_device_id === 'device-mac-old', 'Mac garde le verrou pendant l’attente');
+await newPage.screenshot({ path: path.join(MEDIA, 'device-btn-03-iphone-bouton-17s.png'), fullPage: true });
 await newPage.click('#v2-device-takeover');
 
 await newPage.waitForFunction(() => {
@@ -234,7 +264,7 @@ const iphoneData = await newPage.evaluate(() => ({
 }));
 assert(iphoneData.clients >= 1, 'iPhone a rechargé le cloud');
 await newPage.waitForFunction(() => localStorage.getItem('daf_v2_cloud_rev') === '4', { timeout: 10000 });
-await newPage.screenshot({ path: path.join(MEDIA, 'device-btn-03-iphone-entre.png'), fullPage: true });
+await newPage.screenshot({ path: path.join(MEDIA, 'device-btn-04-iphone-entre.png'), fullPage: true });
 
 await oldPage.waitForFunction(() => {
   const title = document.getElementById('v2-device-lock-title');
@@ -253,7 +283,7 @@ const oldState = await oldPage.evaluate(() => ({
   msg: (document.getElementById('v2-device-lock-msg') || {}).textContent || '',
   auth: (document.getElementById('v2-auth-msg') || {}).textContent || ''
 }));
-await oldPage.screenshot({ path: path.join(MEDIA, 'device-btn-04-mac-ferme.png'), fullPage: true });
+await oldPage.screenshot({ path: path.join(MEDIA, 'device-btn-05-mac-ferme.png'), fullPage: true });
 assert(
   (oldState.title + ' ' + oldState.msg + ' ' + oldState.auth).indexOf('Session reprise ailleurs') >= 0,
   'Mac voit Session reprise ailleurs: ' + JSON.stringify(oldState)

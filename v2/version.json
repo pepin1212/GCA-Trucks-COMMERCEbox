@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-30-v2-sync-appareil-002",
-  "cache": "daf-commercebox-v2-sync-appareil-2026-12-30-002",
-  "label": "002 — bouton appareil rétabli, sync immatriculations iPhone conservée"
+  "build": "2026-12-30-v2-sync-appareil-003",
+  "cache": "daf-commercebox-v2-sync-appareil-2026-12-30-003",
+  "label": "003 — le bouton appareil reste affiché, sync immatriculations conservée"
 }
