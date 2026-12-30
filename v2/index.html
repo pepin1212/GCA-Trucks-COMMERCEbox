@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-30-v2-suppr-immat-002';
+const APP_BUILD='2026-12-30-v2-sync-appareil-003';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -1828,13 +1828,22 @@ const DB = (() => {
       idbOpen().then(function(){
         return idbGet(_vehIdbKey(base));
       }).then(function(idbVeh){
+        // Mémoire déjà hydratée (boot précédent, apply cloud, import) : ne pas
+        // réécraser avec un IndexedDB éventuellement périmé. startApp rappelle
+        // initStorage après le pull cloud ; un IDB en retard faisait disparaître
+        // les nouvelles immatriculations alors que la révision restait identique.
+        if(_memVehicles!==null && _memVehiclesBase===base){
+          return migrateCoreToIdb(base);
+        }
         if(Array.isArray(idbVeh))_setMemVehicles(base,idbVeh);
         else _setMemVehicles(base,_loadVehiclesLegacy(base));
         return migrateCoreToIdb(base);
       }).then(function(){
         if(typeof cb==='function')cb();
       }).catch(function(){
-        _setMemVehicles(base,_loadVehiclesLegacy(base));
+        if(!(_memVehicles!==null && _memVehiclesBase===base)){
+          _setMemVehicles(base,_loadVehiclesLegacy(base));
+        }
         fallbackCoreToLs('init-catch');
         _coreReady = true;
         if(typeof cb==='function')cb();
@@ -1897,7 +1906,13 @@ const DB = (() => {
           if(_idb){
             idbSet(_vehIdbKey(base),arr).then(function(idbOk){
               if(idbOk)done(true);
-              else done(_saveVehiclesChunked(base,arr));
+              else{
+                // Écriture IDB refusée (quota iPhone) : l’ancien parc ne doit plus
+                // gagner au prochain initStorage. Repli localStorage ensuite.
+                idbDel(_vehIdbKey(base)).then(function(){
+                  done(_saveVehiclesChunked(base,arr));
+                });
+              }
             });
           }else{
             // Sans IndexedDB (Safari privé / quota), tenter le découpage localStorage
@@ -4830,6 +4845,7 @@ function appendImmatRows(data){
       DB.saveVehicles((DB.getVehicles()||[]).concat(add)).then(function(ok){
         if(!ok){toast('Sauvegarde impossible');return;}
         buildIndex();autoSave();
+        try{if(typeof window.v2CloudFlush==='function')window.v2CloudFlush(false);}catch(eF){}
         toast(add.length+' immatriculation(s) ajoutée(s)');
         try{renderScreen(currentScreen);}catch(e){}
       });
@@ -6157,6 +6173,9 @@ setTimeout(function(){
       if(splash)splash.setAttribute('data-boot-timeout','1');
       return;
     }
+    // Connexion ou « Autre appareil actif » : ne pas masquer le gate (et le bouton) après 16 s.
+    var gateWait=$('v2-auth-gate');
+    if(gateWait && gateWait.style.display!=='none')return;
     v2RevealBootUI();
   }catch(e){}
 },16000);
@@ -12679,6 +12698,7 @@ function showImportFilterModal(file,data,type){
       }
       buildIndex();
       autoSave();
+      try{if(typeof window.v2CloudFlush==='function')window.v2CloudFlush(false);}catch(eFlushImp){}
       var nCli=DB.getClients().length,nVeh=DB.getVehicles().length;
       toast('Import terminé — '+nCli+' clients · '+nVeh+' véhicules');
       renderScreen(currentScreen);
@@ -14133,14 +14153,21 @@ function init(){
 document.addEventListener('DOMContentLoaded',function(){
   if(dafForceAppUpdateIfNeeded())return;
   function startApp(){
-    DB.initStorage(function(){
+    function runInit(){
       try{init();}
       catch(e){
         var b=document.body||document.documentElement;
         if(b)b.innerHTML='<div style="font-family:monospace;padding:20px;color:red;background:#fff;font-size:14px;"><strong>Erreur au démarrage:</strong><br>'+e.message+'<br><br><small>'+e.stack+'</small></div>';
         console.error('DAF_COMMERCE-Box V2 init error:',e);
       }
-    });
+    }
+    // Le boot cloud a déjà hydraté IndexedDB puis appliqué le payload.
+    // Un 2e initStorage relisait l’ancien parc IDB et masquait les immat. cloud.
+    if(typeof DB!=='undefined' && DB.isCoreReady && DB.isCoreReady()){
+      runInit();
+      return;
+    }
+    DB.initStorage(runInit);
   }
   if(typeof window.v2CloudBoot==='function'){
     window.v2CloudBoot(startApp);
@@ -22536,6 +22563,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function handleSessionStolen(meta){
     if(_ejecting)return;
+    // Un appareil qui n’a pas le verrou (écran de reprise) ne doit pas s’éjecter tout seul.
+    if(!_lockHeld)return;
     _ejecting=true;
     _lockHeld=false;
     stopHeartbeat();
@@ -22989,7 +23018,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }
     if(_saving){if(force)scheduleRetry();return Promise.resolve();}
     if(!configured()){setStatus('error','Config Supabase V2 manquante','Config');return Promise.resolve();}
-    if(!_lockHeld && _booted){setStatus('error','Autre appareil actif — sync bloquée','Verrou');return Promise.resolve();}
+    // Sans verrou (écran « Autre appareil actif », boot pas fini) : ne pas pousser
+    // et ne pas traiter la session comme volée — sinon doSave éjecte et le bouton disparaît.
+    if(!_lockHeld){return Promise.resolve();}
     if(lsGet(LS_APPLY)==='1')return Promise.resolve();
     // Fenêtre anti-push parasite : seulement s’il n’y a pas d’édition locale en attente
     if(!force && !_localDirty && _suppressSaveUntil && Date.now()<_suppressSaveUntil){
@@ -23143,6 +23174,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function scheduleSave(){
     if(lsGet(LS_APPLY)==='1')return;
+    // Pas encore titulaire du verrou : ne pas marquer dirty ni lancer un push.
+    if(!_lockHeld)return;
     // Batch autofill / outils Plus : dirty local OK, pas de flush cloud par fiche
     if(window._v2SuppressCloudSchedule){
       markLocalDirtyPersist();
@@ -23205,6 +23238,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function hideGate(){
     var gate=$('v2-auth-gate'); if(gate)gate.style.display='none';
+    var lockHide=$('v2-device-lock-panel'); if(lockHide)lockHide.style.display='none';
     // Pendant le boot : ne pas découvrir Marché/MAP/Affaires sous le gate —
     // le splash reste jusqu’à v2RevealBootUI (après init).
     if(window.__v2Booting && !window.__v2BootRevealed){
@@ -23443,6 +23477,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         document.documentElement.classList.add('v2-booting');
         var gateSkip=$('v2-auth-gate');
         if(gateSkip)gateSkip.style.display='none';
+        var lockSkip=$('v2-device-lock-panel');
+        if(lockSkip)lockSkip.style.display='none';
       }catch(eSk){}
       finishBoot({readOnly:false});
       setSyncStatus('syncing','local dirty — envoi cloud…','R'+localRev()+' · Sync…');
@@ -23463,6 +23499,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       // Masquer le gate auth pendant le pull (session déjà OK) — splash seul
       var gateLoad=$('v2-auth-gate');
       if(gateLoad)gateLoad.style.display='none';
+      var lockLoad=$('v2-device-lock-panel');
+      if(lockLoad)lockLoad.style.display='none';
     }catch(eLoad){}
     ensureAuth().then(function(s){
       return fetchUserId(s.access_token).then(function(uid){
@@ -23525,6 +23563,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }
     ensureAuth().then(function(s){
       return fetchUserId(s.access_token).then(function(uid){
+        // Connexion : si un autre appareil est actif, refuser et montrer le bouton de reprise.
         return claimDeviceLock(s.access_token, uid, false).then(function(res){
           if(!res.claimed){
             showDeviceLockGate(res.blocked);
@@ -23634,6 +23673,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
 
   function boot(startApp){
     _startApp=startApp;
+    // Un apply interrompu ne doit pas bloquer pour toujours l’envoi cloud (LS persisté).
+    try{lsDel(LS_APPLY);}catch(eApply){}
     wireAuthForm();
     wireDeviceLock();
     // Garantir un deviceId stable dès l’ouverture
@@ -23935,6 +23976,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
           clearRememberedCloudError();
           setSyncStatus('ok','cloud auto-réparé','R'+(_cloudRev||localRev())+' · réparé');
           try{toast('Cloud auto-réparé au retour de l’app');}catch(e){}
+          // Heal met à jour la révision sans appliquer le payload : recharger le cloud.
+          reconcileFromCloud({force:true});
           return;
         }
         // Pas de heal possible : si dirty, flush (push) ; sinon reconcile
@@ -26264,9 +26307,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-30-v2-suppr-immat-002"></script>
-<script src="./plan-cp-group.js?v=2026-12-30-v2-suppr-immat-002"></script>
-<script src="./map-clients.js?v=2026-12-30-v2-suppr-immat-002"></script>
+<script src="./plan-tendance.js?v=2026-12-30-v2-sync-appareil-003"></script>
+<script src="./plan-cp-group.js?v=2026-12-30-v2-sync-appareil-003"></script>
+<script src="./map-clients.js?v=2026-12-30-v2-sync-appareil-003"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){
