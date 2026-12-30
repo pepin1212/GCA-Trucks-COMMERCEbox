@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-30-v2-marge-montant-002",
-  "cache": "daf-commercebox-v2-marge-montant-2026-12-30-002",
-  "label": "002 — pourcentage de marge affiché, non modifiable"
+  "build": "2026-12-30-v2-affaires-projets-table-001",
+  "cache": "daf-commercebox-v2-affaires-projets-table-2026-12-30-001",
+  "label": "001 — tableau projets clients en tête d’AFFAIRES"
 }
