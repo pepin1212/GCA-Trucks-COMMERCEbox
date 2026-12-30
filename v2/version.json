@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-30-v2-affaires-projets-table-001",
-  "cache": "daf-commercebox-v2-affaires-projets-table-2026-12-30-001",
-  "label": "001 — tableau projets clients en tête d’AFFAIRES"
+  "build": "2026-12-30-v2-commissions-euros-001",
+  "cache": "daf-commercebox-v2-commissions-euros-2026-12-30-001",
+  "label": "001 — commissions en euros entiers"
 }
