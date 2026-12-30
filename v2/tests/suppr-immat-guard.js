@@ -30,6 +30,8 @@ assert(html.indexOf('Hors ligne — lecture seule. Impossible de supprimer') >= 
 assert(html.indexOf('id="suppr-immat-btn"') >= 0, 'bouton rouge');
 assert(html.indexOf('btn-red" id="suppr-immat-btn"') >= 0, 'bouton rouge classe');
 assert(html.indexOf("id==='suppr-immat-btn'") >= 0, 'confirmation dédiée, pas le générique');
+assert(html.indexOf("replace(/[^A-Z0-9]/g,'')") >= 0, 'normalise tout séparateur');
+assert(html.indexOf('function immatDeleteVehiclePlate') >= 0, 'lit le champ plaque');
 
 var fiche = html.match(/function renderVehicleRows\(vehicles\)\{[\s\S]*?\nfunction /);
 assert(fiche, 'renderVehicleRows');
@@ -37,7 +39,7 @@ assert(fiche[0].indexOf('suppr-immat') < 0 && fiche[0].indexOf('Supprimer') < 0,
 
 (function () {
   function normImmatDeletePlate(s) {
-    return String(s || '').toUpperCase().replace(/[\s.\-_/]/g, '');
+    return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
   function find(query, vehicles) {
     var key = normImmatDeletePlate(query);
@@ -47,14 +49,19 @@ assert(fiche[0].indexOf('suppr-immat') < 0 && fiche[0].indexOf('Supprimer') < 0,
     if (!matches.length) return { status: 'none', matches: matches };
     return { status: 'multiple', matches: matches };
   }
+  // Format réel de la sauvegarde : plaque compacte, comme sur la fiche.
   var parc = [
-    { plaque: 'AB-123-CD', client: 'Alpha' },
-    { plaque: 'AB-123-CE', client: 'Beta' },
-    { plaque: 'EF-456-GH', client: 'Gamma' }
+    { plaque: 'AB123CD', client: 'Alpha' },
+    { plaque: 'AB123CE', client: 'Beta' },
+    { plaque: 'EF456GH', client: 'Gamma' }
   ];
   assert(normImmatDeletePlate(' ab-123-cd ') === 'AB123CD', 'normalise espaces tirets casse');
+  assert(normImmatDeletePlate('AB\u2013123\u2013CD') === 'AB123CD', 'tiret iPhone');
+  assert(normImmatDeletePlate('AB123CD') === 'AB123CD', 'forme fiche');
+  assert(find('AB123CD', parc).status === 'unique', 'forme fiche trouve');
   assert(find('ab 123 cd', parc).status === 'unique', 'exact trouve');
-  assert(find('AB-123-CD', parc).matches[0].client === 'Alpha', 'exact client');
+  assert(find('AB-123-CD', parc).matches[0].client === 'Alpha', 'tirets ASCII');
+  assert(find('AB\u2013123\u2013CD', parc).status === 'unique', 'tirets iPhone trouvent');
   assert(find('AB-123', parc).status === 'none', 'partiel ne propose pas');
   assert(find('AB123C', parc).status === 'none', 'préfixe incomplet');
   assert(find('ZZ-000-ZZ', parc).status === 'none', 'aucune');
