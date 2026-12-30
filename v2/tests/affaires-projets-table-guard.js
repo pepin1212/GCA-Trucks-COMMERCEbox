@@ -1,5 +1,5 @@
 /**
- * Garde — tableau projets clients en tête d’AFFAIRES.
+ * Garde — tableau projets clients : quantité unique, tri et filtre.
  * node v2/tests/affaires-projets-table-guard.js
  */
 'use strict';
@@ -13,8 +13,8 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-var BUILD = '2026-12-30-v2-commissions-euros-001';
-var CACHE = 'daf-commercebox-v2-commissions-euros-2026-12-30-001';
+var BUILD = '2026-12-30-v2-affaires-ligne-affaire-002';
+var CACHE = 'daf-commercebox-v2-affaires-ligne-affaire-2026-12-30-002';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -23,10 +23,16 @@ assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(String(man.start_url || '').indexOf(BUILD) >= 0, 'manifest');
 
 assert(html.indexOf('id="affaires-projets-table"') >= 0, 'tableau projets présent');
-assert(html.indexOf("HEADS=['DATE CREATION','Résultat Projet','NOM CLIENT','Qté','VN/VO','Type','Modèle','Contrat','PACCAR Finance','STATUT ACTUEL']") >= 0, 'colonnes dans l’ordre demandé');
+assert(html.indexOf("{k:'created',l:'DATE CREATION'}") >= 0, 'colonne date');
+assert(html.indexOf("{k:'suivi',l:'STATUT ACTUEL'}") >= 0, 'colonne statut');
 assert(html.indexOf('aff-proj-qty') >= 0, 'Qté éditable');
 assert(html.indexOf('aff-proj-suivi') >= 0, 'STATUT ACTUEL éditable');
-assert(html.indexOf('lines[idx].qty=q') >= 0, 'Qté écrit seulement la quantité de la ligne');
+assert(html.indexOf('aff-proj-sort') >= 0, 'tri depuis le titre');
+assert(html.indexOf('aff-proj-filter') >= 0, 'filtre depuis le titre');
+assert(html.indexOf('function dealQty(') >= 0, 'quantité de l’affaire affichée');
+assert(html.indexOf('function applyDealQty(') >= 0, 'règle de quantité');
+assert(html.indexOf('function uniqueAffaires(') >= 0, 'une ligne par affaire');
+assert(html.indexOf('Deux affaires du même client restent deux lignes') >= 0, 'pas de fusion par client');
 assert(html.indexOf('d.suiviStatus=val') >= 0, 'statut écrit suiviStatus');
 assert(html.indexOf('window.saveDeal(d)') >= 0, 'enregistrement via saveDeal affaire');
 assert(html.indexOf("insertBefore(tmp.firstChild, cont.firstChild)") >= 0, 'tableau placé en tête du contenu AFFAIRES');
