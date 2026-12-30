@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-30-v2-affaires-projets-table-001';
+const APP_BUILD='2026-12-30-v2-affaires-qty-tri-filtre-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -26411,16 +26411,28 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-30-v2-affaires-projets-table-001"></script>
-<script src="./plan-cp-group.js?v=2026-12-30-v2-affaires-projets-table-001"></script>
-<script src="./map-clients.js?v=2026-12-30-v2-affaires-projets-table-001"></script>
+<script src="./plan-tendance.js?v=2026-12-30-v2-affaires-qty-tri-filtre-001"></script>
+<script src="./plan-cp-group.js?v=2026-12-30-v2-affaires-qty-tri-filtre-001"></script>
+<script src="./map-clients.js?v=2026-12-30-v2-affaires-qty-tri-filtre-001"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
-   Une ligne par affaire. Lecture des champs déjà enregistrés.
-   Seuls Qté (ligne véhicule) et STATUT ACTUEL (suiviStatus) sont modifiables. */
+   Une ligne par affaire. Une seule quantité affichée.
+   Tri et filtre depuis chaque titre de colonne.
+   Seuls Qté et STATUT ACTUEL sont modifiables. */
 (function(){
   'use strict';
-  var HEADS=['DATE CREATION','Résultat Projet','NOM CLIENT','Qté','VN/VO','Type','Modèle','Contrat','PACCAR Finance','STATUT ACTUEL'];
+  var HEADS=[
+    {k:'created',l:'DATE CREATION'},
+    {k:'result',l:'Résultat Projet'},
+    {k:'client',l:'NOM CLIENT'},
+    {k:'qty',l:'Qté'},
+    {k:'vnvo',l:'VN/VO'},
+    {k:'type',l:'Type'},
+    {k:'model',l:'Modèle'},
+    {k:'contrat',l:'Contrat'},
+    {k:'paccar',l:'PACCAR Finance'},
+    {k:'suivi',l:'STATUT ACTUEL'}
+  ];
   var PIPE=[
     {v:'PROPO_A_FAIRE',l:'PROPO À FAIRE'},
     {v:'EN_ATTENTE_ELEMENTS',l:'EN ATTENTE ÉLÉMENTS'},
@@ -26444,6 +26456,11 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function findDeal(id){return deals().find(function(d){return String(d.id)===String(id);})||null;}
   function lineResult(l){return String((l&& (l.result||l.status))||'EN_COURS').toUpperCase().replace('GAGNÉ','GAGNE').replace('É','E').replace(' ','_');}
   function lineQty(l){var q=parseInt((l&& (l.qty||l.quantity||l.plannedQty))||1,10);return isNaN(q)||q<1?1:q;}
+  function dealQty(d){
+    var lines=arr(d&&d.lines);
+    if(!lines.length)return 0;
+    return lines.reduce(function(a,l){return a+lineQty(l);},0);
+  }
   function normOutcome(st){st=String(st||'').toUpperCase().replace('GAGNÉ','GAGNE').replace('É','E').replace(' ','_');if(st==='REPORTE'||st==='REPORTÉ')return 'FUTUR';return st;}
   function isClosed(st){st=normOutcome(st);return st==='GAGNE'||st==='PERDU'||st==='ABANDON'||st==='FUTUR';}
   function isPipeline(v){v=String(v||'');return v==='PROPO_A_FAIRE'||v==='EN_ATTENTE_ELEMENTS'||v==='CLIENT_A_RELANCER';}
@@ -26490,6 +26507,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       if(labels.indexOf(lab)<0)labels.push(lab);
     });
     return labels.join(' / ');
+  }
+  function suiviOf(d){
+    var closed=closedOutcome(d);
+    var suivi=closed||String((d&&d.suiviStatus)||'');
+    if(closed)suivi=closed;
+    return suivi;
   }
   function suiviLabel(v){
     v=normOutcome(v)||String(v||'');
@@ -26544,26 +26567,67 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var ys=dealYearSet(d);
     return ys.some(function(y){return years.indexOf(String(y))>=0;});
   }
+  function colValue(d, key){
+    var lines=arr(d.lines);
+    if(key==='created')return fmtDate(d.created);
+    if(key==='result')return resultLabel(d);
+    if(key==='client')return String(d.client||'Client');
+    if(key==='qty')return String(dealQty(d)||'');
+    if(key==='vnvo')return uniqJoin(lines,function(l){return l.vnvo||'VN';});
+    if(key==='type')return uniqJoin(lines,function(l){return l.type||'';});
+    if(key==='model')return uniqJoin(lines,function(l){return l.model||'';});
+    if(key==='contrat')return uniqJoin(lines,function(l){return l.maintenance||'Non';});
+    if(key==='paccar')return uniqJoin(lines,function(l){return l.paccar||'Non';});
+    if(key==='suivi')return suiviLabel(suiviOf(d));
+    return '';
+  }
+  function sortState(){
+    return {
+      by: window.affairesProjetsSortBy||'created',
+      dir: window.affairesProjetsSortDir==='asc'?'asc':'desc'
+    };
+  }
+  function filters(){
+    if(!window.affairesProjetsFilters||typeof window.affairesProjetsFilters!=='object')window.affairesProjetsFilters={};
+    return window.affairesProjetsFilters;
+  }
+  function normTxt(s){
+    s=String(s||'');
+    try{if(typeof norm==='function')return norm(s);}catch(e){}
+    return s.toLowerCase();
+  }
   function visibleDeals(){
     var list=deals().slice();
     var vnvoF=window.affairesVnVoFilter||'all';
     var yearsF=Array.isArray(window.affairesYearsFilter)?window.affairesYearsFilter.map(String):[];
     var q=String(window.affairesSearch||'').trim();
-    var qn=q?(typeof norm==='function'?norm(q):q.toLowerCase()):'';
+    var qn=q?normTxt(q):'';
+    var fil=filters();
     list=list.filter(function(d){
       if(!dealMatchesVnVo(d,vnvoF))return false;
       if(!dealMatchesYears(d,yearsF))return false;
-      if(!qn)return true;
-      var hay=[d.client,d.comment,d.notes,d.suiviStatus].concat(arr(d.lines).map(function(l){return [l.type,l.model,l.vnvo,l.maintenance,l.paccar,lineResult(l)].join(' ');})).join(' ');
-      var h=typeof norm==='function'?norm(hay):hay.toLowerCase();
-      return h.indexOf(qn)>=0;
+      if(qn){
+        var hay=[d.client,d.comment,d.notes,d.suiviStatus].concat(arr(d.lines).map(function(l){return [l.type,l.model,l.vnvo,l.maintenance,l.paccar,lineResult(l)].join(' ');})).join(' ');
+        if(normTxt(hay).indexOf(qn)<0)return false;
+      }
+      for(var i=0;i<HEADS.length;i++){
+        var key=HEADS[i].k;
+        var want=String(fil[key]||'').trim();
+        if(!want)continue;
+        if(normTxt(colValue(d,key)).indexOf(normTxt(want))<0)return false;
+      }
+      return true;
     });
+    var st=sortState();
+    var dir=st.dir==='asc'?1:-1;
     list.sort(function(a,b){
-      var cmp=String(b.created||'').localeCompare(String(a.created||''));
-      if(cmp)return cmp;
-      cmp=String(a.client||'').localeCompare(String(b.client||''),'fr',{sensitivity:'base'});
-      if(cmp)return cmp;
-      return String(a.id||'').localeCompare(String(b.id||''));
+      var cmp=0;
+      if(st.by==='qty') cmp=dealQty(a)-dealQty(b);
+      else if(st.by==='created') cmp=String(a.created||'').localeCompare(String(b.created||''));
+      else cmp=String(colValue(a,st.by)).localeCompare(String(colValue(b,st.by)),'fr',{sensitivity:'base',numeric:true});
+      if(!cmp)cmp=String(a.client||'').localeCompare(String(b.client||''),'fr',{sensitivity:'base'});
+      if(!cmp)cmp=String(a.id||'').localeCompare(String(b.id||''));
+      return cmp*dir;
     });
     return list;
   }
@@ -26572,39 +26636,47 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function cell(html, extra){
     return '<td style="border:1px solid var(--border);padding:4px;'+(extra||'')+'">'+html+'</td>';
   }
+  function sortArrow(key){
+    var st=sortState();
+    if(st.by!==key)return '';
+    return st.dir==='asc'?' ↑':' ↓';
+  }
+  function headHtml(){
+    var fil=filters();
+    var st=sortState();
+    var html='<tr>';
+    HEADS.forEach(function(h){
+      var on=st.by===h.k;
+      html+='<th data-col="'+esc(h.k)+'" style="border:1px solid var(--border);padding:4px;background:var(--bg3);color:var(--text2);text-align:left;white-space:nowrap;font-size:10px;vertical-align:top;">'
+        +'<button type="button" class="aff-proj-sort" data-sort="'+esc(h.k)+'" title="'+(on?(st.dir==='asc'?'Croissant — cliquer pour décroissant':'Décroissant — cliquer pour croissant'):'Trier cette colonne')+'" style="display:block;width:100%;background:none;border:none;padding:0 0 3px;margin:0;color:'+(on?'var(--daf)':'var(--text2)')+';font-size:10px;font-weight:800;text-align:left;cursor:pointer;white-space:nowrap;">'+esc(h.l)+sortArrow(h.k)+'</button>'
+        +'<input type="search" class="form-input aff-proj-filter" data-filter="'+esc(h.k)+'" value="'+esc(fil[h.k]||'')+'" placeholder="Filtrer" aria-label="Filtrer '+esc(h.l)+'" style="font-size:10px;padding:2px 4px;width:100%;min-width:64px;box-sizing:border-box;" onclick="event.stopPropagation()">'
+        +'</th>';
+    });
+    return html+'</tr>';
+  }
   function tableHtml(){
     var hide=hidden();
     var html='<div class="card" id="affaires-projets-table" style="margin:8px 12px 12px;">'
       +'<div class="card-title" id="affaires-projets-toggle" style="cursor:pointer;">'+(hide?'▶':'▼')+' Projets clients</div>';
     if(hide)return html+'</div>';
     var list=visibleDeals();
-    if(!list.length){
-      html+='<div style="font-size:11px;color:var(--text3);">Aucun projet client.</div></div>';
-      return html;
-    }
     var ro=readOnly();
     var inp='font-size:10px;padding:3px 4px;width:100%;min-width:0;box-sizing:border-box;';
-    html+='<div id="affaires-projets-scroll" style="overflow-x:auto;margin:0 0 4px;"><table style="border-collapse:collapse;min-width:980px;width:100%;font-size:11px;background:var(--bg);"><tr>';
-    HEADS.forEach(function(h){
-      html+='<th style="border:1px solid var(--border);padding:5px;background:var(--bg3);color:var(--text2);text-align:left;white-space:nowrap;font-size:10px;">'+esc(h)+'</th>';
-    });
-    html+='</tr>';
+    html+='<div id="affaires-projets-scroll" style="overflow-x:auto;margin:0 0 4px;"><table style="border-collapse:collapse;min-width:1080px;width:100%;font-size:11px;background:var(--bg);">';
+    html+=headHtml();
+    if(!list.length){
+      html+='<tr><td colspan="10" style="border:1px solid var(--border);padding:8px;font-size:11px;color:var(--text3);">Aucun projet client.</td></tr>';
+      return html+'</table></div></div>';
+    }
     list.forEach(function(d){
       var lines=arr(d.lines);
       var closed=closedOutcome(d);
-      var suivi=closed||String(d.suiviStatus||'');
-      if(closed)suivi=closed;
-      var qtyHtml;
-      if(!lines.length){
-        qtyHtml='—';
-      }else if(lines.length===1){
-        qtyHtml='<input type="number" min="1" max="50" step="1" class="form-input aff-proj-qty" data-deal="'+esc(d.id)+'" data-line="'+esc(lines[0].id||'0')+'" value="'+esc(lineQty(lines[0]))+'" '+(ro?'disabled':'')+' style="'+inp+'text-align:center;min-width:52px;" onclick="event.stopPropagation()">';
-      }else{
-        qtyHtml=lines.map(function(l,idx){
-          return '<div style="display:flex;align-items:center;gap:4px;margin:1px 0;"><span style="font-size:9px;color:var(--text3);min-width:14px;">'+(idx+1)+'</span>'
-            +'<input type="number" min="1" max="50" step="1" class="form-input aff-proj-qty" data-deal="'+esc(d.id)+'" data-line="'+esc(l.id||String(idx))+'" value="'+esc(lineQty(l))+'" '+(ro?'disabled':'')+' style="'+inp+'text-align:center;min-width:48px;" onclick="event.stopPropagation()"></div>';
-        }).join('');
-      }
+      var suivi=suiviOf(d);
+      var qty=dealQty(d);
+      var maxQty=Math.max(50, lines.length*50);
+      var qtyHtml=lines.length
+        ? '<input type="number" min="1" max="'+maxQty+'" step="1" class="form-input aff-proj-qty" data-deal="'+esc(d.id)+'" value="'+esc(qty)+'" '+(ro?'disabled':'')+' style="'+inp+'text-align:center;min-width:52px;" onclick="event.stopPropagation()">'
+        : '—';
       html+='<tr data-deal-row="'+esc(d.id)+'">'
         +cell(esc(fmtDate(d.created)),'white-space:nowrap;')
         +cell(esc(resultLabel(d)),'font-weight:800;white-space:nowrap;')
@@ -26627,30 +26699,76 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(!cont||!card)return;
     if(cont.firstChild!==card)cont.insertBefore(card, cont.firstChild);
   }
-  function saveQty(dealId, lineId, raw){
+  function persistDeal(d){
+    if(typeof window.saveDeal==='function'){window.saveDeal(d);return;}
+    if(typeof window.saveHotDeals==='function'){
+      var all=deals();
+      var i=all.findIndex(function(x){return String(x.id)===String(d.id);});
+      if(i>=0)all[i]=d; else all.push(d);
+      window.saveHotDeals(all);
+    }
+  }
+  /* Quantité affichée = total de l’affaire.
+     1 ligne : on écrit cette quantité sur la ligne.
+     Plusieurs lignes : on ajuste seulement les quantités, en commençant par la première pour une hausse,
+     et par la dernière pour une baisse. Chaque ligne garde au moins 1. Les autres champs restent inchangés. */
+  function applyDealQty(d, wanted){
+    var lines=arr(d.lines);
+    if(!lines.length)return false;
+    var n=lines.length;
+    var maxTotal=Math.max(50, n*50);
+    var q=parseInt(wanted,10);
+    if(isNaN(q)||q<1)q=1;
+    if(q>maxTotal)q=maxTotal;
+    if(n===1){
+      if(q>50)q=50;
+      if(lineQty(lines[0])===q && Number(lines[0].qty)===q)return false;
+      lines[0].qty=q;
+      d.lines=lines;
+      return true;
+    }
+    if(q<n)q=n;
+    var cur=dealQty(d);
+    if(cur===q)return false;
+    var delta=q-cur;
+    if(delta>0){
+      for(var i=0;i<n && delta>0;i++){
+        var room=50-lineQty(lines[i]);
+        if(room<=0)continue;
+        var add=Math.min(room, delta);
+        lines[i].qty=lineQty(lines[i])+add;
+        delta-=add;
+      }
+    }else{
+      var need=-delta;
+      for(var j=n-1;j>=0 && need>0;j--){
+        var can=lineQty(lines[j])-1;
+        if(can<=0)continue;
+        var sub=Math.min(can, need);
+        lines[j].qty=lineQty(lines[j])-sub;
+        need-=sub;
+      }
+    }
+    d.lines=lines;
+    return dealQty(d)!==cur;
+  }
+  function saveQty(dealId, raw){
     if(readOnly()){try{toast('Lecture seule');}catch(e){}return;}
     var d=findDeal(dealId); if(!d)return;
+    var before=dealQty(d);
     var lines=arr(d.lines);
-    var idx=lines.findIndex(function(l,i){return String(l.id||i)===String(lineId);});
-    if(idx<0)return;
-    var q=parseInt(raw,10);
-    if(isNaN(q)||q<1)q=1;
-    if(q>50)q=50;
-    if(lineQty(lines[idx])===q && Number(lines[idx].qty)===q)return;
-    lines[idx].qty=q;
-    d.lines=lines;
-    try{
-      if(typeof window.saveDeal==='function')window.saveDeal(d);
-      else if(typeof window.saveHotDeals==='function'){
-        var all=deals();
-        var i=all.findIndex(function(x){return String(x.id)===String(d.id);});
-        if(i>=0)all[i]=d; else all.push(d);
-        window.saveHotDeals(all);
+    if(!applyDealQty(d, raw)){
+      if(lines.length>1 && parseInt(raw,10)<lines.length){
+        try{toast('Quantité minimale : '+lines.length+' (une par ligne véhicule)');}catch(e0){}
+        try{if(typeof window.renderAffaires==='function')window.renderAffaires();}catch(e1){}
       }
-    }catch(e){console.error(e);}
+      return;
+    }
+    try{persistDeal(d);}catch(e){console.error(e);}
     try{if(typeof window.renderAffaires==='function')window.renderAffaires();}catch(e2){}
     try{if(typeof renderCommissions==='function'&&window.currentScreen==='livraisons')renderCommissions();}catch(e3){}
     try{toast('Quantité enregistrée');}catch(e4){}
+    return before;
   }
   function saveSuivi(dealId, val){
     if(readOnly()){try{toast('Lecture seule');}catch(e){}return;}
@@ -26658,21 +26776,37 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     d.suiviStatus=val||'';
     var outcome=closedOutcome(d);
     if(outcome && (isPipeline(d.suiviStatus) || !isClosed(d.suiviStatus))) d.suiviStatus=outcome;
-    try{
-      if(typeof window.saveDeal==='function')window.saveDeal(d);
-      else if(typeof window.saveHotDeals==='function'){
-        var all=deals();
-        var i=all.findIndex(function(x){return String(x.id)===String(d.id);});
-        if(i>=0)all[i]=d; else all.push(d);
-        window.saveHotDeals(all);
-      }
-    }catch(e){console.error(e);}
+    try{persistDeal(d);}catch(e){console.error(e);}
     try{if(typeof window.renderAffaires==='function')window.renderAffaires();}catch(e2){}
     try{toast('Suivi : '+suiviLabel((findDeal(dealId)||d).suiviStatus||val));}catch(e3){}
   }
   function bindTable(){
     var tog=byId('affaires-projets-toggle');
     if(tog)tog.onclick=function(){setHidden(!hidden()); injectAffairesProjetsTable();};
+    qsa('.aff-proj-sort').forEach(function(btn){
+      btn.onclick=function(e){
+        e.preventDefault();e.stopPropagation();
+        var key=this.getAttribute('data-sort')||'created';
+        if(window.affairesProjetsSortBy===key){
+          window.affairesProjetsSortDir=window.affairesProjetsSortDir==='asc'?'desc':'asc';
+        }else{
+          window.affairesProjetsSortBy=key;
+          window.affairesProjetsSortDir=(key==='created'||key==='qty')?'desc':'asc';
+        }
+        injectAffairesProjetsTable();
+      };
+    });
+    qsa('.aff-proj-filter').forEach(function(inp){
+      inp.oninput=function(){
+        var key=this.getAttribute('data-filter')||'';
+        filters()[key]=this.value;
+        window._affProjFilterFocus=key;
+        window._affProjFilterCaret=this.selectionStart;
+        injectAffairesProjetsTable();
+      };
+      inp.onclick=function(e){e.stopPropagation();};
+      inp.onkeydown=function(e){e.stopPropagation();};
+    });
     qsa('.aff-proj-client').forEach(function(b){
       b.onclick=function(e){
         e.preventDefault();e.stopPropagation();
@@ -26681,12 +26815,20 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       };
     });
     qsa('.aff-proj-qty').forEach(function(inp){
-      inp.onchange=function(){saveQty(this.getAttribute('data-deal'), this.getAttribute('data-line'), this.value);};
+      inp.onchange=function(){saveQty(this.getAttribute('data-deal'), this.value);};
       inp.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();this.blur();}};
     });
     qsa('.aff-proj-suivi').forEach(function(sel){
       sel.onchange=function(e){e.stopPropagation();saveSuivi(this.getAttribute('data-id'), this.value);};
     });
+    if(window._affProjFilterFocus){
+      var again=document.querySelector('.aff-proj-filter[data-filter="'+window._affProjFilterFocus+'"]');
+      if(again){
+        again.focus();
+        try{var c=window._affProjFilterCaret; if(c!=null)again.setSelectionRange(c,c);}catch(eF){}
+      }
+      window._affProjFilterFocus='';
+    }
   }
   var injecting=false;
   function injectAffairesProjetsTable(){

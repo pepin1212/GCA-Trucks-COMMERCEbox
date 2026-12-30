@@ -118,7 +118,7 @@ async function main() {
     const view = await page.evaluate(() => {
       const cont = document.getElementById('affaires-content');
       const card = document.getElementById('affaires-projets-table');
-      const heads = Array.from(card.querySelectorAll('th')).map((th) => th.textContent.trim());
+      const heads = Array.from(card.querySelectorAll('.aff-proj-sort')).map((b) => b.textContent.replace(/[↑↓]/g, '').trim());
       const rows = Array.from(card.querySelectorAll('tr[data-deal-row]'));
       const first = rows[0];
       const inputs = card.querySelectorAll('input, select, textarea');
@@ -136,8 +136,11 @@ async function main() {
         firstContrat: first ? first.children[7].textContent.trim() : '',
         firstPaccar: first ? first.children[8].textContent.trim() : '',
         qtyInputs: card.querySelectorAll('.aff-proj-qty').length,
+        betaQty: (card.querySelector('.aff-proj-qty[data-deal="deal_beta"]') || {}).value || '',
         suiviSelects: card.querySelectorAll('.aff-proj-suivi').length,
-        otherEditors: Array.from(inputs).filter((el) => !el.classList.contains('aff-proj-qty') && !el.classList.contains('aff-proj-suivi')).length,
+        sortButtons: card.querySelectorAll('.aff-proj-sort').length,
+        filterInputs: card.querySelectorAll('.aff-proj-filter').length,
+        otherEditors: Array.from(inputs).filter((el) => !el.classList.contains('aff-proj-qty') && !el.classList.contains('aff-proj-suivi') && !el.classList.contains('aff-proj-filter')).length,
         editable
       };
     });
@@ -153,11 +156,14 @@ async function main() {
     assert(view.firstModel === 'XG530FT', 'modèle ' + view.firstModel);
     assert(view.firstContrat === 'FlexCare', 'contrat ' + view.firstContrat);
     assert(view.firstPaccar === 'Oui', 'paccar ' + view.firstPaccar);
-    assert(view.qtyInputs === 3, 'qté éditable par ligne véhicule, vu ' + view.qtyInputs);
+    assert(view.qtyInputs === 2, 'une seule quantité par projet, vu ' + view.qtyInputs);
+    assert(view.betaQty === '2', 'total des deux lignes Beta, vu ' + view.betaQty);
     assert(view.suiviSelects === 2, 'un statut par projet');
-    assert(view.otherEditors === 0, 'aucune autre case éditable');
+    assert(view.sortButtons === 10, 'tri sur chaque colonne');
+    assert(view.filterInputs === 10, 'filtre sur chaque colonne');
+    assert(view.otherEditors === 0, 'aucune autre case de donnée éditable');
 
-    await page.screenshot({ path: path.join(MEDIA, 'affaires-projets-table-desktop.png'), fullPage: false });
+    await page.screenshot({ path: path.join(MEDIA, 'affaires-projets-qty-desktop.png'), fullPage: false });
 
     const before = await page.evaluate(() => {
       const d = (getHotDeals() || []).find((x) => x.id === 'deal_alpha');
@@ -203,19 +209,46 @@ async function main() {
         model: row.children[6].textContent.trim(),
         contrat: row.children[7].textContent.trim(),
         qtyCount: row.querySelectorAll('.aff-proj-qty').length,
+        qty: (row.querySelector('.aff-proj-qty') || {}).value || '',
         result: row.children[1].textContent.trim()
       };
     });
     assert(beta.model === 'XB290FA / XD410FA', 'modèles joints ' + beta.model);
     assert(beta.contrat === 'Non / FullCare', 'contrats joints ' + beta.contrat);
-    assert(beta.qtyCount === 2, 'deux quantités sur le projet à deux lignes');
+    assert(beta.qtyCount === 1, 'une quantité sur le projet à deux lignes');
+    assert(beta.qty === '2', 'total Beta avant modification');
     assert(beta.result === 'GAGNÉ', 'résultat gagné');
+
+    await page.fill('#affaires-projets-table .aff-proj-qty[data-deal="deal_beta"]', '3');
+    await page.dispatchEvent('#affaires-projets-table .aff-proj-qty[data-deal="deal_beta"]', 'change');
+    await page.waitForTimeout(500);
+    const betaAfter = await page.evaluate(() => {
+      const d = (getHotDeals() || []).find((x) => x.id === 'deal_beta');
+      return JSON.parse(JSON.stringify(d));
+    });
+    assert(betaAfter.lines[0].qty === 2, 'hausse portée sur la première ligne');
+    assert(betaAfter.lines[1].qty === 1, 'deuxième ligne inchangée');
+    assert(betaAfter.lines[0].model === 'XB290FA' && betaAfter.lines[1].model === 'XD410FA', 'modèles conservés');
+    assert(betaAfter.lines[0].maintenance === 'Non' && betaAfter.lines[1].maintenance === 'FullCare', 'contrats conservés');
+    assert(betaAfter.suiviStatus === 'GAGNE', 'suivi conservé');
+
+    await page.fill('#affaires-projets-table .aff-proj-filter[data-filter="client"]', 'Alpha');
+    await page.waitForTimeout(300);
+    const filtered = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table tr[data-deal-row]')).map((r) => r.getAttribute('data-deal-row')));
+    assert(filtered.length === 1 && filtered[0] === 'deal_alpha', 'filtre client: ' + filtered.join(','));
+
+    await page.fill('#affaires-projets-table .aff-proj-filter[data-filter="client"]', '');
+    await page.waitForTimeout(300);
+    await page.click('#affaires-projets-table .aff-proj-sort[data-sort="client"]');
+    await page.waitForTimeout(300);
+    const sorted = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table .aff-proj-client')).map((b) => b.textContent.trim()));
+    assert(sorted[0] === 'Client Alpha' && sorted[1] === 'Client Beta', 'tri client croissant: ' + sorted.join(','));
+    await page.screenshot({ path: path.join(MEDIA, 'affaires-projets-tri-filtre-desktop.png'), fullPage: false });
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
     const mobileFirst = await page.evaluate(() => document.getElementById('affaires-content').firstElementChild.id);
     assert(mobileFirst === 'affaires-projets-table', 'tableau toujours en tête sur mobile');
-    await page.screenshot({ path: path.join(MEDIA, 'affaires-projets-table-mobile.png'), fullPage: false });
 
     assert(cloudHits.length === 0, 'aucun appel coffre: ' + cloudHits.join(' | '));
     console.log('OK affaires-projets-table-playwright');
