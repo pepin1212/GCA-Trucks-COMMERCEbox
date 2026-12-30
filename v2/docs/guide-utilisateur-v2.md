@@ -53,8 +53,9 @@ Sur iPhone : ouvrir V2 dans Safari une fois, puis « Sur l’écran d’accueil 
 
 V2 enregistre un **deviceId** local + un **heartbeat** cloud (~10 s) sur `v2_store` (`active_device_id`, `heartbeat_at`).
 
-- Si un autre appareil a un heartbeat **récent (&lt; 3 min)**, la connexion est refusée avec un message clair.
-- Bouton **« Utiliser cet appareil à la place »** : force la prise tout de suite. L’**ancien** appareil détecte le vol (poll ~10 s), **synchronise** ses dernières modifs (sauf base vide), puis **se déconnecte** avec le message « Session reprise ailleurs ». Le **nouvel** appareil **recharge le cloud** tout de suite, puis encore une fois ~3 s plus tard (pour récupérer le flush de l’ancien).
+- Une connexion sur un nouvel appareil **reprend la main tout de suite**, même si l’autre appareil a un heartbeat récent. Elle ne reste pas bloquée sur « Autre appareil actif ».
+- L’**ancien** appareil détecte la reprise (poll ~10 s), **synchronise** ses dernières modifs (sauf base vide), puis **se déconnecte** avec le message « Session reprise ailleurs ». Le **nouvel** appareil **recharge le cloud** tout de suite, puis encore une fois ~3 s plus tard (pour récupérer le flush de l’ancien).
+- Le bouton **« Utiliser cet appareil à la place »** reste un secours si la reprise automatique n’a pas abouti.
 - **Se déconnecter** (Plus → Cloud) libère le verrou tout de suite.
 - Sans activité pendant ~3 min, le verrou expire tout seul → un autre appareil peut entrer sans forcer.
 - Deux onglets sur **le même** navigateur = même appareil (OK).
@@ -88,13 +89,13 @@ V2 enregistre un **deviceId** local + un **heartbeat** cloud (~10 s) sur `v2_sto
 | « Config Supabase V2 manquante » | `URL_` / `KEY` encore en `YOUR_…` dans `v2/index.html` |
 | « Invalid JWT » | Rare avec ce client ; sinon coller la legacy anon JWT (View legacy API keys) à la place de `KEY` |
 | « Tables V2 absentes » | Relancer `supabase-v2-rls.sql` |
-| « Autre appareil actif » | Attendre ~3 min **ou** taper « Utiliser cet appareil à la place » (l’ancien sync puis se déconnecte) |
+| Connexion sur un autre appareil | La nouvelle connexion reprend la main. L’ancien appareil sync puis se déconnecte (« Session reprise ailleurs »). |
 | « Session reprise ailleurs » | Normal après prise forcée sur un autre appareil — se reconnecter seulement si celui-ci doit reprendre |
-| Verrou ne bloque pas le 2ᵉ appareil | Rejouer le SQL (colonnes `active_device_id` / `heartbeat_at`) + forcer la mise à jour app |
+| Les deux appareils restent ouverts | Rejouer le SQL (colonnes `active_device_id` / `heartbeat_at`) + forcer la mise à jour. Après connexion, un seul appareil doit rester actif. |
 | Projet Free en pause (7 j) | Dashboard Supabase → Restore / unpause |
 | « Hors ligne — lecture seule » | Normal sans réseau ; reconnectez-vous pour modifier. Le cloud n’est pas touché. |
 | `R… · en retard` / cloud préservé | Le cloud a gagné ou une base vide a été refusée — l’app recharge le cloud |
-| Même n° SYNC / SYNC OK mais données différentes | 1) Plus → **Forcer la mise à jour** (build récent). 2) Un seul appareil : sur le 2ᵉ taper « Utiliser cet appareil à la place », attendre ~3 s. 3) Nav Sync → **Forcer sync cloud** (= recharge cloud, ne réécrit pas par-dessus). 4) Vérifier le même écran (ex. Plan) sur les deux après prise de session. |
+| Même n° SYNC / SYNC OK mais données différentes | 1) Plus → **Forcer la mise à jour** (build récent). 2) Un seul appareil : se connecter sur celui à utiliser ; l’autre se ferme. Attendre ~3 s. 3) Nav Sync → **Forcer sync cloud** (= recharge cloud, ne réécrit pas par-dessus). 4) Vérifier le même écran (ex. Plan) sur les deux après prise de session. |
 | Base locale vide qui écrasait le cloud | Corrigé (3A) : push vide refusé si snapshot cloud présent |
 | « véhicules non enregistrés » / import échoué | Bug corrigé (IndexedDB avant import). Forcer la mise à jour V2 (Plus → Forcer la mise à jour, ou Safari → recharger `/v2/?v=…`). Puis réimporter le JSON. Si ça continue : Safari pas en navigation privée, libérer de l’espace iPhone. |
 
