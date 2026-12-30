@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-30-v2-affaires-ligne-affaire-002",
-  "cache": "daf-commercebox-v2-affaires-ligne-affaire-2026-12-30-002",
-  "label": "002 — tableau Affaires et commissions en euros entiers"
+  "build": "2026-12-30-v2-affaires-filtre-multi-001",
+  "cache": "daf-commercebox-v2-affaires-filtre-multi-2026-12-30-001",
+  "label": "001 — filtres à choix multiple du tableau AFFAIRES"
 }

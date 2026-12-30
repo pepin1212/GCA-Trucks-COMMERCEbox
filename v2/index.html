@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-30-v2-affaires-ligne-affaire-002';
+const APP_BUILD='2026-12-30-v2-affaires-filtre-multi-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -26416,9 +26416,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-30-v2-affaires-ligne-affaire-002"></script>
-<script src="./plan-cp-group.js?v=2026-12-30-v2-affaires-ligne-affaire-002"></script>
-<script src="./map-clients.js?v=2026-12-30-v2-affaires-ligne-affaire-002"></script>
+<script src="./plan-tendance.js?v=2026-12-30-v2-affaires-filtre-multi-001"></script>
+<script src="./plan-cp-group.js?v=2026-12-30-v2-affaires-filtre-multi-001"></script>
+<script src="./map-clients.js?v=2026-12-30-v2-affaires-filtre-multi-001"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
@@ -26596,6 +26596,56 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(!window.affairesProjetsFilters||typeof window.affairesProjetsFilters!=='object')window.affairesProjetsFilters={};
     return window.affairesProjetsFilters;
   }
+  function selectedFilter(key){
+    var v=filters()[key];
+    if(!Array.isArray(v))return [];
+    return v.map(String);
+  }
+  function pageDeals(){
+    var list=uniqueAffaires(deals());
+    var vnvoF=window.affairesVnVoFilter||'all';
+    var yearsF=Array.isArray(window.affairesYearsFilter)?window.affairesYearsFilter.map(String):[];
+    var q=String(window.affairesSearch||'').trim();
+    var qn=q?normTxt(q):'';
+    return list.filter(function(d){
+      if(!dealMatchesVnVo(d,vnvoF))return false;
+      if(!dealMatchesYears(d,yearsF))return false;
+      if(!qn)return true;
+      var hay=[d.client,d.comment,d.notes,d.suiviStatus].concat(arr(d.lines).map(function(l){return [l.type,l.model,l.vnvo,l.maintenance,l.paccar,lineResult(l)].join(' ');})).join(' ');
+      return normTxt(hay).indexOf(qn)>=0;
+    });
+  }
+  function matchesColumnFilters(d, exceptKey){
+    for(var i=0;i<HEADS.length;i++){
+      var key=HEADS[i].k;
+      if(exceptKey && key===exceptKey)continue;
+      var sel=selectedFilter(key);
+      if(!sel.length)continue;
+      if(sel.indexOf(String(colValue(d,key)))<0)return false;
+    }
+    return true;
+  }
+  function filterChoices(key){
+    var seen={}, out=[];
+    pageDeals().forEach(function(d){
+      if(!matchesColumnFilters(d, key))return;
+      var v=String(colValue(d,key)||'—');
+      if(seen[v])return;
+      seen[v]=1;
+      out.push(v);
+    });
+    selectedFilter(key).forEach(function(v){
+      if(!seen[v]){seen[v]=1;out.push(v);}
+    });
+    out.sort(function(a,b){return String(a).localeCompare(String(b),'fr',{sensitivity:'base',numeric:true});});
+    return out;
+  }
+  function filterButtonLabel(key){
+    var n=selectedFilter(key).length;
+    if(!n)return 'Tous';
+    if(n===1)return selectedFilter(key)[0];
+    return n+' choisis';
+  }
   function normTxt(s){
     s=String(s||'');
     try{if(typeof norm==='function')return norm(s);}catch(e){}
@@ -26614,27 +26664,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function visibleDeals(){
     // Une ligne = une affaire. Deux affaires du même client restent deux lignes.
-    var list=uniqueAffaires(deals());
-    var vnvoF=window.affairesVnVoFilter||'all';
-    var yearsF=Array.isArray(window.affairesYearsFilter)?window.affairesYearsFilter.map(String):[];
-    var q=String(window.affairesSearch||'').trim();
-    var qn=q?normTxt(q):'';
-    var fil=filters();
-    list=list.filter(function(d){
-      if(!dealMatchesVnVo(d,vnvoF))return false;
-      if(!dealMatchesYears(d,yearsF))return false;
-      if(qn){
-        var hay=[d.client,d.comment,d.notes,d.suiviStatus].concat(arr(d.lines).map(function(l){return [l.type,l.model,l.vnvo,l.maintenance,l.paccar,lineResult(l)].join(' ');})).join(' ');
-        if(normTxt(hay).indexOf(qn)<0)return false;
-      }
-      for(var i=0;i<HEADS.length;i++){
-        var key=HEADS[i].k;
-        var want=String(fil[key]||'').trim();
-        if(!want)continue;
-        if(normTxt(colValue(d,key)).indexOf(normTxt(want))<0)return false;
-      }
-      return true;
-    });
+    // Filtre de colonne : aucune case cochée = tout afficher. Sinon la valeur doit être parmi les cases cochées.
+    var list=pageDeals().filter(function(d){return matchesColumnFilters(d);});
     var st=sortState();
     var dir=st.dir==='asc'?1:-1;
     list.sort(function(a,b){
@@ -26659,15 +26690,26 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     return st.dir==='asc'?' ↑':' ↓';
   }
   function headHtml(){
-    var fil=filters();
     var st=sortState();
     var html='<tr>';
     HEADS.forEach(function(h){
       var on=st.by===h.k;
-      html+='<th data-col="'+esc(h.k)+'" style="border:1px solid var(--border);padding:4px;background:var(--bg3);color:var(--text2);text-align:left;white-space:nowrap;font-size:10px;vertical-align:top;">'
+      var sel=selectedFilter(h.k);
+      var choices=filterChoices(h.k);
+      var open=window.affairesProjetsFilterOpen===h.k;
+      html+='<th data-col="'+esc(h.k)+'" style="border:1px solid var(--border);padding:4px;background:var(--bg3);color:var(--text2);text-align:left;white-space:nowrap;font-size:10px;vertical-align:top;position:relative;">'
         +'<button type="button" class="aff-proj-sort" data-sort="'+esc(h.k)+'" title="'+(on?(st.dir==='asc'?'Croissant — cliquer pour décroissant':'Décroissant — cliquer pour croissant'):'Trier cette colonne')+'" style="display:block;width:100%;background:none;border:none;padding:0 0 3px;margin:0;color:'+(on?'var(--daf)':'var(--text2)')+';font-size:10px;font-weight:800;text-align:left;cursor:pointer;white-space:nowrap;">'+esc(h.l)+sortArrow(h.k)+'</button>'
-        +'<input type="search" class="form-input aff-proj-filter" data-filter="'+esc(h.k)+'" value="'+esc(fil[h.k]||'')+'" placeholder="Filtrer" aria-label="Filtrer '+esc(h.l)+'" style="font-size:10px;padding:2px 4px;width:100%;min-width:64px;box-sizing:border-box;" onclick="event.stopPropagation()">'
-        +'</th>';
+        +'<button type="button" class="form-input aff-proj-filter" data-filter="'+esc(h.k)+'" aria-label="Filtrer '+esc(h.l)+'" aria-expanded="'+(open?'true':'false')+'" style="font-size:10px;padding:2px 4px;width:100%;min-width:72px;box-sizing:border-box;text-align:left;cursor:pointer;'+(sel.length?'border-color:var(--daf);color:var(--daf);font-weight:800;':'')+'">'+esc(filterButtonLabel(h.k))+' ▾</button>'
+        +'<div class="aff-proj-filter-drop" data-filter-drop="'+esc(h.k)+'" style="display:'+(open?'block':'none')+';position:absolute;z-index:30;left:0;top:100%;min-width:160px;max-height:220px;overflow:auto;background:var(--bg2);border:1px solid var(--border2);border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.45);padding:4px 0;">'
+        +'<button type="button" class="aff-proj-filter-clear" data-filter="'+esc(h.k)+'" style="display:block;width:100%;background:none;border:none;border-bottom:1px solid var(--border);color:var(--daf);font-size:10px;font-weight:800;text-align:left;padding:6px 8px;cursor:pointer;">Tout afficher</button>';
+      if(!choices.length)html+='<div style="padding:6px 8px;font-size:10px;color:var(--text3);">Aucune valeur</div>';
+      choices.forEach(function(v){
+        var checked=sel.indexOf(v)>=0;
+        html+='<label style="display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:11px;color:var(--text);cursor:pointer;">'
+          +'<input type="checkbox" class="aff-proj-filter-cb" data-filter="'+esc(h.k)+'" value="'+esc(v)+'" '+(checked?'checked':'')+' style="width:14px;height:14px;accent-color:var(--daf);">'
+          +'<span>'+esc(v)+'</span></label>';
+      });
+      html+='</div></th>';
     });
     return html+'</tr>';
   }
@@ -26679,7 +26721,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var list=visibleDeals();
     var ro=readOnly();
     var inp='font-size:10px;padding:3px 4px;width:100%;min-width:0;box-sizing:border-box;';
-    html+='<div id="affaires-projets-scroll" style="overflow-x:auto;margin:0 0 4px;"><table style="border-collapse:collapse;min-width:1080px;width:100%;font-size:11px;background:var(--bg);">';
+    html+='<div id="affaires-projets-scroll" style="overflow-x:'+(window.affairesProjetsFilterOpen?'visible':'auto')+';margin:0 0 4px;"><table style="border-collapse:collapse;min-width:1080px;width:100%;font-size:11px;background:var(--bg);">';
     html+=headHtml();
     if(!list.length){
       html+='<tr><td colspan="10" style="border:1px solid var(--border);padding:8px;font-size:11px;color:var(--text3);">Aucun projet client.</td></tr>';
@@ -26812,17 +26854,48 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         injectAffairesProjetsTable();
       };
     });
-    qsa('.aff-proj-filter').forEach(function(inp){
-      inp.oninput=function(){
+    qsa('.aff-proj-filter').forEach(function(btn){
+      btn.onclick=function(e){
+        e.preventDefault();e.stopPropagation();
         var key=this.getAttribute('data-filter')||'';
-        filters()[key]=this.value;
-        window._affProjFilterFocus=key;
-        window._affProjFilterCaret=this.selectionStart;
+        window.affairesProjetsFilterOpen=window.affairesProjetsFilterOpen===key?'':key;
         injectAffairesProjetsTable();
       };
-      inp.onclick=function(e){e.stopPropagation();};
-      inp.onkeydown=function(e){e.stopPropagation();};
     });
+    qsa('.aff-proj-filter-drop').forEach(function(drop){
+      drop.onclick=function(e){e.stopPropagation();};
+    });
+    qsa('.aff-proj-filter-cb').forEach(function(cb){
+      cb.onchange=function(e){
+        e.stopPropagation();
+        var key=this.getAttribute('data-filter')||'';
+        var val=String(this.value||'');
+        var cur=selectedFilter(key).slice();
+        if(this.checked){if(cur.indexOf(val)<0)cur.push(val);}
+        else cur=cur.filter(function(x){return x!==val;});
+        filters()[key]=cur;
+        window.affairesProjetsFilterOpen=key;
+        injectAffairesProjetsTable();
+      };
+    });
+    qsa('.aff-proj-filter-clear').forEach(function(btn){
+      btn.onclick=function(e){
+        e.preventDefault();e.stopPropagation();
+        var key=this.getAttribute('data-filter')||'';
+        filters()[key]=[];
+        window.affairesProjetsFilterOpen=key;
+        injectAffairesProjetsTable();
+      };
+    });
+    if(!window._affProjFilterDocClose){
+      window._affProjFilterDocClose=true;
+      document.addEventListener('click',function(e){
+        if(!window.affairesProjetsFilterOpen)return;
+        if(e.target&&e.target.closest&&e.target.closest('.aff-proj-filter,.aff-proj-filter-drop'))return;
+        window.affairesProjetsFilterOpen='';
+        if(window.currentScreen==='affaires')injectAffairesProjetsTable();
+      });
+    }
     qsa('.aff-proj-client').forEach(function(b){
       b.onclick=function(e){
         e.preventDefault();e.stopPropagation();
@@ -26837,14 +26910,6 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     qsa('.aff-proj-suivi').forEach(function(sel){
       sel.onchange=function(e){e.stopPropagation();saveSuivi(this.getAttribute('data-id'), this.value);};
     });
-    if(window._affProjFilterFocus){
-      var again=document.querySelector('.aff-proj-filter[data-filter="'+window._affProjFilterFocus+'"]');
-      if(again){
-        again.focus();
-        try{var c=window._affProjFilterCaret; if(c!=null)again.setSelectionRange(c,c);}catch(eF){}
-      }
-      window._affProjFilterFocus='';
-    }
   }
   var injecting=false;
   function injectAffairesProjetsTable(){
