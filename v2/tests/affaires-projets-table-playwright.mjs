@@ -149,8 +149,8 @@ async function main() {
         gammaClient: ((card.querySelector('tr[data-deal-row="deal_gamma"] .aff-proj-client') || {}).textContent || '').trim(),
         suiviSelects: card.querySelectorAll('.aff-proj-suivi').length,
         sortButtons: card.querySelectorAll('.aff-proj-sort').length,
-        filterInputs: card.querySelectorAll('.aff-proj-filter').length,
-        otherEditors: Array.from(inputs).filter((el) => !el.classList.contains('aff-proj-qty') && !el.classList.contains('aff-proj-suivi') && !el.classList.contains('aff-proj-filter')).length,
+        filterInputs: card.querySelectorAll('button.aff-proj-filter').length,
+        otherEditors: Array.from(card.querySelectorAll('tr[data-deal-row] input, tr[data-deal-row] select, tr[data-deal-row] textarea')).filter((el) => !el.classList.contains('aff-proj-qty') && !el.classList.contains('aff-proj-suivi')).length,
         editable
       };
     });
@@ -238,13 +238,27 @@ async function main() {
     assert(afterSplit.gammaQty === 1 && afterSplit.gammaModel === 'XF480FT', 'affaire Gamma non fusionnée');
     assert(afterSplit.gammaSuivi === 'CLIENT_A_RELANCER', 'suivi Gamma inchangé');
 
-    await page.fill('#affaires-projets-table .aff-proj-filter[data-filter="client"]', 'Alpha');
+    await page.click('#affaires-projets-table button.aff-proj-filter[data-filter="client"]');
+    await page.waitForSelector('#affaires-projets-table .aff-proj-filter-drop[data-filter-drop="client"] input.aff-proj-filter-cb', { timeout: 5000 });
+    await page.check('#affaires-projets-table .aff-proj-filter-cb[data-filter="client"][value="Client Alpha"]');
+    await page.waitForTimeout(300);
+    await page.check('#affaires-projets-table .aff-proj-filter-cb[data-filter="client"][value="Client Beta"]');
+    await page.waitForTimeout(300);
+    const both = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table tr[data-deal-row]')).map((r) => r.getAttribute('data-deal-row')));
+    assert(both.length === 3, 'deux clients cochés gardent les trois affaires: ' + both.join(','));
+
+    await page.uncheck('#affaires-projets-table .aff-proj-filter-cb[data-filter="client"][value="Client Beta"]');
     await page.waitForTimeout(300);
     const filtered = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table tr[data-deal-row]')).map((r) => r.getAttribute('data-deal-row')));
     assert(filtered.length === 1 && filtered[0] === 'deal_alpha', 'filtre client: ' + filtered.join(','));
+    await page.screenshot({ path: path.join(MEDIA, 'affaires-filtre-multi-desktop.png'), fullPage: false });
 
-    await page.fill('#affaires-projets-table .aff-proj-filter[data-filter="client"]', '');
+    await page.click('#affaires-projets-table .aff-proj-filter-clear[data-filter="client"]');
     await page.waitForTimeout(300);
+    const cleared = await page.evaluate(() => document.querySelectorAll('#affaires-projets-table tr[data-deal-row]').length);
+    assert(cleared === 3, 'aucune case cochée réaffiche tout, vu ' + cleared);
+    await page.evaluate(() => { window.affairesProjetsFilterOpen = ''; if (typeof injectAffairesProjetsTable === 'function') injectAffairesProjetsTable(); });
+    await page.waitForTimeout(200);
     await page.click('#affaires-projets-table .aff-proj-sort[data-sort="client"]');
     await page.waitForTimeout(300);
     const sorted = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table .aff-proj-client')).map((b) => b.textContent.trim()));
