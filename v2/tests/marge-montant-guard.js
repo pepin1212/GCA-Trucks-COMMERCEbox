@@ -13,8 +13,8 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-var BUILD = '2026-12-30-v2-marge-montant-001';
-var CACHE = 'daf-commercebox-v2-marge-montant-2026-12-30-001';
+var BUILD = '2026-12-30-v2-marge-montant-002';
+var CACHE = 'daf-commercebox-v2-marge-montant-2026-12-30-002';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -24,9 +24,13 @@ assert(String(man.start_url || '').indexOf(BUILD) >= 0, 'manifest');
 
 assert(html.indexOf('data-field="marginEuro"') >= 0, 'saisie du montant de marge');
 assert(html.indexOf('data-field="marginPct"') < 0, 'plus de saisie du pourcentage dans le suivi');
+assert(html.indexOf('id="dl-marginpct"') < 0, 'plus de champ % dans Modifier livraison');
+assert(html.indexOf('id="res-margin"') < 0, 'plus de champ % dans le résultat affaire');
+assert(html.indexOf("inlineInput(id+'margin'") < 0 && html.indexOf("input(id+'margin'") < 0, 'plus de saisie % dans les tableaux affaire');
 assert(html.indexOf('label class="form-label">Marge (€)</label>') >= 0, 'fiche affaire : marge en euros');
 assert(html.indexOf('id="v32-margin"') >= 0, 'champ marge affaire');
-assert(html.indexOf('if(marginFilled(d)){margVn+=marginEuroOf(d); var p=marginPctOf(d); if(p!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}') >= 0, 'moyenne hors marges vides');
+assert(html.indexOf('function marginPctDisplay(') >= 0 && html.indexOf('function margePctDisplay(') >= 0, '% calculé pour l’affichage');
+assert(html.indexOf('if(marginFilled(d)){margVn+=marginEuroOf(d); var p=marginPctDisplay(d); if(p!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}') >= 0, 'moyenne hors marges vides');
 assert(html.indexOf('Les lignes non modifiées restent inchangées') >= 0, 'pas de réécriture hors édition marge/prix');
 assert(html.indexOf('marginEuro:(l&&l.marginEuro!==undefined&&l.marginEuro!==null)?l.marginEuro:\'\'') >= 0, 'montant recopié pour l’affichage');
 
