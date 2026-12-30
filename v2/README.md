@@ -20,6 +20,7 @@ Copie isolée de l’app (ne modifie pas V1 à la racine du repo).
 
 - [Guide utilisateur](docs/guide-utilisateur-v2.md)
 - [SQL + RLS](docs/supabase-v2-rls.sql)
+- [Compte lecteur (lecture seule)](docs/compte-lecteur.md)
 - [Keep-alive Supabase (anti-pause Free)](docs/supabase-keepalive.md)
 
 ## Config cloud

@@ -72,3 +72,7 @@ create policy "v2_parts_delete_own" on public.v2_parts
 --   « Utiliser cet appareil à la place » pour forcer la prise (téléphone perdu).
 --   Se déconnecter libère le verrou. Sans ces colonnes, l’app reste utilisable
 --   mais le verrou est inactif jusqu’à ce que ce SQL soit rejoué.
+--
+-- Compte lecteur (lecture seule, sans changer l’app) :
+--   voir v2/docs/supabase-v2-reader.sql et v2/docs/compte-lecteur.md
+--   Si ce fichier RLS est rejoué plus tard, rejouer ensuite supabase-v2-reader.sql.
