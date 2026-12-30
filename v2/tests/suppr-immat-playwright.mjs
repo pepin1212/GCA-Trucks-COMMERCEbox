@@ -79,9 +79,9 @@ async function bootAndSeed() {
       { nom: 'Beta Logistique', siret: '12345678900022', tva: 'FR222', ville: 'Aix', dept: '13', manualKey: 'b1', ficheMatchKey: 'b1', key: 'b1' }
     ]);
     await DB.saveVehicles([
-      { plaque: 'AB-123-CD', client: 'Alpha Transports', siret: '12345678900011', tva: 'FR111', marque: 'DAF', type: 'TRACTEUR', date: '2024-03-15' },
-      { plaque: 'AB-123-CE', client: 'Alpha Transports', siret: '12345678900011', tva: 'FR111', marque: 'VOLVO', type: 'PORTEUR', date: '2023-06-01' },
-      { plaque: 'EF-456-GH', client: 'Beta Logistique', siret: '12345678900022', tva: 'FR222', marque: 'DAF', type: 'TRACTEUR', date: '2022-11-20' }
+      { plaque: 'AB123CD', client: 'Alpha Transports', siret: '12345678900011', tva: 'FR111', marque: 'DAF', type: 'TRACTEUR', date: '2024-03-15' },
+      { plaque: 'AB123CE', client: 'Alpha Transports', siret: '12345678900011', tva: 'FR111', marque: 'VOLVO', type: 'PORTEUR', date: '2023-06-01' },
+      { plaque: 'EF456GH', client: 'Beta Logistique', siret: '12345678900022', tva: 'FR222', marque: 'DAF', type: 'TRACTEUR', date: '2022-11-20' }
     ]);
     if (typeof buildIndex === 'function') buildIndex();
     if (typeof showScreen === 'function') showScreen('more');
@@ -108,9 +108,9 @@ async function shotCard(name) {
 }
 
 await bootAndSeed();
-await shotCard('suppr-immat-01-plus.png');
+await shotCard('suppr-immat-002-01-plus.png');
 
-await typePlate('AB-123');
+await typePlate('AB123');
 const partial = await page.evaluate(() => ({
   btn: !!document.getElementById('suppr-immat-btn'),
   msg: (document.getElementById('suppr-immat-msg') || {}).textContent || '',
@@ -118,7 +118,22 @@ const partial = await page.evaluate(() => ({
 }));
 assert(!partial.btn && !partial.hit, 'partiel : pas de bouton');
 assert(/exacte|Aucune suppression/i.test(partial.msg), 'partiel : message');
-await shotCard('suppr-immat-02-partiel.png');
+await shotCard('suppr-immat-002-02-partiel.png');
+
+await typePlate('AB123CD');
+const ficheForm = await page.evaluate(() => ({
+  btn: !!document.getElementById('suppr-immat-btn'),
+  text: (document.getElementById('suppr-immat-hit') || {}).textContent || ''
+}));
+assert(ficheForm.btn && /AB123CD/.test(ficheForm.text), 'forme fiche');
+
+await typePlate('AB\u2013123\u2013CD');
+const iphoneDash = await page.evaluate(() => ({
+  btn: !!document.getElementById('suppr-immat-btn'),
+  text: (document.getElementById('suppr-immat-hit') || {}).textContent || ''
+}));
+assert(iphoneDash.btn && /AB123CD/.test(iphoneDash.text), 'tiret iPhone');
+await shotCard('suppr-immat-002-03-tiret-iphone.png');
 
 await typePlate('ab 123 cd');
 const exact = await page.evaluate(() => {
@@ -130,19 +145,19 @@ const exact = await page.evaluate(() => {
   };
 });
 assert(exact.btn, 'exact : bouton');
-assert(/AB-123-CD/.test(exact.text), 'affiche plaque');
+assert(/AB123CD/.test(exact.text), 'affiche plaque');
 assert(/Alpha Transports/.test(exact.text), 'affiche client');
 assert(/DAF/.test(exact.text), 'affiche marque');
 assert(/TRACTEUR/.test(exact.text), 'affiche type');
 assert(/2024/.test(exact.text) || /15/.test(exact.text), 'affiche date');
 assert(/Supprimer/.test(exact.btnLabel), 'libellé Supprimer');
-await shotCard('suppr-immat-03-exact.png');
+await shotCard('suppr-immat-002-04-forme-fiche.png');
 
 await page.click('#suppr-immat-btn');
 await page.waitForSelector('#modal-ov.open', { timeout: 5000 });
 const confirmTxt = await page.evaluate(() => (document.getElementById('modal-body') || {}).textContent || '');
-assert(/Supprimer AB-123-CD chez Alpha Transports \?/.test(confirmTxt.replace(/\s+/g, ' ')), 'texte confirmation');
-await page.locator('#modal').screenshot({ path: path.join(MEDIA, 'suppr-immat-04-confirmation.png') });
+assert(/Supprimer AB123CD chez Alpha Transports \?/.test(confirmTxt.replace(/\s+/g, ' ')), 'texte confirmation');
+await page.locator('#modal').screenshot({ path: path.join(MEDIA, 'suppr-immat-002-05-confirmation.png') });
 
 await page.evaluate(() => {
   const buttons = Array.from(document.querySelectorAll('#modal-foot .btn'));
@@ -151,7 +166,7 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(200);
 const afterCancel = await page.evaluate(() => (DB.getVehicles() || []).map((v) => v.plaque));
-assert(afterCancel.indexOf('AB-123-CD') >= 0, 'annulation : véhicule encore là');
+assert(afterCancel.indexOf('AB123CD') >= 0, 'annulation : véhicule encore là');
 assert(afterCancel.length === 3, 'annulation : parc intact');
 
 await typePlate('AB-123-CD');
@@ -162,28 +177,28 @@ await page.evaluate(() => {
   const ok = buttons.find((b) => /^Supprimer$/.test((b.textContent || '').trim()));
   if (ok) ok.click();
 });
-await page.waitForFunction(() => (DB.getVehicles() || []).every((v) => v.plaque !== 'AB-123-CD'), null, { timeout: 8000 });
+await page.waitForFunction(() => (DB.getVehicles() || []).every((v) => v.plaque !== 'AB123CD'), null, { timeout: 8000 });
 const afterDel = await page.evaluate(() => (DB.getVehicles() || []).map((v) => v.plaque).sort());
-assert(afterDel.join(',') === 'AB-123-CE,EF-456-GH', 'suppression retire le véhicule');
-await typePlate('AB-123-CD');
+assert(afterDel.join(',') === 'AB123CE,EF456GH', 'suppression retire le véhicule');
+await typePlate('AB123CD');
 const gone = await page.evaluate(() => ({
   btn: !!document.getElementById('suppr-immat-btn'),
   msg: (document.getElementById('suppr-immat-msg') || {}).textContent || ''
 }));
 assert(!gone.btn && /Aucune immatriculation/.test(gone.msg), 'après suppression : plaque introuvable');
-await shotCard('suppr-immat-05-apres.png');
+await shotCard('suppr-immat-002-06-apres.png');
 
 await page.reload({ waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => typeof DB !== 'undefined' && DB.isCoreReady && DB.isCoreReady(), null, { timeout: 30000 });
 const persisted = await page.evaluate(() => (DB.getVehicles() || []).map((v) => v.plaque).sort());
-assert(persisted.join(',') === 'AB-123-CE,EF-456-GH', 'suppression persistée');
+assert(persisted.join(',') === 'AB123CE,EF456GH', 'suppression persistée');
 
 await page.evaluate(async () => {
   const g = document.getElementById('v2-auth-gate');
   if (g) g.style.display = 'none';
   await DB.saveVehicles([
-    { plaque: 'AB-123-CD', client: 'Alpha Transports', siret: '12345678900011', tva: 'FR111', marque: 'DAF', type: 'TRACTEUR', date: '2024-03-15' },
-    { plaque: 'EF-456-GH', client: 'Beta Logistique', siret: '12345678900022', tva: 'FR222', marque: 'DAF', type: 'TRACTEUR', date: '2022-11-20' }
+    { plaque: 'AB123CD', client: 'Alpha Transports', siret: '12345678900011', tva: 'FR111', marque: 'DAF', type: 'TRACTEUR', date: '2024-03-15' },
+    { plaque: 'EF456GH', client: 'Beta Logistique', siret: '12345678900022', tva: 'FR222', marque: 'DAF', type: 'TRACTEUR', date: '2022-11-20' }
   ]);
   if (typeof buildIndex === 'function') buildIndex();
 });
@@ -195,7 +210,7 @@ await page.evaluate(() => {
   if (typeof renderMore === 'function') renderMore();
 });
 await page.waitForSelector('#suppr-immat-search', { timeout: 8000 });
-await typePlate('AB-123-CD');
+await typePlate('AB123CD');
 const offlineUi = await page.evaluate(() => ({
   btn: !!document.getElementById('suppr-immat-btn'),
   msg: (document.getElementById('suppr-immat-msg') || {}).textContent || '',
@@ -206,13 +221,13 @@ assert(!offlineUi.btn, 'hors ligne : pas de bouton');
 assert(/lecture seule|Hors ligne/i.test(offlineUi.msg), 'hors ligne : message');
 const offlineDel = await page.evaluate(async () => {
   const before = (DB.getVehicles() || []).length;
-  if (typeof performDeleteImmatExact === 'function') await performDeleteImmatExact('AB-123-CD');
-  return { before, after: (DB.getVehicles() || []).length, still: (DB.getVehicles() || []).some((v) => v.plaque === 'AB-123-CD') };
+  if (typeof performDeleteImmatExact === 'function') await performDeleteImmatExact('AB123CD');
+  return { before, after: (DB.getVehicles() || []).length, still: (DB.getVehicles() || []).some((v) => v.plaque === 'AB123CD') };
 });
 assert(offlineDel.still && offlineDel.after === offlineDel.before, 'hors ligne bloque la suppression');
 await page.setViewportSize({ width: 390, height: 980 });
 await page.locator('#suppr-immat-msg').scrollIntoViewIfNeeded();
-await shotCard('suppr-immat-06-hors-ligne.png');
+await shotCard('suppr-immat-002-07-hors-ligne.png');
 
 await context.setOffline(false);
 await page.evaluate(() => {

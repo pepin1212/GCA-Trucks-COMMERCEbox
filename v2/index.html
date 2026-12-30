@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-30-v2-suppr-immat-001';
+const APP_BUILD='2026-12-30-v2-suppr-immat-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -12817,8 +12817,14 @@ function exportBackupJSONDirect(){
 }
 
 /* ===== Plus : supprimer une immatriculation (plaque exacte) ===== */
+var _supprImmatLastQuery='';
+function immatDeleteVehiclePlate(v){
+  if(!v)return '';
+  return v.plaque||v.immat||v.immatriculation||v.plate||'';
+}
 function normImmatDeletePlate(s){
-  return String(s||'').toUpperCase().replace(/[\s.\-_/]/g,'');
+  // Fiche = forme stockée compacte. Saisie souvent avec tirets, y compris tirets iPhone (– — −).
+  return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 }
 function immatDeleteClientName(v){
   var c=null;
@@ -12836,7 +12842,7 @@ function findImmatDeleteMatches(query){
   for(var i=0;i<veh.length;i++){
     var v=veh[i];
     if(!v)continue;
-    if(normImmatDeletePlate(v.plaque)===key)matches.push({index:i, vehicle:v});
+    if(normImmatDeletePlate(immatDeleteVehiclePlate(v))===key)matches.push({index:i, vehicle:v});
   }
   out.matches=matches;
   if(matches.length===1)out.status='unique';
@@ -12877,6 +12883,13 @@ function paintSupprImmatResult(query){
   var q=String(query||'').trim();
   if(!q){
     box.innerHTML='<div style="font-size:11px;color:var(--text3);line-height:1.45;">Saisissez la plaque complète. Tant que ce n’est pas une correspondance exacte unique, aucun bouton de suppression n’apparaît.</div>';
+    box.setAttribute('data-q','');
+    return;
+  }
+  var vehN=0;
+  try{ vehN=(DB.getVehicles()||[]).length; }catch(eN){ vehN=0; }
+  if(!vehN){
+    box.innerHTML='<div id="suppr-immat-msg" style="font-size:12px;color:var(--orange);line-height:1.45;">Le parc n’est pas chargé. Aucune suppression.</div>';
     return;
   }
   var found=findImmatDeleteMatches(q);
@@ -12903,7 +12916,7 @@ function paintSupprImmatResult(query){
   var html='<div id="suppr-immat-hit" style="padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg3);">';
   html+='<div style="font-size:10px;color:var(--text3);margin-bottom:6px;">Correspondance exacte unique</div>';
   html+='<div style="font-size:12px;line-height:1.55;color:var(--text);">';
-  html+='<div><strong>Plaque</strong> · <span class="v-plaque">'+escH(v.plaque||'—')+'</span></div>';
+  html+='<div><strong>Plaque</strong> · <span class="v-plaque">'+escH(immatDeleteVehiclePlate(v)||'—')+'</span></div>';
   html+='<div><strong>Client</strong> · '+escH(client)+'</div>';
   html+='<div><strong>Marque</strong> · '+escH(v.marque||'—')+'</div>';
   html+='<div><strong>Type</strong> · '+escH(v.type||'—')+'</div>';
@@ -12916,8 +12929,7 @@ function paintSupprImmatResult(query){
   }
   html+='</div>';
   box.innerHTML=html;
-  var btn=$('suppr-immat-btn');
-  if(btn)btn.onclick=function(){ promptDeleteImmatExact(q); };
+  box.setAttribute('data-q', q);
 }
 function promptDeleteImmatExact(query){
   var found=findImmatDeleteMatches(query);
@@ -12929,7 +12941,7 @@ function promptDeleteImmatExact(query){
   var block=immatDeleteWriteBlockReason();
   if(block){ toast(block); paintSupprImmatResult(query); return; }
   var v=found.matches[0].vehicle||{};
-  var plaque=v.plaque||query;
+  var plaque=immatDeleteVehiclePlate(v)||query;
   var client=immatDeleteClientName(v);
   openModal(
     'Confirmer la suppression',
@@ -12956,11 +12968,11 @@ function performDeleteImmatExact(query, expected){
     paintSupprImmatResult(query);
     return Promise.resolve(false);
   }
-  var key=normImmatDeletePlate(target.plaque);
+  var key=normImmatDeletePlate(immatDeleteVehiclePlate(target));
   var next=(DB.getVehicles()||[]).filter(function(v){
-    return normImmatDeletePlate(v&&v.plaque)!==key;
+    return normImmatDeletePlate(immatDeleteVehiclePlate(v))!==key;
   });
-  var vk=String(target.tva||'')+'|'+String(target.plaque||'');
+  var vk=String(target.tva||'')+'|'+String(immatDeleteVehiclePlate(target)||'');
   return DB.saveVehicles(next).then(function(ok){
     if(!ok){ toast('Sauvegarde impossible'); return false; }
     try{
@@ -12980,11 +12992,12 @@ function performDeleteImmatExact(query, expected){
           type:'EVENT',
           clientNom:immatDeleteClientName(target),
           tva:target.tva||'',
-          description:'Immatriculation supprimée · '+(target.plaque||'')
+          description:'Immatriculation supprimée · '+(immatDeleteVehiclePlate(target)||'')
         });
       }
     }catch(eL){}
-    toast('Immatriculation '+(target.plaque||'')+' supprimée');
+    toast('Immatriculation '+(immatDeleteVehiclePlate(target)||'')+' supprimée');
+    _supprImmatLastQuery='';
     var inp=$('suppr-immat-search');
     if(inp)inp.value='';
     paintSupprImmatResult('');
@@ -12997,10 +13010,33 @@ function performDeleteImmatExact(query, expected){
 }
 function bindSupprImmatCard(){
   var inp=$('suppr-immat-search');
-  if(!inp || inp._supprImmatBound)return;
+  if(!inp)return;
+  if(_supprImmatLastQuery && !inp.value) inp.value=_supprImmatLastQuery;
+  if(inp._supprImmatBound){
+    paintSupprImmatResult(inp.value||'');
+    return;
+  }
   inp._supprImmatBound=true;
-  inp.oninput=function(){ paintSupprImmatResult(this.value); };
+  function onType(){
+    var q=String(inp.value||'');
+    var box=$('suppr-immat-result');
+    if(q===_supprImmatLastQuery && box && box.getAttribute('data-q')===q.trim()) return;
+    _supprImmatLastQuery=q;
+    paintSupprImmatResult(q);
+  }
+  inp.addEventListener('input', onType);
+  inp.addEventListener('keyup', onType);
+  inp.addEventListener('compositionend', onType);
   paintSupprImmatResult(inp.value||'');
+}
+if(!window._supprImmatClickBound){
+  window._supprImmatClickBound=true;
+  document.addEventListener('click', function(ev){
+    var b=ev.target&&ev.target.closest?ev.target.closest('#suppr-immat-btn'):null;
+    if(!b)return;
+    var inp=$('suppr-immat-search');
+    promptDeleteImmatExact(inp?inp.value:_supprImmatLastQuery);
+  });
 }
 window.findImmatDeleteMatches=findImmatDeleteMatches;
 window.normImmatDeletePlate=normImmatDeletePlate;
@@ -13011,7 +13047,7 @@ window.performDeleteImmatExact=performDeleteImmatExact;
 function renderMore(){
   const xlsxOk=typeof XLSX!=='undefined';var html='';html+=renderXlsxStatus(xlsxOk);html+=renderImportCard(xlsxOk);html+=renderOriginExcelCard();html+=renderBasesCard();
   html+=`<div class="card"><div class="card-title">Nouveau client</div><button class="btn btn-primary" id="btn-new-client" style="width:100%;">Créer un client</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Minimum <strong>Nom + SIRET</strong>. <strong>Remplir auto</strong> via registre. Si SIRET déjà connu → choisir la fiche (reprise projet). Si immat. orphelines → indicateur + confirmation de rattachement. <strong>Effacer</strong> annule l’auto.</div></div>`;
-  html+=`<div class="card" id="suppr-immat-card"><div class="card-title">Supprimer une immatriculation</div><div style="font-size:10px;color:var(--text3);margin-bottom:8px;line-height:1.4;">Tapez la plaque complète. Les espaces, les tirets et la casse sont ignorés. La suppression n’apparaît que si <strong>une seule</strong> plaque correspond exactement.</div><div class="search-bar" style="margin:0 0 8px;"><span>🔍</span><input type="text" id="suppr-immat-search" placeholder="Plaque exacte" autocomplete="off"></div><div id="suppr-immat-result"></div></div>`;
+  html+=`<div class="card" id="suppr-immat-card"><div class="card-title">Supprimer une immatriculation</div><div style="font-size:10px;color:var(--text3);margin-bottom:8px;line-height:1.4;">Tapez la plaque comme sur la fiche, ou avec des tirets. Espaces, tirets et casse sont ignorés. La suppression n’apparaît que si <strong>une seule</strong> plaque correspond exactement.</div><div class="search-bar" style="margin:0 0 8px;"><span>🔍</span><input type="text" id="suppr-immat-search" placeholder="Plaque exacte" autocomplete="off"></div><div id="suppr-immat-result"></div></div>`;
   html+=`<div class="card"><div class="card-title">💾 Secours JSON</div><button class="btn btn-primary" id="btn-export-json" style="width:100%;margin-bottom:6px;">Exporter sauvegarde JSON</button><input type="file" id="file-restore" accept=".json" style="display:none;"><button class="btn btn-secondary" id="btn-restore-json" style="width:100%;">Charger sauvegarde JSON</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Le cloud V2 enregistre tout seul. Ce JSON est un <strong>secours</strong> (clients, fiches, immatriculations, possession, projets, affaires, commissions, archives, groupes, contacts, exclusions, Plan de ventes, journal Activité). Charger un JSON remplace la base locale puis re-sync cloud.</div></div>`;
   html+=`<div class="card"><div class="card-title">💽 Stockage appareil</div><div id="v2-core-idb-panel" style="margin:0 0 8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg3);font-size:11px;line-height:1.45;color:var(--text2);">État cœur…</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage : quota WebKit ≈ 5&nbsp;Mo en UTF-16 (2&nbsp;octets/caractère), recalibrée par test d’écriture. Tableau « ce qui prend de la place » ci-dessus. Alerte 70&nbsp;% / critique 90&nbsp;%. Actions sûres : journal, cache d’adresses, contours MAP (recréables).</div></div>`;
   html+=`<div class="card"><div class="card-title">🔍 Qualité</div><button class="btn btn-secondary" id="btn-open-qualite" style="width:100%;">Ouvrir Qualité complète</button></div>`;
@@ -15298,7 +15334,7 @@ document.addEventListener('DOMContentLoaded',function(){
     html+=sec('7. Fiche client','<p><strong>Modifier la fiche</strong> change le nom, l’adresse, la ville, le canton, le département, le pays, le vendeur et le téléphone de ce site. La TVA et le SIRET d’une fiche déjà créée restent fixes. Un client créé dans l’application et ces modifications sont dans le JSON et le coffre. Un import CRM les réapplique.</p><p><strong>Projet détecté</strong> ouvre une affaire. <strong>Pas de projet</strong> concerne l’année en cours. <strong>Simple visite</strong> enregistre la date du jour et un commentaire. Elle ne crée ni projet, ni affaire, ni commission, et ne retire pas le client des tournées.</p><p>L’historique affiche ces trois événements, du plus récent au plus ancien, avec Supprimer après confirmation. Supprimer un projet retire aussi l’affaire et les commissions liées. Supprimer Pas de projet retire le masquage de l’année. Supprimer une simple visite ne retire que la ligne.</p><p>Possession OUI ou NON se règle sur chaque véhicule du parc. NON le sort des opportunités de renouvellement. Le véhicule reste exportable, avec Possession = NON.</p>');
     html+=sec('8. Affaires et Commissions','<p>Affaires regroupe les projets et les affaires chaudes. Le bouton Créer un projet client ouvre la recherche client ; si le client est inconnu, <strong>Nouveau client</strong> en bas ouvre le flux Nom + SIRET, puis revient au projet.</p><p>Commissions regroupe les livraisons. Le tableau de suivi, replié au départ, compte les camions en commande et en livraison, mois par mois. Un clic sur le client ouvre la fiche. Un clic sur le nombre de commandes ouvre l’affaire. Un clic sur le nombre de livraisons filtre les commissions de ce client pour ce mois.</p>');
     html+=sec('9. Activité','<p>Le journal liste les actions de cet appareil. Chaque ligne a <strong>Fiche client</strong> et <strong>Supprimer</strong>. Le filtre <strong>Projet / Pas de projet / Visite</strong> garde aussi le résultat d’un projet. La création d’un projet laisse une ligne. Le passage de EN COURS à GAGNÉ, ou vers un autre résultat, laisse une deuxième ligne.</p><p>Le journal part dans le JSON et dans le coffre. Un appareil neuf le retrouve avec le reste de la base.</p>');
-    html+=sec('10. Plus','<p><strong>BASE CRM</strong> charge les clients. <strong>Nouvelles immatriculations</strong> ajoute une plaque qui n’est pas encore dans le parc. Si la plaque existe déjà, la fenêtre montre le véhicule déjà enregistré avant la validation. Cette plaque n’est pas ajoutée une seconde fois. Rattachement : SIRET exact, sinon SIREN, sinon TVA (fiche unique ou multi-sites via nom/ville/site principal). Aucune nouvelle fiche créée automatiquement. <strong>Remplacer tout le parc</strong> est à part et demande confirmation.</p><p><strong>Supprimer une immatriculation</strong> : tapez la plaque complète. Espaces, tirets et majuscules sont ignorés. Le bouton rouge n’apparaît que si une seule plaque correspond exactement. Une confirmation demande encore « Supprimer [plaque] chez [client] ? ». Hors ligne, la suppression est impossible. La fiche client n’a pas de bouton de suppression d’immatriculation.</p><p><strong>Mémoriser les fichiers d’origine</strong> se fait une fois. Cela ne change pas les fiches ni le parc. <strong>Exporter les deux Excel</strong> reprend les colonnes de ces fichiers. Une cellule modifiée est en rouge. Une fiche créée ou une immatriculation ajoutée est en rouge sur toute la ligne. Les fichiers d’origine ne sont pas réécrits. Projets, affaires, commissions et journal restent dans le JSON et le coffre.</p><p><strong>Créer un client</strong> exige Nom + SIRET (TVA auto si vide). Alerte si le SIRET est déjà sur une fiche ou sur une immat. sans client. <strong>Qualité</strong> signale les écarts de TVA, de SIRET et de rattachement. <strong>Forcer la mise à jour</strong> recharge la version de l’application. <strong>Tout effacer</strong> vide la base de cet appareil après confirmation. La copie déjà envoyée au coffre reste en ligne.</p>');
+    html+=sec('10. Plus','<p><strong>BASE CRM</strong> charge les clients. <strong>Nouvelles immatriculations</strong> ajoute une plaque qui n’est pas encore dans le parc. Si la plaque existe déjà, la fenêtre montre le véhicule déjà enregistré avant la validation. Cette plaque n’est pas ajoutée une seconde fois. Rattachement : SIRET exact, sinon SIREN, sinon TVA (fiche unique ou multi-sites via nom/ville/site principal). Aucune nouvelle fiche créée automatiquement. <strong>Remplacer tout le parc</strong> est à part et demande confirmation.</p><p><strong>Supprimer une immatriculation</strong> : tapez la plaque comme sur la fiche, ou avec des tirets. Espaces, tirets et majuscules sont ignorés. Le bouton rouge n’apparaît que si une seule plaque correspond exactement. Une confirmation demande encore « Supprimer [plaque] chez [client] ? ». Hors ligne, la suppression est impossible. La fiche client n’a pas de bouton de suppression d’immatriculation.</p><p><strong>Mémoriser les fichiers d’origine</strong> se fait une fois. Cela ne change pas les fiches ni le parc. <strong>Exporter les deux Excel</strong> reprend les colonnes de ces fichiers. Une cellule modifiée est en rouge. Une fiche créée ou une immatriculation ajoutée est en rouge sur toute la ligne. Les fichiers d’origine ne sont pas réécrits. Projets, affaires, commissions et journal restent dans le JSON et le coffre.</p><p><strong>Créer un client</strong> exige Nom + SIRET (TVA auto si vide). Alerte si le SIRET est déjà sur une fiche ou sur une immat. sans client. <strong>Qualité</strong> signale les écarts de TVA, de SIRET et de rattachement. <strong>Forcer la mise à jour</strong> recharge la version de l’application. <strong>Tout effacer</strong> vide la base de cet appareil après confirmation. La copie déjà envoyée au coffre reste en ligne.</p>');
     html+=sec('11. Récupérer un appareil neuf','<p>Installez l’application, puis Plus → Charger sauvegarde JSON, ou récupérez le coffre. La base revient telle qu’elle était à l’enregistrement : clients, fiches modifiées, clients créés, immatriculations, possession OUI/NON, projets, affaires, commissions, archives, groupes, contacts, exclusions, accessibles, réglages d’IMMAT et journal Activité.</p><p>Le coffre et le JSON portent le même contenu. Si le coffre est injoignable, le JSON suffit. La connexion au coffre, elle, se refait sur le nouvel appareil.</p>');
     html+=sec('12. Plan de ventes — C/P','<p>Colonne <strong>C/P</strong> : <strong>C</strong> = client avec au moins un DAF immatriculé à n’importe quelle date de l’historique ; <strong>P</strong> = aucun DAF jamais. Pas de fenêtre N-5…N-1, pas de notion d’ancien client. Le bouton <strong>C → P</strong> regroupe l’affichage (C puis P) sans changer les données. TRACT 4-6, PORT, totaux et TENDANCE restent indépendants de cette règle.</p>');
     html+='</div>';
@@ -26228,9 +26264,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-30-v2-suppr-immat-001"></script>
-<script src="./plan-cp-group.js?v=2026-12-30-v2-suppr-immat-001"></script>
-<script src="./map-clients.js?v=2026-12-30-v2-suppr-immat-001"></script>
+<script src="./plan-tendance.js?v=2026-12-30-v2-suppr-immat-002"></script>
+<script src="./plan-cp-group.js?v=2026-12-30-v2-suppr-immat-002"></script>
+<script src="./map-clients.js?v=2026-12-30-v2-suppr-immat-002"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){
