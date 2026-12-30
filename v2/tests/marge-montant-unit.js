@@ -10,7 +10,7 @@ function assert(c, m) { if (!c) throw new Error('FAIL: ' + m); }
 var html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 var blockAt = html.indexOf('function marginAmountFilled(');
 if (blockAt < 0) throw new Error('FAIL: bloc commissions marge');
-var block = html.slice(blockAt, blockAt + 4000);
+var block = html.slice(blockAt, blockAt + 5000);
 
 function extractFn(name) {
   var start = block.indexOf('function ' + name + '(');
@@ -37,6 +37,8 @@ var src = [
   extractFn('marginPctDisplay'),
   extractFn('marginInputValue'),
   extractFn('pctFromMarginAmount'),
+  "function commEuroRound(v){return Math.round(num(v));}",
+  "function primeFromMargeEuro(me){return commEuroRound(Math.round(num(me)*3)/100);}",
   extractFn('primeCommission')
 ].join('\n');
 
@@ -59,7 +61,7 @@ assert(api.pctFromMarginAmount(119000, 11421.34) === 9.5978, '% précis depuis l
 var neuf = { salePrice: 100000, marginEuro: 7250, marginPct: api.pctFromMarginAmount(100000, 7250) };
 assert(api.marginEuroOf(neuf) === 7250, 'montant stocké affiché tel quel');
 assert(Math.abs(api.marginPctOf(neuf) - 7.25) < 1e-9, '% recalculé depuis prix et montant');
-assert(api.primeCommission(neuf) === Math.round(7250 * 3) / 100, 'prime 3 % si marge ≥ 7 %');
+assert(api.primeCommission(neuf) === Math.round(Math.round(7250 * 3) / 100), 'prime 3 % arrondie à l’euro si marge ≥ 7 %');
 
 // Ligne ancienne : % + prix, pas de montant stocké → marge actuelle prix × %
 var ancienne = { salePrice: 119000, marginPct: 9.6 };
