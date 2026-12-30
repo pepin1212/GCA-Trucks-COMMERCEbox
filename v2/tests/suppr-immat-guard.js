@@ -15,7 +15,7 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var BUILD = ver.build;
 var CACHE = ver.cache;
 
-assert(BUILD === ver.build && html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'build aligné');
+assert(!!BUILD && html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'build aligné');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(html.indexOf('id="suppr-immat-card"') >= 0, 'carte Plus');

@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-30-v2-sync-immat-003",
-  "cache": "daf-commercebox-v2-sync-immat-2026-12-30-003",
-  "label": "003 — Sync : les immatriculations cloud restent après rechargement"
+  "build": "2026-12-30-v2-sync-appareil-001",
+  "cache": "daf-commercebox-v2-sync-appareil-2026-12-30-001",
+  "label": "001 — sync immatriculations iPhone et reprise de session"
 }

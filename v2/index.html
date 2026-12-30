@@ -909,7 +909,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
   <div style="max-width:420px;margin:0 auto;">
     <div style="font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--daf);margin-bottom:8px;">COMMERCEbox V2</div>
     <h1 style="font-size:22px;font-weight:800;margin-bottom:6px;">Connexion obligatoire</h1>
-    <p style="font-size:13px;color:var(--text2);line-height:1.5;margin-bottom:14px;">La base vit dans le cloud (projet Supabase V2). Un seul utilisateur, un seul appareil actif. Au démarrage le cloud est chargé en premier. Hors ligne : lecture seule.</p>
+    <p style="font-size:13px;color:var(--text2);line-height:1.5;margin-bottom:14px;">La base vit dans le cloud (projet Supabase V2). Un seul utilisateur, un seul appareil actif. Une nouvelle connexion reprend la main et ferme l’autre session. Au démarrage le cloud est chargé en premier. Hors ligne : lecture seule.</p>
     <div id="v2-auth-config-warn" style="display:none;margin-bottom:12px;padding:10px;border-radius:10px;background:var(--orange-bg);border:1px solid rgba(224,120,48,.35);font-size:12px;color:var(--text2);line-height:1.45;"></div>
     <div id="v2-auth-form">
       <input id="v2-auth-email" class="form-input" type="email" autocomplete="username" placeholder="E-mail" style="margin-bottom:8px;width:100%;">
@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-30-v2-sync-immat-003';
+const APP_BUILD='2026-12-30-v2-sync-appareil-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -23549,12 +23549,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }
     ensureAuth().then(function(s){
       return fetchUserId(s.access_token).then(function(uid){
-        return claimDeviceLock(s.access_token, uid, false).then(function(res){
+        // Connexion = reprise de main : un seul appareil actif, l’ancienne session est fermée.
+        return claimDeviceLock(s.access_token, uid, true).then(function(res){
           if(!res.claimed){
             showDeviceLockGate(res.blocked);
             return null;
           }
-          continueAfterLock();
+          if(res.takeover){
+            try{toast('Cet appareil a pris la main. L’autre session va se fermer.');}catch(eTk){}
+          }
+          continueAfterLock({afterTakeover: !!res.takeover});
           return res;
         });
       });
@@ -26292,9 +26296,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-30-v2-sync-immat-003"></script>
-<script src="./plan-cp-group.js?v=2026-12-30-v2-sync-immat-003"></script>
-<script src="./map-clients.js?v=2026-12-30-v2-sync-immat-003"></script>
+<script src="./plan-tendance.js?v=2026-12-30-v2-sync-appareil-001"></script>
+<script src="./plan-cp-group.js?v=2026-12-30-v2-sync-appareil-001"></script>
+<script src="./map-clients.js?v=2026-12-30-v2-sync-appareil-001"></script>
 <script>
 /* Garde boot (dernier wrapper) : aucune navigation visible tant que __v2Booting. */
 (function(){
