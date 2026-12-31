@@ -156,7 +156,7 @@ async function main() {
     });
 
     assert(view.firstId === 'affaires-projets-table', 'tableau en tête: ' + view.firstId);
-    assert(JSON.stringify(view.heads) === JSON.stringify(['DATE CREATION','Résultat Projet','NOM CLIENT','Qté','VN/VO','Type','Modèle','Contrat','PACCAR Finance','STATUT ACTUEL']), 'en-têtes ' + view.heads.join('|'));
+    assert(JSON.stringify(view.heads) === JSON.stringify(['DATE CREATION','Résultat Projet','NOM CLIENT','Qté','VN/VO','Type','Modèle','Contrat','PACCAR Finance','STATUT ACTUEL','NOTES']), 'en-têtes ' + view.heads.join('|'));
     assert(view.rowCount === 3, 'une ligne par affaire, vu ' + view.rowCount);
     assert(view.firstClient === 'Client Alpha', 'tri date récente, client ' + view.firstClient);
     assert(view.firstDate === '02/03/2026', 'date ' + view.firstDate);
@@ -171,8 +171,8 @@ async function main() {
     assert(view.betaQty === '1' && view.gammaQty === '1', 'deux affaires quantité 1');
     assert(view.betaClient === 'Client Beta' && view.gammaClient === 'Client Beta', 'même client, deux affaires');
     assert(view.suiviSelects === 3, 'un statut par affaire');
-    assert(view.sortButtons === 10, 'tri sur chaque colonne');
-    assert(view.filterInputs === 10, 'filtre sur chaque colonne');
+    assert(view.sortButtons === 11, 'tri sur chaque colonne');
+    assert(view.filterInputs === 11, 'filtre sur chaque colonne');
     assert(view.otherEditors === 0, 'aucune autre case de donnée éditable');
 
     await page.screenshot({ path: path.join(MEDIA, 'affaires-ligne-affaire-desktop.png'), fullPage: false });
