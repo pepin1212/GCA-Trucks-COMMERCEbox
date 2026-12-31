@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-31-v2-affaires-date-futur-001';
+const APP_BUILD='2026-12-31-v2-affaires-colonnes-swap-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -26700,9 +26700,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-31-v2-affaires-date-futur-001"></script>
-<script src="./plan-cp-group.js?v=2026-12-31-v2-affaires-date-futur-001"></script>
-<script src="./map-clients.js?v=2026-12-31-v2-affaires-date-futur-001"></script>
+<script src="./plan-tendance.js?v=2026-12-31-v2-affaires-colonnes-swap-001"></script>
+<script src="./plan-cp-group.js?v=2026-12-31-v2-affaires-colonnes-swap-001"></script>
+<script src="./map-clients.js?v=2026-12-31-v2-affaires-colonnes-swap-001"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
@@ -26714,7 +26714,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   var HEADS=[
     {k:'created',l:'DATE CREATION'},
     {k:'projectDate',l:'DATE PROJET FUTUR'},
-    {k:'result',l:'Résultat Projet'},
+    {k:'suivi',l:'STATUT ACTUEL'},
     {k:'client',l:'NOM CLIENT'},
     {k:'qty',l:'Qté'},
     {k:'vnvo',l:'VN/VO'},
@@ -26722,7 +26722,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     {k:'model',l:'Modèle'},
     {k:'contrat',l:'Contrat'},
     {k:'paccar',l:'PACCAR Finance'},
-    {k:'suivi',l:'STATUT ACTUEL'},
+    {k:'result',l:'Résultat Projet'},
     {k:'notes',l:'NOTES'}
   ];
   var PIPE=[
@@ -27060,7 +27060,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       html+='<tr data-deal-row="'+esc(d.id)+'">'
         +cell(esc(fmtDate(dealCreationDay(d)||d.created)),'white-space:nowrap;')
         +cell(futDate?esc(fmtDate(futDate)):'','white-space:nowrap;')
-        +cell(esc(resultLabel(d)),'font-weight:800;white-space:nowrap;')
+        +cell('<select class="form-input aff-proj-suivi" data-id="'+esc(d.id)+'" aria-label="STATUT ACTUEL" '+(ro?'disabled':'')+' style="'+inp+'min-width:150px;font-weight:700;'+suiviStyle(suivi)+'" onclick="event.stopPropagation()">'+suiviOptions(suivi, closed)+'</select>')
         +cell('<button type="button" class="btn btn-ghost btn-sm aff-proj-client" data-id="'+esc(d.id)+'" style="font-weight:800;padding:0;">'+esc(d.client||'Client')+'</button>')
         +cell(qtyHtml,'text-align:center;')
         +cell(esc(uniqJoin(lines,function(l){return l.vnvo||'VN';})),'text-align:center;font-weight:800;')
@@ -27068,7 +27068,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         +cell(esc(uniqJoin(lines,function(l){return l.model||'';})))
         +cell(esc(uniqJoin(lines,function(l){return l.maintenance||'Non';})))
         +cell(esc(uniqJoin(lines,function(l){return l.paccar||'Non';})),'text-align:center;')
-        +cell('<select class="form-input aff-proj-suivi" data-id="'+esc(d.id)+'" aria-label="STATUT ACTUEL" '+(ro?'disabled':'')+' style="'+inp+'min-width:150px;font-weight:700;'+suiviStyle(suivi)+'" onclick="event.stopPropagation()">'+suiviOptions(suivi, closed)+'</select>')
+        +cell(esc(resultLabel(d)),'font-weight:800;white-space:nowrap;')
         +cell('<button type="button" class="btn btn-ghost btn-sm aff-proj-notes" data-id="'+esc(d.id)+'" style="font-size:10px;padding:2px 8px;">'+(String(d.notes||'').trim()?'Notes':'Notes')+'</button>','text-align:center;')
         +'</tr>';
     });

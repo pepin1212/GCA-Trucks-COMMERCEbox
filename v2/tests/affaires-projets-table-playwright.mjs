@@ -136,7 +136,8 @@ async function main() {
         firstClient: first ? (first.querySelector('.aff-proj-client') || {}).textContent : '',
         firstDate: first ? first.children[0].textContent.trim() : '',
         firstFutur: first ? first.children[1].textContent.trim() : '',
-        firstResult: first ? first.children[2].textContent.trim() : '',
+        firstSuivi: first && first.children[2] ? ((first.children[2].querySelector('.aff-proj-suivi') || {}).value || '') : '',
+        firstResult: first ? first.children[10].textContent.trim() : '',
         firstVn: first ? first.children[5].textContent.trim() : '',
         firstType: first ? first.children[6].textContent.trim() : '',
         firstModel: first ? first.children[7].textContent.trim() : '',
@@ -157,11 +158,12 @@ async function main() {
     });
 
     assert(view.firstId === 'affaires-projets-table', 'tableau en tête: ' + view.firstId);
-    assert(JSON.stringify(view.heads) === JSON.stringify(['DATE CREATION','DATE PROJET FUTUR','Résultat Projet','NOM CLIENT','Qté','VN/VO','Type','Modèle','Contrat','PACCAR Finance','STATUT ACTUEL','NOTES']), 'en-têtes ' + view.heads.join('|'));
+    assert(JSON.stringify(view.heads) === JSON.stringify(['DATE CREATION','DATE PROJET FUTUR','STATUT ACTUEL','NOM CLIENT','Qté','VN/VO','Type','Modèle','Contrat','PACCAR Finance','Résultat Projet','NOTES']), 'en-têtes ' + view.heads.join('|'));
     assert(view.firstFutur === '', 'projet en cours : date futur vide, vu ' + view.firstFutur);
     assert(view.rowCount === 3, 'une ligne par affaire, vu ' + view.rowCount);
     assert(view.firstClient === 'Client Alpha', 'tri date récente, client ' + view.firstClient);
     assert(view.firstDate === '02/03/2026', 'date ' + view.firstDate);
+    assert(view.firstSuivi === 'PROPO_A_FAIRE', 'statut actuel en 3e colonne, vu ' + view.firstSuivi);
     assert(view.firstResult === 'EN COURS', 'résultat ' + view.firstResult);
     assert(view.firstVn === 'VN', 'vn ' + view.firstVn);
     assert(view.firstType === 'Tracteur', 'type ' + view.firstType);
@@ -267,10 +269,89 @@ async function main() {
     assert(sorted[0] === 'Client Alpha' && sorted[1] === 'Client Beta' && sorted[2] === 'Client Beta', 'tri client croissant: ' + sorted.join(','));
     await page.screenshot({ path: path.join(MEDIA, 'affaires-projets-tri-filtre-desktop.png'), fullPage: false });
 
+    await page.evaluate(() => {
+      const extra = [
+        {
+          id: 'deal_won', projectId: '', client: 'Client Gagne', created: '2026-04-01',
+          status: 'GAGNE', suiviStatus: 'GAGNE', suiviDrivesResult: 1,
+          lines: [{ id: 'line_won', created: '2026-04-01', type: 'Porteur', model: 'LF', qty: 1, result: 'GAGNE', vnvo: 'VN', maintenance: 'Non', paccar: 'Non' }]
+        },
+        {
+          id: 'deal_fut', projectId: '', client: 'Client Futur', created: '2026-04-02',
+          status: 'FUTUR', suiviStatus: 'FUTUR',
+          lines: [{ id: 'line_fut', created: '2026-04-02', type: 'Tracteur', model: 'XG', qty: 1, result: 'FUTUR', vnvo: 'VN', maintenance: 'Non', paccar: 'Non' }]
+        }
+      ];
+      const all = (typeof getHotDeals === 'function' ? getHotDeals() : []).concat(extra);
+      if (typeof saveHotDeals === 'function') saveHotDeals(all);
+      else DB.set('hotDeals', all);
+      window.affairesProjetsFilters = {};
+      window.affairesProjetsSortBy = 'created';
+      window.affairesProjetsSortDir = 'desc';
+      window.affairesProjetsFilterOpen = '';
+      window.affairesFilter = 'ALL';
+      showScreen('affaires');
+    });
+    await page.waitForSelector('#affaires-projets-table tr[data-deal-row="deal_won"]', { timeout: 10000 });
+    await page.waitForTimeout(300);
+
+    const swapped = await page.evaluate(() => {
+      const card = document.getElementById('affaires-projets-table');
+      const heads = Array.from(card.querySelectorAll('.aff-proj-sort')).map((b) => b.textContent.replace(/[↑↓]/g, '').trim());
+      const row = card.querySelector('tr[data-deal-row="deal_won"]');
+      return {
+        heads,
+        suiviCol: row.children[2].querySelector('.aff-proj-suivi') ? row.children[2].querySelector('.aff-proj-suivi').value : '',
+        resultCol: row.children[10].textContent.trim(),
+        clientCol: row.children[3].textContent.trim()
+      };
+    });
+    assert(swapped.heads[2] === 'STATUT ACTUEL' && swapped.heads[10] === 'Résultat Projet', 'colonnes échangées: ' + swapped.heads.join('|'));
+    assert(swapped.suiviCol === 'GAGNE', 'statut GAGNÉ dans la 3e colonne, vu ' + swapped.suiviCol);
+    assert(swapped.resultCol === 'GAGNÉ', 'résultat GAGNÉ avant NOTES, vu ' + swapped.resultCol);
+    assert(swapped.clientCol === 'Client Gagne', 'client toujours après le statut');
+
+    await page.click('#affaires-projets-table .aff-proj-sort[data-sort="suivi"]');
+    await page.waitForTimeout(300);
+    const suiviSorted = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table tr[data-deal-row]')).map((r) => r.children[2].querySelector('.aff-proj-suivi').selectedOptions[0].textContent.trim()));
+    assert(suiviSorted[0] === 'CLIENT À RELANCER', 'tri STATUT ACTUEL croissant, vu ' + suiviSorted.join('|'));
+    assert(suiviSorted[suiviSorted.length - 1] === 'REPORTÉ' || suiviSorted.indexOf('PROPO À FAIRE') >= 0, 'tri STATUT ACTUEL conserve les valeurs, vu ' + suiviSorted.join('|'));
+
+    await page.click('#affaires-projets-table .aff-proj-sort[data-sort="result"]');
+    await page.waitForTimeout(300);
+    const resultSorted = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table tr[data-deal-row]')).map((r) => r.children[10].textContent.trim()));
+    assert(resultSorted[0] === 'EN COURS', 'tri Résultat Projet croissant, vu ' + resultSorted.join('|'));
+    assert(resultSorted.indexOf('GAGNÉ') >= 0 && resultSorted.indexOf('FUTUR') >= 0, 'tri Résultat Projet conserve les valeurs, vu ' + resultSorted.join('|'));
+
+    await page.click('#affaires-projets-table button.aff-proj-filter[data-filter="suivi"]');
+    await page.waitForSelector('#affaires-projets-table .aff-proj-filter-drop[data-filter-drop="suivi"] input.aff-proj-filter-cb', { timeout: 5000 });
+    await page.check('#affaires-projets-table .aff-proj-filter-cb[data-filter="suivi"][value="REPORTÉ"]');
+    await page.waitForTimeout(300);
+    const suiviFiltered = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table tr[data-deal-row]')).map((r) => r.getAttribute('data-deal-row')));
+    assert(suiviFiltered.length === 1 && suiviFiltered[0] === 'deal_fut', 'filtre STATUT ACTUEL: ' + suiviFiltered.join(','));
+    await page.click('#affaires-projets-table .aff-proj-filter-clear[data-filter="suivi"]');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { window.affairesProjetsFilterOpen = ''; if (typeof injectAffairesProjetsTable === 'function') injectAffairesProjetsTable(); });
+    await page.waitForTimeout(200);
+
+    await page.click('#affaires-projets-table button.aff-proj-filter[data-filter="result"]');
+    await page.waitForSelector('#affaires-projets-table .aff-proj-filter-drop[data-filter-drop="result"] input.aff-proj-filter-cb', { timeout: 5000 });
+    await page.check('#affaires-projets-table .aff-proj-filter-cb[data-filter="result"][value="GAGNÉ"]');
+    await page.waitForTimeout(300);
+    const resultFiltered = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table tr[data-deal-row]')).map((r) => r.getAttribute('data-deal-row')));
+    assert(resultFiltered.length === 1 && resultFiltered[0] === 'deal_won', 'filtre Résultat Projet: ' + resultFiltered.join(','));
+    await page.click('#affaires-projets-table .aff-proj-filter-clear[data-filter="result"]');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { window.affairesProjetsFilterOpen = ''; window.affairesProjetsSortBy = 'created'; window.affairesProjetsSortDir = 'desc'; if (typeof injectAffairesProjetsTable === 'function') injectAffairesProjetsTable(); });
+    await page.waitForTimeout(200);
+    await page.locator('#affaires-projets-table').screenshot({ path: path.join(MEDIA, 'affaires-colonnes-swap-desktop.png') });
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
     const mobileFirst = await page.evaluate(() => document.getElementById('affaires-content').firstElementChild.id);
     assert(mobileFirst === 'affaires-projets-table', 'tableau toujours en tête sur mobile');
+    const mobileHeads = await page.evaluate(() => Array.from(document.querySelectorAll('#affaires-projets-table .aff-proj-sort')).map((b) => b.textContent.replace(/[↑↓]/g, '').trim()));
+    assert(mobileHeads[2] === 'STATUT ACTUEL' && mobileHeads[10] === 'Résultat Projet', 'colonnes échangées sur mobile: ' + mobileHeads.join('|'));
 
     assert(cloudHits.length === 0, 'aucun appel coffre: ' + cloudHits.join(' | '));
     console.log('OK affaires-projets-table-playwright');
