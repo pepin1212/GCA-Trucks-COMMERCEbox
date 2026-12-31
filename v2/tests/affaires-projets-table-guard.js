@@ -13,8 +13,8 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-var BUILD = '2026-12-31-v2-affaires-date-futur-001';
-var CACHE = 'daf-commercebox-v2-affaires-date-futur-2026-12-31-001';
+var BUILD = '2026-12-31-v2-affaires-colonnes-swap-001';
+var CACHE = 'daf-commercebox-v2-affaires-colonnes-swap-2026-12-31-001';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -30,6 +30,8 @@ assert(html.indexOf('function saveProjectFutureDate(') >= 0, 'enregistrement dat
 assert(html.indexOf("created:date,status:type") < 0, 'création AFFAIRES ne met plus la date future dans DATE CREATION');
 assert(html.indexOf('var rowsSearched=q?rows.filter') >= 0, 'recherche commissions filtre le tableau');
 assert(html.indexOf("{k:'suivi',l:'STATUT ACTUEL'}") >= 0, 'colonne statut');
+assert(html.indexOf("{k:'result',l:'Résultat Projet'}") >= 0, 'colonne résultat');
+assert(html.indexOf("{k:'suivi',l:'STATUT ACTUEL'}") < html.indexOf("{k:'result',l:'Résultat Projet'}"), 'STATUT ACTUEL avant Résultat Projet');
 assert(html.indexOf("{k:'notes',l:'NOTES'}") >= 0, 'colonne notes');
 assert(html.indexOf('aff-proj-notes') >= 0, 'bouton notes');
 assert(html.indexOf('Confirmer PAS DE PROJET pour l’année') >= 0, 'bouton pas de projet');
