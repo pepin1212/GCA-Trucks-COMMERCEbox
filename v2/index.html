@@ -944,7 +944,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-01-v2-plus-rangement-001';
+const APP_BUILD='2027-01-01-v2-plan-avancement-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -25061,28 +25061,61 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     return {hasProjet:has, pasProjet:pas && !has, simpleVisite:(!has && !pas && hasSimpleVisite(entity, YEAR))};
   }
 
-  function portefeuilleMapForYear(n){
-    var bySk={}, byTva={}, dels=(typeof getDeliveries==='function'?getDeliveries():[])||[], i, d, sk;
-    for(i=0;i<dels.length;i++){
-      d=dels[i]; if(!d)continue;
-      if(String(d.vnvo||'VN').toUpperCase()!=='VN')continue;
-      if(getYear(d.deliveryDate)!==n)continue;
-      sk=d.siteKey||'';
-      if(sk)bySk[sk]=(bySk[sk]||0)+1;
-      else if(d.tva)byTva[String(d.tva)]=(byTva[String(d.tva)]||0)+1;
-    }
-    return {bySk:bySk, byTva:byTva};
+  function yearFromOrderDate(v){
+    var s=String(v||''), m=/^(\d{4})/.exec(s);
+    if(m)return parseInt(m[1],10);
+    return getYear(v);
   }
-  function portefeuilleForEntity(entity, n, map){
-    if(!map)map=portefeuilleMapForYear(n);
-    var total=0, i, sk;
-    for(i=0;i<(entity.siteKeys||[]).length;i++){
-      sk=entity.siteKeys[i];
-      total+=map.bySk[sk]||0;
+  function lineWonTruckQty(l){
+    var w=parseInt((l&&(l.wonQty||l.gagne||l.qtyGagne))||0,10)||0;
+    if(w>0)return w;
+    var res=String((l&&(l.result||l.status))||'').toUpperCase().replace(/É/g,'E').replace(/\s/g,'');
+    if(res==='GAGNE'||res==='GAGNEE'||res==='WON')return Math.max(1, parseInt((l.qty||l.quantity||l.plannedQty||1),10)||1);
+    return 0;
+  }
+  function dealIsGagne(d){
+    var st=String((d&&(d.finalStatus||d.status||d.suiviStatus))||'').toUpperCase().replace(/É/g,'E').replace(/\s/g,'');
+    return st==='GAGNE'||st==='GAGNEE';
+  }
+  function allAffairesForAvancement(){
+    var seen={}, out=[];
+    function add(list){
+      (list||[]).forEach(function(d){
+        if(!d||!d.id||seen[d.id])return;
+        seen[d.id]=1; out.push(d);
+      });
     }
-    if(!total && entity.tva)total+=map.byTva[String(entity.tva)]||0;
+    try{if(typeof getHotDeals==='function')add(getHotDeals());}catch(e){}
+    try{if(typeof getArchivedHotDeals==='function')add(getArchivedHotDeals());}catch(e2){}
+    try{if(!out.length&&typeof DB!=='undefined'&&DB.get)add(DB.get('hotDeals')||[]);}catch(e3){}
+    return out;
+  }
+  // AVANCEMENT = camions gagnés dont l’année de prise d’ordre = année du plan.
+  // Quantité de camions, pas 1 par affaire. Pas de rattachement des livraisons.
+  function avancementCamionsForYear(n){
+    n=parseInt(n,10);
+    var deals=allAffairesForAvancement(), total=0, i, d, lines, j, l, q, y, od, res;
+    for(i=0;i<deals.length;i++){
+      d=deals[i]; if(!d)continue;
+      lines=d.lines||[];
+      for(j=0;j<lines.length;j++){
+        l=lines[j]; if(!l)continue;
+        q=lineWonTruckQty(l);
+        if(q<=0&&dealIsGagne(d)){
+          res=String(l.result||l.status||'').toUpperCase().replace(/É/g,'E').replace(/\s/g,'');
+          if(!res||res==='GAGNE'||res==='GAGNEE'||res==='WON'){
+            q=Math.max(0, parseInt(l.qty||l.quantity||l.plannedQty||0,10)||0);
+          }
+        }
+        if(q<=0)continue;
+        od=l.orderDate||d.orderDate||'';
+        y=yearFromOrderDate(od);
+        if(y===n)total+=q;
+      }
+    }
     return total;
   }
+  window.planAvancementCamionsForYear=avancementCamionsForYear;
 
   function includedSiteMap(y){
     y=parseInt(y,10)||activeYear();
@@ -25255,7 +25288,6 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function pairSum(pair){return (pair&&pair.d||0)+(pair&&pair.h||0);}
   function numVal(r,col){
     if(col==='objectif')return r.objectif||0;
-    if(col==='pf')return r.pf||0;
     if(col==='score')return typeof r.score==='number'?r.score:0;
     var m=/^(n9|n8|n7|n6|n5|n4|n3|n2|n1|n0|tr|po|tot)([dh])?$/.exec(col);
     if(!m)return null;
@@ -25549,10 +25581,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       return refreshVisitOnPlanRows(PLAN_MODEL_CACHE.rows);
     }
     var pv=read(), n=parseInt(pv.activeYear,10)||seedYear(), yd=yearDataOf(pv, n);
-    var entities=buildEntities(), rows=[], i, ent, key, st, veh, flags, tf, stats, pfMap;
+    var entities=buildEntities(), rows=[], i, ent, key, st, veh, flags, tf, stats;
     tf=GF.planTypeFilter||'tous';
     var yearType=tf==='tous'?null:tf;
-    pfMap=portefeuilleMapForYear(n);
     for(i=0;i<entities.length;i++){
       ent=entities[i]; key=entityKey(ent); st=rowStateOf(yd, key);
       veh=vehiclesForEntity(ent);
@@ -25572,7 +25603,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         n9:stats.n9, n8:stats.n8, n7:stats.n7, n6:stats.n6, n5:stats.n5, n4:stats.n4,
         n3:stats.n3, n2:stats.n2, n1:stats.n1, n0:stats.n0,
         tr:stats.tr, po:stats.po, tot:stats.tot,
-        pf:portefeuilleForEntity(ent,n,pfMap), flags:flags, nom:ent.nom, ville:ent.ville, canton:ent.canton,
+        flags:flags, nom:ent.nom, ville:ent.ville, canton:ent.canton,
         sk:sk, parc:stats.parc, dafCount:stats.dafCount, sec:sec,
         acc:!!(c&&typeof isClientAccessible==='function'&&isClientAccessible(c)),
         exc:!!(c&&typeof isClientExcludedMarche==='function'&&isClientExcludedMarche(c)),
@@ -26086,15 +26117,15 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function kpiStats(rows){
     var data=(rows||[]).filter(function(r){return r && !r._cpSep;});
     var inclus=data.filter(function(r){return isInclOk(r.included);});
-    var obj=0, pf=0;
-    inclus.forEach(function(r){obj+=r.objectif||0; pf+=r.pf||0;});
-    var ecart=pf-obj, pct=obj>0?Math.round((pf/obj)*1000)/10:0;
-    return {n:inclus.length, obj:obj, pf:pf, ecart:ecart, pct:pct, year:activeYear()};
+    var obj=0, av=avancementCamionsForYear(activeYear());
+    inclus.forEach(function(r){obj+=r.objectif||0;});
+    var ecart=av-obj, pct=obj>0?Math.round((av/obj)*1000)/10:0;
+    return {n:inclus.length, obj:obj, av:av, ecart:ecart, pct:pct, year:activeYear()};
   }
   function paintCompact(stats){
     var box=$('plan-compact'); if(!box)return;
-    stats=stats||VIEW.lastKpi||{n:0,obj:0,pf:0,ecart:0,pct:0,year:activeYear()};
-    box.innerHTML='<strong>'+stats.year+'</strong> · Inclus <strong>'+stats.n+'</strong> · Obj <strong>'+stats.obj+'</strong> · PF <strong>'+stats.pf+'</strong> · '
+    stats=stats||VIEW.lastKpi||{n:0,obj:0,av:0,ecart:0,pct:0,year:activeYear()};
+    box.innerHTML='<strong>'+stats.year+'</strong> · Inclus <strong>'+stats.n+'</strong> · Obj <strong>'+stats.obj+'</strong> · AVANCEMENT <strong>'+stats.av+'</strong> · '
       +(stats.ecart>=0?'+':'')+stats.ecart+' · '+stats.pct+'%'
       +' <button type="button" class="btn btn-ghost btn-sm" id="plan-compact-open" style="margin-left:6px;font-size:10px;padding:2px 8px;vertical-align:baseline;">Filtres · KPI</button>';
     var b=$('plan-compact-open');
@@ -26124,9 +26155,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     box.innerHTML='<div class="kpi-grid kpi-grid-3" style="margin:0;">'
       +'<div class="kpi-card"><div class="kpi-val">'+stats.n+'</div><div class="kpi-lbl">Inclus</div></div>'
       +'<div class="kpi-card c-daf"><div class="kpi-val">'+stats.obj+'</div><div class="kpi-lbl">Σ Objectifs</div></div>'
-      +'<div class="kpi-card c-green"><div class="kpi-val">'+stats.pf+'</div><div class="kpi-lbl">Portefeuille N</div></div>'
+      +'<div class="kpi-card c-green" title="Camions gagnés dont la prise d’ordre est dans l’année du plan. Quantité de camions, toutes affaires gagnées."><div class="kpi-val">'+stats.av+'</div><div class="kpi-lbl">AVANCEMENT</div></div>'
       +'<div class="kpi-card '+(stats.ecart>=0?'c-green':'c-orange')+'"><div class="kpi-val">'+(stats.ecart>=0?'+':'')+stats.ecart+'</div><div class="kpi-lbl">Écart</div></div>'
-      +'<div class="kpi-card c-blue"><div class="kpi-val">'+stats.pct+'%</div><div class="kpi-lbl">Avancement</div></div>'
+      +'<div class="kpi-card c-blue"><div class="kpi-val">'+stats.pct+'%</div><div class="kpi-lbl">Avancement %</div></div>'
       +'<div class="kpi-card"><div class="kpi-val">'+stats.year+'</div><div class="kpi-lbl">Année plan</div></div></div>';
     paintCompact(stats);
     syncPlanPanel();
@@ -26946,9 +26977,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-01-v2-plus-rangement-001"></script>
-<script src="./plan-cp-group.js?v=2027-01-01-v2-plus-rangement-001"></script>
-<script src="./map-clients.js?v=2027-01-01-v2-plus-rangement-001"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-plan-avancement-001"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-plan-avancement-001"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-plan-avancement-001"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
