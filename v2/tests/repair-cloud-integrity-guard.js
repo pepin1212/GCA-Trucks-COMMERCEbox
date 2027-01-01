@@ -45,7 +45,8 @@ assert(html.indexOf('function cleanStagingParts') >= 0, 'clean staging');
 assert(html.indexOf('exportLocalJsonBackupSafe') >= 0, 'export auto');
 assert(html.indexOf("opts.baseRev") >= 0 || html.indexOf('opts.baseRev!=null') >= 0, 'CAS baseRev cloud');
 assert(html.indexOf("REFUSE_EMPTY_OVERWRITE") >= 0 && html.indexOf('repair-empty') >= 0, 'refuse vide');
-assert(html.indexOf('jamais de pull') >= 0 || html.indexOf('pas de pull') >= 0, 'pas de pull sur conflit repair');
+assert(html.indexOf('la copie locale ne remplace pas le cloud') >= 0, 'réparer recharge le cloud');
+assert(html.indexOf('réparation cloud (local → cloud)') < 0, 'plus d’écriture locale par-dessus');
 
 // Hérite boot-cloud-err + force-update
 assert(html.indexOf("LS_LOCAL_DIRTY='daf_v2_cloud_local_dirty'") >= 0, 'dirty persist');

@@ -1,5 +1,5 @@
 {
-  "build": "2026-12-31-v2-affaires-colonnes-swap-001",
-  "cache": "daf-commercebox-v2-affaires-colonnes-swap-2026-12-31-001",
-  "label": "001 — colonnes résultat et statut échangées"
+  "build": "2027-01-01-v2-force-update-boot-002",
+  "cache": "daf-commercebox-v2-force-update-boot-2027-01-01-002",
+  "label": "002 — mise à jour forcée au lancement, puis cloud"
 }

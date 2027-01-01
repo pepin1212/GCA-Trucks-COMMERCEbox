@@ -7,7 +7,7 @@ V1 continue de tourner à la racine GitHub Pages. V2 vit dans `/v2/` et utilise 
 | # | Règle |
 |---|--------|
 | 1A | **Hors ligne = lecture seule** — aucune modification locale qui sync plus tard |
-| 2A | **Au démarrage** : toujours charger le cloud **avant** d’afficher les données |
+| 2A | **Au démarrage** : si l’appli est ancienne par rapport à `version.json`, mise à jour forcée **avant** d’afficher les données. Ensuite seulement charger le cloud. Jamais renvoyer la copie locale avant ces deux étapes. |
 | 3A | **Interdit** d’ouvrir / pousser une base vide si un snapshot cloud existe |
 | 4A | **En conflit** : le cloud gagne toujours |
 | 5A | Indicateur **SYNC** : n° de révision + « à jour » / « en retard » |
@@ -64,15 +64,18 @@ V2 enregistre un **deviceId** local + un **heartbeat** cloud (~10 s) sur `v2_sto
 
 | Moment | Comportement |
 |--------|----------------|
-| **Démarrage** | Auth → verrou appareil → **pull cloud** → puis affichage. Jamais d’affichage sur une base locale seule si le cloud est joignable. |
+| **Démarrage** | Si l’appli est ancienne : **mise à jour forcée** d’abord, sans afficher les données et sans rien envoyer. Puis Auth → verrou appareil → **toujours pull cloud** → affichage. Un ancien drapeau local ne saute plus ce chargement. |
 | **Écriture** | Chaque **modification** → debounce ~1,2 s → upsert cloud. Sans modification, aucun push automatique (évite d’écraser le cloud avec un cache local). |
 | **Vues (filtres / tris)** | Plan, IMMAT, Marché, Tournées (+ Affaires / Projets) : filtres, tris et filtres colonnes **suivent le cloud** avec la session. Position de scroll et menus ouverts restent locaux. |
-| **Forcer sync** | Sans modif locale en attente : **recharge le cloud**. Avec modifs : envoie puis aligne. |
+| **Forcer sync** | Si le cloud n’a pas été chargé : **réessaie le chargement**, sans envoyer la copie locale. Sinon, sans modif de cette session : **recharge le cloud**. Avec modifs de cette session : envoie seulement si le cloud n’est pas en avance. |
 | **Conflit** | Si le cloud a une révision plus haute : **pull** (cloud gagne), pas de push local. Écriture refusée si la révision a changé pendant l’envoi (CAS). |
 | **Base vide** | Si le local est vide et le cloud a un snapshot : **refus d’écraser** + rechargement cloud. |
 | **Retour app / focus** | Si le cloud a avancé : **rechargement automatique** du payload + invalidation caches écran (Plan inclus). |
 | **Prise de session** | Pull cloud immédiat + 2ᵉ pull ~3 s (flush de l’ancien appareil). |
 | **Hors ligne** | Lecture seule. Au retour réseau : reclaim verrou + **rechargement cloud** (pas de file locale). |
+| **Chargement cloud raté** | Lecture seule. Rien n’est enregistré, y compris les filtres Marché. |
+| **Restaurer JSON** | Geste explicite, **après** un chargement cloud réussi. N’empêche pas le chargement cloud à la prochaine ouverture. |
+| **Réparer le cloud** | Recharge le cloud. N’envoie plus la copie locale par-dessus un cloud lisible. |
 | **Secours** | Nav Sync → **Exporter JSON** (manuel). |
 
 ## 6. Ce qui ne change pas / secours

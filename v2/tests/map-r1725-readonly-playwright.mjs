@@ -83,21 +83,20 @@ async function run() {
   assert(report.meaning.ok && report.meaning.hasFlushAfter && report.meaning.hasNote, 'APIs restore');
   assert(report.meaning.revKey === '1725', 'rev 1725');
 
-  // Simuler RO offline coincé + dirty après restore, puis « retour réseau »
+  // Sans chargement cloud, restore ne pose plus un drapeau qui saute le pull
   const unlock = await page.evaluate(async () => {
     window.v2CloudNoteManualRestore();
-    // Forcer RO offline via offline event si possible
     window.dispatchEvent(new Event('offline'));
     await new Promise((r) => setTimeout(r, 50));
     const st1 = window.v2CloudGetStatus();
     const ro1 = window.v2CloudIsReadOnly();
-    // Retour online avec dirty → ne doit plus rester coincé en RO
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
     window.dispatchEvent(new Event('online'));
     await new Promise((r) => setTimeout(r, 200));
     const st2 = window.v2CloudGetStatus();
     const ro2 = window.v2CloudIsReadOnly && window.v2CloudIsReadOnly();
     const dirty = window.v2CloudHasLocalDirty && window.v2CloudHasLocalDirty();
+    const loaded = window.v2CloudHasLoaded && window.v2CloudHasLoaded();
     return {
       st1: st1 && st1.state,
       short1: st1 && st1.short,
@@ -106,16 +105,14 @@ async function run() {
       short2: st2 && st2.short,
       ro2,
       dirty,
+      loaded,
       flushAfter: typeof window.v2CloudFlushAfterRestore === 'function'
     };
   });
   report.checks.unlock = unlock;
-  assert(unlock.dirty === true, 'dirty conservé');
-  // Après online+dirty : pas readonly (sauf autre onglet — pas le cas)
-  assert(unlock.ro2 === false || unlock.st2 === 'syncing' || unlock.st2 === 'error' || unlock.st2 === 'ok',
-    'plus coincé purement offline après online (st=' + unlock.st2 + ' ro=' + unlock.ro2 + ')');
+  assert(unlock.loaded === false, 'cloud non chargé dans ce scénario local');
+  assert(unlock.dirty !== true, 'restore sans cloud chargé ne pose pas dirty');
 
-  // FlushAfterRestore hors-ligne : localOnly, pas crash
   const localOnly = await page.evaluate(async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
     window.v2CloudNoteManualRestore();
@@ -124,7 +121,8 @@ async function run() {
     return r;
   });
   report.checks.localOnly = localOnly;
-  assert(localOnly && localOnly.localOnly === true, 'restore offline → localOnly');
+  assert(localOnly && (localOnly.reason === 'cloud-not-loaded' || localOnly.localOnly === true),
+    'restore sans cloud chargé : pas d’envoi');
 
   await page.screenshot({ path: path.join(MEDIA, 'map-r1725-00-status.png'), fullPage: true });
   fs.writeFileSync(path.join(MEDIA, 'map-r1725-report.json'), JSON.stringify(report, null, 2));

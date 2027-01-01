@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2026-12-31-v2-affaires-colonnes-swap-001';
+const APP_BUILD='2027-01-01-v2-force-update-boot-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3579,6 +3579,79 @@ function dafCheckRemoteVersion(){
   }).catch(function(){return null;});
 }
 window.dafCheckRemoteVersion=dafCheckRemoteVersion;
+/**
+ * Au lancement : si version.json est plus récent que cette appli,
+ * forcer la mise à jour avant d’afficher les données et avant tout chargement cloud.
+ * Aucun envoi de la copie locale pendant cette étape.
+ */
+function dafEnsureCurrentBuildThen(next){
+  window.__v2VersionReady=false;
+  try{
+    document.documentElement.classList.add('v2-booting');
+    var splash=$('v2-boot-splash');
+    if(splash){
+      splash.classList.remove('v2-boot-done');
+      splash.setAttribute('aria-busy','true');
+    }
+    var msg=$('v2-boot-splash-msg');
+    if(msg)msg.textContent='Vérification de la version…';
+  }catch(eSp){}
+  function proceed(){
+    window.__v2VersionReady=true;
+    if(typeof next==='function')next();
+  }
+  function blockUntilUpdated(remoteBuild){
+    window.__v2VersionReady=false;
+    try{
+      if(typeof window.v2CloudPauseForAppUpdate==='function')window.v2CloudPauseForAppUpdate();
+    }catch(eP){}
+    try{
+      var msg2=$('v2-boot-splash-msg');
+      if(msg2)msg2.textContent='Mise à jour obligatoire avant d’ouvrir les données…';
+    }catch(eM){}
+    var key='daf_v2_boot_force_'+String(remoteBuild||'');
+    var already=false;
+    try{already=sessionStorage.getItem(key)==='1';}catch(eK){}
+    if(already){
+      try{
+        var msg3=$('v2-boot-splash-msg');
+        if(msg3)msg3.textContent='Mise à jour nécessaire. Rechargez l’app. Les données restent masquées, rien n’est envoyé.';
+      }catch(eB){}
+      return;
+    }
+    try{sessionStorage.setItem(key,'1');}catch(eS){}
+    dafPrepareForceUpdateNavigation();
+    dafForceAppUpdate(function(){
+      var path=location.pathname||'/';
+      if(!/index\.html$/i.test(path)){
+        path=(path.replace(/\/?$/,'/')+'index.html').replace(/\/+/g,'/');
+      }
+      location.replace(path+'?v='+encodeURIComponent(remoteBuild||APP_BUILD)+'&t='+Date.now());
+    });
+  }
+  if(typeof navigator!=='undefined' && navigator.onLine===false){
+    proceed();
+    return;
+  }
+  var url='./version.json?t='+Date.now();
+  fetch(url,{cache:'no-store',credentials:'omit'}).then(function(r){
+    if(!r.ok)return null;
+    return r.json();
+  }).then(function(v){
+    if(!v||!v.build){
+      proceed();
+      return;
+    }
+    if(v.build!==APP_BUILD){
+      blockUntilUpdated(v.build);
+      return;
+    }
+    proceed();
+  }).catch(function(){
+    proceed();
+  });
+}
+window.dafEnsureCurrentBuildThen=dafEnsureCurrentBuildThen;
 
 function getBackupFilename(){
   const base=DB.getBases()[DB.getBase()]||'Base';
@@ -12950,7 +13023,7 @@ function applyBackupData(data){
     }catch(err){try{localStorage.removeItem('daf_v2_cloud_apply');}catch(e){}reject(err);}
   });
 }
-function restoreJSON(file){return new Promise(function(resolve){const reader=new FileReader();reader.onload=function(e){try{const data=JSON.parse(e.target.result);openModal('📥 Restaurer',`<p style="font-size:12px;color:var(--text2);">Restaurer la sauvegarde <strong>${escH(data.nom||data.base||'?')}</strong> ?<br><br>Les données actuelles de la base active seront remplacées.<br><br><strong>Important :</strong> après restauration, l’app enverra ce JSON au cloud (réessai auto si le réseau flanche).</p>`,[{label:'Annuler',cls:'btn-ghost',action:function(){resolve(false);}},{label:'Restaurer',cls:'btn-primary',action:function(){applyBackupData(data).then(function(){
+function restoreJSON(file){return new Promise(function(resolve){if(typeof window.v2CloudHasLoaded==='function'&&!window.v2CloudHasLoaded()){toast('Chargez d’abord le cloud, puis restaurez le JSON.');resolve(false);return;}const reader=new FileReader();reader.onload=function(e){try{const data=JSON.parse(e.target.result);openModal('📥 Restaurer',`<p style="font-size:12px;color:var(--text2);">Restaurer la sauvegarde <strong>${escH(data.nom||data.base||'?')}</strong> ?<br><br>Les données actuelles de la base active seront remplacées.<br><br><strong>Important :</strong> la restauration se fait après le chargement du cloud. L’app enverra ensuite ce JSON. Si l’envoi échoue, la prochaine ouverture rechargera le cloud d’abord.</p>`,[{label:'Annuler',cls:'btn-ghost',action:function(){resolve(false);}},{label:'Restaurer',cls:'btn-primary',action:function(){applyBackupData(data).then(function(){
         // applyBackupData → AfterLocalApply (dirty=false). Restauration manuelle = dirty + push.
         // Ne pas utiliser flush(true) « à froid » : en cas d’échec réseau iPhone ça coincait
         // en « hors ligne lecture seule » + « R#### · erreur » alors que le JSON local est bon.
@@ -14332,10 +14405,18 @@ document.addEventListener('DOMContentLoaded',function(){
     }
     DB.initStorage(runInit);
   }
-  if(typeof window.v2CloudBoot==='function'){
-    window.v2CloudBoot(startApp);
+  function startCloudBoot(){
+    if(typeof window.v2CloudBoot==='function'){
+      window.v2CloudBoot(startApp);
+    }else{
+      startApp();
+    }
+  }
+  // D’abord la version distante, ensuite seulement le chargement cloud.
+  if(typeof dafEnsureCurrentBuildThen==='function'){
+    dafEnsureCurrentBuildThen(startCloudBoot);
   }else{
-    startApp();
+    startCloudBoot();
   }
 });
 </script>
@@ -22564,7 +22645,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   var LS_EJECT_NOTICE='daf_v2_cloud_eject_notice';
   // Ancienne file offline (option A) — nettoyée au boot cloud-first ; ne plus écrire
   var LS_QUEUE_LEGACY='daf_v2_cloud_queue';
-  // Dirty persisté : survive au reload navigateur (restore JSON non poussé)
+  // Dirty de session : une édition en cours. Ne saute plus le chargement cloud au démarrage.
   var LS_LOCAL_DIRTY='daf_v2_cloud_local_dirty';
   var LS_LAST_ERR='daf_v2_cloud_last_error';
 
@@ -22591,7 +22672,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   var _tabId='tab_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
   var _roWriteToastAt=0;
   var _lastCloudError=null; // {at,message,code,phase,online}
-  var _bootPullFailed=false; // chargement cloud au démarrage en échec — ne pas écraser
+  var _bootPullFailed=false; // chargement cloud au démarrage en échec — lecture seule, pas d’envoi
+  var _cloudLoaded=false; // true seulement après un chargement cloud réussi dans cette session
   var PARTS_STAGING_BASE=1000000; // écriture staging sans changer le schéma Supabase
 
   function lsGet(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}}
@@ -22607,6 +22689,13 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function restoreLocalDirtyFromLs(){
     if(lsGet(LS_LOCAL_DIRTY)==='1') _localDirty=true;
+  }
+  /** Réécrire le cloud depuis le local seulement après un chargement cloud de cette session. */
+  function canRewriteCloudFromLocal(){
+    return !!_cloudLoaded && !_bootPullFailed && (!!_localDirty || lsGet(LS_LOCAL_DIRTY)==='1');
+  }
+  function cloudReadyForWrite(){
+    return !!_cloudLoaded && !_bootPullFailed;
   }
   function rememberCloudError(err, phase){
     var msg=(err&&err.message)||String(err||'erreur cloud');
@@ -22718,6 +22807,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     _readOnlyReason=reason||'offline';
     if(_readOnlyReason==='other-tab'){
       setSyncStatus('readonly', 'autre onglet · lecture seule', 'R'+localRev()+' · onglet');
+    }else if(_readOnlyReason==='cloud-boot'){
+      setSyncStatus('readonly', 'cloud non chargé · lecture seule', 'R'+localRev()+' · cloud');
     }else{
       setSyncStatus('readonly', 'hors ligne · lecture seule', 'R'+localRev()+' · hors ligne');
     }
@@ -22733,7 +22824,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       el.style.display='block';
       el.textContent=_readOnlyReason==='other-tab'
         ? 'Autre onglet actif — lecture seule sur cet onglet'
-        : 'Hors ligne — lecture seule (modifications locales bloquées)';
+        : (_readOnlyReason==='cloud-boot'
+          ? 'Cloud non chargé — lecture seule (rien n’est enregistré)'
+          : 'Hors ligne — lecture seule (modifications locales bloquées)');
       el.style.background='#5a3a12';
     }else if(_status.state==='behind'){
       el.style.display='block';
@@ -23260,7 +23353,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         var live=null;
         try{live=parsePartsRows(rows, {minIdx:0, maxIdx:PARTS_STAGING_BASE});}catch(e){live=null;}
         var partRev=live&&live.__v2CloudRev!=null?Number(live.__v2CloudRev):null;
-        var dirty=!!_localDirty || lsGet(LS_LOCAL_DIRTY)==='1';
+        var dirty=canRewriteCloudFromLocal();
         if(partRev!=null && metaRev===partRev+1 && dirty && localData && !isDataEmpty(localData)){
           return rewriteLivePartsToMetaRev(token, uid, localData, metaRev);
         }
@@ -23396,17 +23489,40 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function scheduleRetry(){
     clearTimeout(_retryTimer);
     if(_readOnly||!online())return;
-    _retryTimer=setTimeout(function(){flush(false);}, RETRY_MS);
+    _retryTimer=setTimeout(function(){
+      if(!cloudReadyForWrite())retryCloudLoad();
+      else flush(false);
+    }, RETRY_MS);
+  }
+  function retryCloudLoad(){
+    if(_ejecting||!online()||!configured())return Promise.resolve();
+    if(_lockHeld){
+      continueAfterLock();
+      return Promise.resolve();
+    }
+    if(session())afterAuth();
+    return Promise.resolve();
   }
   function doSave(force){
     if(_ejecting)return Promise.resolve();
-    // Déblocage : lecture seule « offline » alors que le réseau est revenu (ex. push restore flaky)
-    if(_readOnly && online() && _tabLeader && _readOnlyReason!=='other-tab'){
+    if(window.__v2VersionReady===false)return Promise.resolve();
+    // Pas d’écriture tant que le cloud de cette session n’a pas été chargé.
+    if(!cloudReadyForWrite()){
+      if(!online())enterReadOnly('offline');
+      else if(!_readOnly)enterReadOnly('cloud-boot');
+      if(force){
+        try{toast('Chargement du cloud d’abord — nouvel essai');}catch(eF){}
+        return retryCloudLoad();
+      }
+      return Promise.resolve();
+    }
+    // Déblocage : lecture seule « offline » alors que le réseau est revenu, cloud déjà chargé
+    if(_readOnly && online() && _tabLeader && _readOnlyReason!=='other-tab' && _readOnlyReason!=='cloud-boot'){
       exitReadOnly();
     }
     if(_readOnly || !online()){
       if(!online())enterReadOnly('offline');
-      if(force)try{toast(_readOnlyReason==='other-tab'?'Autre onglet — lecture seule':'Hors ligne — lecture seule');}catch(e){}
+      if(force)try{toast(_readOnlyReason==='other-tab'?'Autre onglet — lecture seule':(_readOnlyReason==='cloud-boot'?'Cloud non chargé — lecture seule':'Hors ligne — lecture seule'));}catch(e){}
       return Promise.resolve();
     }
     if(_saving){if(force)scheduleRetry();return Promise.resolve();}
@@ -23443,25 +23559,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
                 clearLocalDirtyPersist();
                 setSyncStatus('ok','cloud auto-réparé','R'+(_cloudRev||cloudRev)+' · réparé');
                 try{toast('Cloud auto-réparé (écriture interrompue)');}catch(eT){}
-                return {healed:true, via:heal.via};
+                return pullCloudAlways(s.access_token, uid, meta).then(function(){
+                  refreshUiAfterCloudPull();
+                  return {healed:true, via:heal.via, pulled:true};
+                });
               }
-              // Dirty local : JAMAIS pull écrasant — pousser / réécrire
-              if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
-                if(!isDataEmpty(data)){
-                  markLocalDirtyPersist();
-                  return upsertCloud(s.access_token, uid, data, null, {meta:meta, baseRev:cloudRev}).then(function(){
-                    clearLocalDirtyPersist();
-                    return {pulled:false, repairedAhead:true};
-                  });
-                }
-                rememberCloudError({code:'CLOUD_INTEGRITY_MISMATCH', message:'Cloud en avance + local dirty vide — pas de pull'}, 'push-ahead-dirty');
-                setSyncStatus('error','cloud en avance — local dirty conservé (pas de pull)','R'+localRev()+' · intégrité');
-                return {pulled:false, keptLocal:true};
-              }
-              // Pas dirty : pull classique (cloud gagne)
+              // Cloud en avance : toujours recharger. Jamais renvoyer la copie locale par-dessus.
               setSyncStatus('behind','en retard','R'+cloudRev+' · en retard');
               return pullCloudAlways(s.access_token, uid, meta).then(function(){
                 refreshUiAfterCloudPull();
+                clearLocalDirtyPersist();
                 return {pulled:true};
               });
             });
@@ -23505,16 +23612,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
               });
             }
             if(err&&err.code==='REV_CONFLICT'){
-              // Ne pas pull-écraser si restore local dirty non poussé
-              if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
-                rememberCloudError(err, 'push-rev-conflict-keep-local');
-                setSyncStatus('error','conflit révision — local dirty conservé (pas de pull)', 'R'+localRev()+' · conflit');
-                throw err;
-              }
+              // Conflit : le cloud gagne, même si une restauration locale n’a pas encore été envoyée
               setSyncStatus('behind','en retard','R'+(err.meta&&err.meta.revision!=null?err.meta.revision:cloudRev)+' · en retard');
               return loadMeta(s.access_token, uid).then(function(m2){
                 return pullCloudAlways(s.access_token, uid, m2||err.meta||meta).then(function(){
                   refreshUiAfterCloudPull();
+                  clearLocalDirtyPersist();
                   return {pulled:true, conflict:true};
                 });
               });
@@ -23569,18 +23672,20 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(lsGet(LS_APPLY)==='1')return;
     // Pas encore titulaire du verrou : ne pas marquer dirty ni lancer un push.
     if(!_lockHeld)return;
+    if(window.__v2VersionReady===false)return;
+    if(!cloudReadyForWrite())return;
     // Batch autofill / outils Plus : dirty local OK, pas de flush cloud par fiche
     if(window._v2SuppressCloudSchedule){
       markLocalDirtyPersist();
       setSyncStatus('syncing','modifs locales (sync en fin de lot)…','R'+localRev()+' · lot');
       return;
     }
-    if(_readOnly && online() && _tabLeader && _readOnlyReason!=='other-tab'){
+    if(_readOnly && online() && _tabLeader && _readOnlyReason!=='other-tab' && _readOnlyReason!=='cloud-boot'){
       exitReadOnly();
     }
     if(_readOnly || !online()){
       if(!online())enterReadOnly('offline');
-      try{toast(_readOnlyReason==='other-tab'?'Autre onglet — lecture seule':'Hors ligne — lecture seule');}catch(e){}
+      try{toast(_readOnlyReason==='other-tab'?'Autre onglet — lecture seule':(_readOnlyReason==='cloud-boot'?'Cloud non chargé — lecture seule':'Hors ligne — lecture seule'));}catch(e){}
       return;
     }
     markLocalDirtyPersist();
@@ -23710,7 +23815,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var first=!_booted;
     _booted=true;
     if(opts.readOnly){
-      enterReadOnly('offline-boot');
+      enterReadOnly(opts.readOnlyReason||'offline-boot');
     }else{
       exitReadOnly();
       setSyncStatus('ok','à jour','R'+(_cloudRev||localRev())+' · à jour');
@@ -23725,7 +23830,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       refreshUiAfterCloudPull();
       try{if(typeof v2RevealBootUI==='function')v2RevealBootUI();}catch(eR2){}
     }
-    if(!opts.readOnly)startHeartbeat();
+    if(!opts.readOnly || opts.readOnlyReason==='cloud-boot')startHeartbeat();
     // Mini-jauge header + probe stockage après load cloud (non bloquant)
     try{ if(typeof window.v2ShowHdrTools==='function') window.v2ShowHdrTools(); }catch(eTools){}
     if(!opts.readOnly){
@@ -23765,6 +23870,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
           lsSet(LS_REV,String(meta.revision));
         }
         _bootPullFailed=false;
+        _cloudLoaded=true;
         return {meta:meta,data:data,pulled:true};
       }).catch(function(err){
         lsDel(LS_APPLY);
@@ -23774,29 +23880,20 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     return loadPayload(token, uid, meta.parts).then(function(data){
       if(!data)return {meta:meta,data:null,pulled:false};
       try{data=assertPayloadIntegrity(data, meta);}catch(eInt){
-        // Snapshot mixte / promote iOS coupé → tenter heal, jamais écraser un local dirty
+        // Snapshot mixte / promote iOS coupé → tenter heal, puis appliquer le cloud. Jamais garder un local périmé à la place.
         rememberCloudError(eInt, 'pull-integrity');
         var localData=null;
         try{localData=getBackupData();}catch(eL){localData=null;}
-        var dirty=!!_localDirty || lsGet(LS_LOCAL_DIRTY)==='1';
         return healCloudIntegrity(token, uid, meta, localData).then(function(heal){
           if(heal&&heal.healed){
             setSyncStatus('ok','cloud auto-réparé','R'+(_cloudRev||meta.revision)+' · réparé');
-            // Après heal : si dirty, ne pas appliquer cloud par-dessus ; sinon recharger live cohérent
-            if(dirty)return {meta:meta,data:null,pulled:false,healed:true,keptLocal:true};
             return loadPayload(token, uid, meta.parts).then(function(data2){
               if(!data2)return {meta:meta,data:null,pulled:false,healed:true};
               assertPayloadIntegrity(data2, meta);
               return applyOk(data2);
             });
           }
-          if(dirty){
-            setSyncStatus('error','intégrité cloud — local conservé (touche ☁ puis Réparer)','R'+localRev()+' · intégrité');
-            var keep=eInt;
-            keep.keptLocal=true;
-            throw keep;
-          }
-          setSyncStatus('error','cloud illisible — copie locale gardée','R'+localRev()+' · intégrité');
+          setSyncStatus('error','cloud illisible — copie locale gardée en lecture seule','R'+localRev()+' · intégrité');
           throw eInt;
         });
       }
@@ -23853,31 +23950,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
 
   function continueAfterLock(opts){
     opts=opts||{};
+    // Un drapeau d’une session précédente ne saute plus le chargement cloud.
     restoreLocalDirtyFromLs();
     if(!online()){
       if(lsGet(LS_HAS_CLOUD) || localHasClients()){
-        finishBoot({readOnly:true});
+        finishBoot({readOnly:true, readOnlyReason:'offline-boot'});
         return;
       }
       showGate('auth');
       var msg0=$('v2-auth-msg');
       if(msg0)msg0.textContent='Internet requis pour charger le cloud.';
-      return;
-    }
-    // Restore JSON non poussé : NE PAS pull (écraserait le local sain avec un cloud cassé/pollué)
-    if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
-      try{
-        document.documentElement.classList.add('v2-booting');
-        var gateSkip=$('v2-auth-gate');
-        if(gateSkip)gateSkip.style.display='none';
-        var lockSkip=$('v2-device-lock-panel');
-        if(lockSkip)lockSkip.style.display='none';
-      }catch(eSk){}
-      finishBoot({readOnly:false});
-      setSyncStatus('syncing','local dirty — envoi cloud…','R'+localRev()+' · Sync…');
-      try{toast('Données locales prioritaires (restore) — envoi cloud sans recharger le cloud');}catch(eT){}
-      setTimeout(function(){ flush(false); }, 600);
-      if(opts.afterTakeover)schedulePostTakeoverPull();
       return;
     }
     setSyncStatus('syncing','chargement cloud…','R'+localRev()+' · Load');
@@ -23898,12 +23980,23 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     ensureAuth().then(function(s){
       return fetchUserId(s.access_token).then(function(uid){
         return loadMeta(s.access_token, uid).then(function(meta){
-          // 2A + 4A : charger le cloud avant d’afficher (sauf dirty local, géré plus haut)
+          // 2A + 4A : toujours charger le cloud avant d’afficher, même si un drapeau local est présent
           return pullCloudAlways(s.access_token, uid, meta).then(function(pack){
             return {meta:meta, pack:pack};
           });
         }).then(function(res){
-          if(needImport(res&&res.meta)){
+          var meta=res&&res.meta;
+          var pack=res&&res.pack;
+          if(cloudHasSnapshot(meta) && !(pack&&pack.pulled)){
+            var incomplete=new Error('chargement cloud incomplet');
+            incomplete.code='CLOUD_PULL_INCOMPLETE';
+            throw incomplete;
+          }
+          _cloudLoaded=true;
+          _bootPullFailed=false;
+          // Le cloud vient d’être chargé : un ancien drapeau local ne doit plus renvoyer la copie de l’appareil
+          clearLocalDirtyPersist();
+          if(needImport(meta)){
             showGate('import');
             wireImport();
             return;
@@ -23916,9 +24009,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }).catch(function(err){
       rememberCloudError(err, 'boot-pull');
       _bootPullFailed=true;
+      _cloudLoaded=false;
       if(!online()){
         if(lsGet(LS_HAS_CLOUD) || localHasClients()){
-          finishBoot({readOnly:true});
+          finishBoot({readOnly:true, readOnlyReason:'offline-boot'});
           return;
         }
         showGate('auth');
@@ -23926,11 +24020,11 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         if(msgOff)msgOff.textContent=(err&&err.message)||'Cloud indisponible';
         return;
       }
-      // EN LIGNE mais pull échoué : garder le local EN ÉCRITURE (ne plus feindre « hors ligne »)
+      // EN LIGNE mais pull échoué : lecture seule, aucun enregistrement
       if(lsGet(LS_HAS_CLOUD) || localHasClients()){
-        finishBoot({readOnly:false});
+        finishBoot({readOnly:true, readOnlyReason:'cloud-boot'});
         setSyncStatus('error', (err&&err.message)||'chargement cloud échoué', 'R'+localRev()+' · erreur');
-        try{toast('Cloud illisible — données locales gardées. Touche ☁ pour le détail.');}catch(e){}
+        try{toast('Cloud non chargé — lecture seule. Rien n’est enregistré. Touche ☁ pour réessayer.');}catch(e){}
         return;
       }
       showGate('auth');
@@ -23951,7 +24045,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(!online() && lsGet(LS_HAS_CLOUD)){
       // Hors ligne : cache local en lecture seule uniquement (1A) — pas de file à sync plus tard
       _lockHeld=true;
-      finishBoot({readOnly:true});
+      finishBoot({readOnly:true, readOnlyReason:'offline-boot'});
       return;
     }
     ensureAuth().then(function(s){
@@ -23969,7 +24063,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     }).catch(function(err){
       if(lsGet(LS_HAS_CLOUD)){
         _lockHeld=true;
-        finishBoot({readOnly:true});
+        finishBoot({readOnly:true, readOnlyReason:online()?'cloud-boot':'offline-boot'});
         return;
       }
       showGate('auth');
@@ -24074,16 +24168,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     try{deviceId();}catch(e){}
     window.addEventListener('online',function(){
       if(_ejecting)return;
-      // Sortir du RO « offline » tout de suite si on a une restauration dirty à pousser
-      // (évite Alain coincé en « Hors ligne lecture seule » + R#### · erreur après restore).
-      if(_localDirty && _tabLeader && _readOnlyReason!=='other-tab'){
-        exitReadOnly();
-        setSyncStatus('syncing','envoi après restore…','R'+localRev()+' · sync');
-        try{paintBanner();}catch(eD){}
-        flush(false);
-        return;
-      }
-      // Sinon : reclaim verrou + recharger le cloud (gagne) — pas de flush de file locale
+      // Retour réseau : recharger le cloud d’abord. Ne jamais renvoyer la copie locale par-dessus.
       setSyncStatus('syncing','reconnexion…','R'+localRev()+' · sync');
       try{paintBanner();}catch(e){}
       if(session())afterAuth();
@@ -24131,13 +24216,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
 
   /**
-   * Réparation explicite : écrase le cloud incohérent avec le JSON local sain.
-   * - export JSON secours automatique avant
-   * - refuse base vide
-   * - CAS sur la révision cloud actuelle (pas un max local fantôme)
-   * - nettoie staging puis upsert (staging→CAS→promote→purge live/staging)
-   * - vérifie par relecture + assertPayloadIntegrity
-   * - ne touche jamais au local (pas de pull/apply)
+   * Réparation explicite : d’abord recharger / soigner le cloud.
+   * Si le cloud redevient lisible, il est appliqué — la copie locale ne le remplace pas.
+   * Si le cloud reste illisible, on n’écrit pas le local par-dessus : restauration JSON ensuite.
    */
   var _repairBusy=false;
   function exportLocalJsonBackupSafe(){
@@ -24170,9 +24251,6 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       try{toast('Lecture seule (autre onglet) — réparation refusée');}catch(e){}
       return Promise.resolve({ok:false, reason:'readonly-tab'});
     }
-    if(online() && _readOnly && _readOnlyReason!=='other-tab'){
-      exitReadOnly();
-    }
     if(!_lockHeld && _booted){
       try{toast('Verrou appareil requis — prenez la main sur cet appareil d’abord');}catch(e){}
       setSyncStatus('error','verrou requis pour réparer le cloud','R'+localRev()+' · verrou');
@@ -24192,24 +24270,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       try{toast('Base locale vide — on n’écrase pas le cloud');}catch(e){}
       return Promise.resolve({ok:false, reason:'empty'});
     }
-    if(!opts.skipExport){
-      if(!exportLocalJsonBackupSafe()){
-        try{toast('Export JSON secours impossible — réparation annulée (sécurité)');}catch(e){}
-        return Promise.resolve({ok:false, reason:'export-failed'});
-      }
-    }
     _repairBusy=true;
-    markLocalDirtyPersist();
-    setSyncStatus('syncing','réparation cloud (local → cloud)…','R'+localRev()+' · réparation');
-    try{toast('Réparation cloud : écriture du local, puis vérification…');}catch(eT){}
-    function runOnce(token, uid, meta){
-      var cloudRev=Number(meta&&meta.revision||0)||0;
-      return cleanStagingParts(token, uid).then(function(){
-        return upsertCloud(token, uid, data, null, {meta:meta, baseRev:cloudRev});
-      }).then(function(){
-        return verifyCloudReadable(token, uid);
-      });
-    }
+    setSyncStatus('syncing','rechargement du cloud…','R'+localRev()+' · réparation');
+    try{toast('Rechargement du cloud d’abord — la copie locale ne remplace pas le cloud.');}catch(eT){}
     return ensureAuth().then(function(s){
       return fetchUserId(s.access_token).then(function(uid){
         return loadMeta(s.access_token, uid).then(function(meta){
@@ -24217,39 +24280,53 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
             handleSessionStolen(meta);
             throw new Error('DEVICE_LOCK');
           }
-          return runOnce(s.access_token, uid, meta).catch(function(err){
-            if(err&&err.code==='REV_CONFLICT'){
-              // Une seule relance CAS avec la méta fraîche — jamais de pull
-              return loadMeta(s.access_token, uid).then(function(m2){
-                return runOnce(s.access_token, uid, m2||err.meta||meta);
+          return healCloudIntegrity(s.access_token, uid, meta, data).then(function(){
+            return pullCloudAlways(s.access_token, uid, meta);
+          }).then(function(pack){
+            if(pack&&pack.pulled){
+              refreshUiAfterCloudPull();
+              return verifyCloudReadable(s.access_token, uid).then(function(verified){
+                return {pulled:true, verified:verified};
               });
             }
-            throw err;
+            return verifyCloudReadable(s.access_token, uid).then(function(verified){
+              return pullCloudAlways(s.access_token, uid, verified.meta||meta).then(function(pack2){
+                if(pack2&&pack2.pulled)refreshUiAfterCloudPull();
+                return {pulled:!!(pack2&&pack2.pulled), verified:verified};
+              });
+            });
           });
         });
       });
-    }).then(function(verified){
+    }).then(function(res){
       _repairBusy=false;
-      clearLocalDirtyPersist();
-      clearRememberedCloudError();
-      if(verified&&verified.meta&&verified.meta.revision!=null){
-        _cloudRev=Number(verified.meta.revision)||0;
-        lsSet(LS_REV,String(verified.meta.revision));
+      if(res&&res.pulled){
+        _cloudLoaded=true;
+        _bootPullFailed=false;
+        clearLocalDirtyPersist();
+        clearRememberedCloudError();
+        if(_readOnly && _readOnlyReason!=='other-tab')exitReadOnly();
+        if(res.verified&&res.verified.meta&&res.verified.meta.revision!=null){
+          _cloudRev=Number(res.verified.meta.revision)||0;
+          lsSet(LS_REV,String(res.verified.meta.revision));
+        }
+        lsSet(LS_HAS_CLOUD,'1');
+        lsSet(LS_LAST_OK,new Date().toISOString());
+        setSyncStatus('ok','cloud rechargé','R'+(_cloudRev||localRev())+' · à jour');
+        try{toast('Cloud rechargé — la copie locale n’a pas remplacé le cloud');}catch(e){}
+        try{if(typeof renderMore==='function')renderMore();}catch(eR){}
+        return {ok:true, revision:_cloudRev, verified:true, pulled:true};
       }
-      lsSet(LS_HAS_CLOUD,'1');
-      lsSet(LS_LAST_OK,new Date().toISOString());
-      setSyncStatus('ok','cloud réparé depuis le local','R'+(_cloudRev||localRev())+' · réparé');
-      try{toast('Cloud réparé et vérifié — données locales intactes');}catch(e){}
-      try{if(typeof renderMore==='function')renderMore();}catch(eR){}
-      return {ok:true, revision:_cloudRev, verified:true};
+      var unread=new Error('CLOUD_STILL_UNREADABLE');
+      unread.code='CLOUD_STILL_UNREADABLE';
+      throw unread;
     }).catch(function(err){
       _repairBusy=false;
-      markLocalDirtyPersist();
       if(err&&err.message==='DEVICE_LOCK')return {ok:false, reason:'lock'};
       rememberCloudError(err, 'repair-cloud');
-      var msg=(err&&err.message)||'réparation cloud échouée';
+      var msg=(err&&err.message)||'cloud encore illisible';
       setSyncStatus('error', msg, 'R'+localRev()+' · réparation');
-      try{toast('Réparation échouée — local conservé. '+msg);}catch(e){}
+      try{toast('Le cloud n’a pas pu être rechargé. Restaurez un JSON seulement après un chargement cloud réussi.');}catch(e){}
       try{if(typeof renderMore==='function')renderMore();}catch(eR2){}
       return {ok:false, error:err};
     });
@@ -24259,16 +24336,13 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var detail=last&&last.message?('<br><br>Dernière erreur : <code style="font-size:10px;">'+escH(String(last.message))+'</code>'):'';
     openModal(
       'Réparer le cloud avec mes données locales',
-      '<p style="font-size:12px;color:var(--text2);line-height:1.5;">Le cloud est incohérent (souvent : iPhone en arrière-plan / écran verrouillé pendant l’envoi — méta avancée, parts pas encore à jour).<br><br>'
-        +'<strong>Sur ton iPhone, cette action :</strong><br>'
-        +'1. Télécharge un <strong>export JSON de secours</strong> (Fichiers)<br>'
-        +'2. Réécrit le cloud depuis <strong>cet iPhone</strong><br>'
-        +'3. Vérifie que tout est lisible<br><br>'
-        +'<strong>Garde l’app ouverte</strong> jusqu’au message « Cloud réparé ». Ne touche pas au PC. Refuse si la base locale est vide.'
+      '<p style="font-size:12px;color:var(--text2);line-height:1.5;">Cette action <strong>recharge le cloud</strong>. Elle n’envoie plus la copie de cet appareil par-dessus.<br><br>'
+        +'Si le cloud redevient lisible, l’app affiche les données du cloud.<br>'
+        +'Si le cloud reste illisible, rien n’est enregistré. Restaurez ensuite un JSON, seulement après un chargement cloud réussi.'
         +detail+'</p>',
       [
         {label:'Annuler',cls:'btn-ghost'},
-        {label:'Exporter puis réparer',cls:'btn-primary',action:function(){repairCloudWithLocal();}}
+        {label:'Recharger le cloud',cls:'btn-primary',action:function(){repairCloudWithLocal();}}
       ]
     );
   }
@@ -24291,17 +24365,19 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         +(lastErr.at?'<br><span style="opacity:.7">'+escH(String(lastErr.at))+'</span>':'')
         +'</div>';
     }
-    if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
-      html+='<div style="font-size:11px;color:#c9a227;margin-bottom:8px;">Local dirty mémorisé — démarrage sans pull cloud (JSON local prioritaire).</div>';
+    if(_bootPullFailed || !_cloudLoaded){
+      html+='<div style="font-size:11px;color:#c9a227;margin-bottom:8px;">Cloud pas encore chargé — lecture seule. « Forcer sync » réessaie le chargement, sans envoyer la copie locale.</div>';
+    }else if(_localDirty || lsGet(LS_LOCAL_DIRTY)==='1'){
+      html+='<div style="font-size:11px;color:#c9a227;margin-bottom:8px;">Modifications de cette session pas encore envoyées. Au prochain démarrage, le cloud sera chargé d’abord.</div>';
     }
     if(s){
       html+='<div style="font-size:11px;color:var(--text2);margin-bottom:8px;line-height:1.4;">Appareil actif : <strong>'+escH(deviceName())+'</strong>'+(_lockHeld?' · verrou OK':' · verrou non tenu')+(_readOnly?' · <strong>lecture seule</strong>':'')+'</div>';
       html+='<label style="font-size:10px;color:var(--text3);">Nom de cet appareil</label>';
       html+='<input id="v2-device" class="form-input" value="'+escH(deviceName())+'" style="margin-bottom:8px;">';
-      html+='<button type="button" class="btn btn-secondary" id="v2-force-sync" style="width:100%;margin-bottom:6px;"'+(_readOnly?' disabled':'')+'>Forcer sync maintenant</button>';
+      html+='<button type="button" class="btn btn-secondary" id="v2-force-sync" style="width:100%;margin-bottom:6px;"'+((_readOnly && _readOnlyReason!=='cloud-boot')?' disabled':'')+'>Forcer sync maintenant</button>';
       html+='<button type="button" class="btn btn-secondary" id="v2-repair-cloud" style="width:100%;margin-bottom:6px;">Réparer le cloud avec mes données locales</button>';
       html+='<button type="button" class="btn btn-ghost" id="v2-logout" style="width:100%;">Se déconnecter</button>';
-      html+='<div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Cloud-first : pull au démarrage sauf dirty local · push après vraie modif · « Forcer sync » sans modif = rechargement cloud · hors ligne = lecture seule · un seul appareil à la fois. Console : [COMMERCEbox cloud].</div>';
+      html+='<div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Cloud-first : toujours charger le cloud au démarrage · un appareil ne renvoie plus sa copie locale par-dessus · si le chargement échoue, lecture seule · « Forcer sync » recharge le cloud s’il n’y a pas de modif de cette session · hors ligne = lecture seule · un seul appareil à la fois. Console : [COMMERCEbox cloud].</div>';
     }else{
       html+='<button type="button" class="btn btn-primary" id="v2-relogin" style="width:100%;">Se connecter</button>';
     }
@@ -24358,8 +24434,12 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   };
   function tryResumeAfterIosSuspend(){
     if(_saving||_reconcileBusy||lsGet(LS_APPLY)==='1')return;
+    if(!cloudReadyForWrite()){
+      retryCloudLoad();
+      return;
+    }
     var last=readRememberedCloudError();
-    var needHeal=!!(_localDirty||lsGet(LS_LOCAL_DIRTY)==='1')
+    var needHeal=canRewriteCloudFromLocal()
       || (last&&(String(last.code||'')==='CLOUD_INTEGRITY_MISMATCH'||String(last.code||'')==='PROMOTE_INCOMPLETE'||String(last.message||'').indexOf('CLOUD_INTEGRITY_MISMATCH')>=0||String(last.message||'').indexOf('PROMOTE_INCOMPLETE')>=0));
     if(needHeal){
       setSyncStatus('syncing','reprise iPhone — réparation…','R'+localRev()+' · Sync…');
@@ -24373,19 +24453,20 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
           reconcileFromCloud({force:true});
           return;
         }
-        // Pas de heal possible : si dirty, flush (push) ; sinon reconcile
-        if(_localDirty||lsGet(LS_LOCAL_DIRTY)==='1')flush(false);
-        else reconcileFromCloud({force:false});
+        // Pas de heal : recharger le cloud. Les modifs de cette session partent seulement si le cloud n’est pas en avance.
+        if(canRewriteCloudFromLocal())flush(false);
+        else reconcileFromCloud({force:true});
       }).catch(function(){
-        if(_localDirty||lsGet(LS_LOCAL_DIRTY)==='1')flush(false);
-        else reconcileFromCloud({force:false});
+        if(canRewriteCloudFromLocal())flush(false);
+        else reconcileFromCloud({force:true});
       });
       return;
     }
     reconcileFromCloud({force:false});
   }
-  window.v2CloudIsReadOnly=function(){return !!_readOnly || !online() || !_tabLeader;};
+  window.v2CloudIsReadOnly=function(){return !!_readOnly || !online() || !_tabLeader || !!_bootPullFailed || (_booted && !_cloudLoaded);};
   window.v2CloudBootPullFailed=function(){return !!_bootPullFailed;};
+  window.v2CloudHasLoaded=function(){return !!_cloudLoaded && !_bootPullFailed;};
   window.v2CloudIsTabLeader=function(){return !!_tabLeader;};
   /** Avant Forcer MAJ : stoppe retries sync pour ne pas bloquer le reload (beforeunload). Dirty inchangé. */
   window.v2CloudPauseForAppUpdate=function(){
@@ -24396,13 +24477,31 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   /** Bloque les écritures locales hors ligne / onglet secondaire (cloud écraserait sinon). */
   window.v2AllowLocalWrite=function(reason){
     if(lsGet(LS_APPLY)==='1')return true; // apply cloud autorisé
+    if(_bootPullFailed){
+      var nowB=Date.now();
+      if(nowB-_roWriteToastAt>2500){
+        _roWriteToastAt=nowB;
+        try{toast('Cloud non chargé — lecture seule (rien n’est enregistré)');}catch(eB){}
+      }
+      return false;
+    }
+    if(_booted && !_cloudLoaded && session()){
+      var nowC=Date.now();
+      if(nowC-_roWriteToastAt>2500){
+        _roWriteToastAt=nowC;
+        try{toast('Cloud non chargé — lecture seule (rien n’est enregistré)');}catch(eC){}
+      }
+      return false;
+    }
     if(!_readOnly && online() && _tabLeader)return true;
     var now=Date.now();
     if(now-_roWriteToastAt>2500){
       _roWriteToastAt=now;
       var msg=!_tabLeader
         ? 'Autre onglet actif — celui-ci est en lecture seule'
-        : 'Hors ligne — lecture seule (modifs bloquées : le cloud les écraserait au retour)';
+        : (_readOnlyReason==='cloud-boot'
+          ? 'Cloud non chargé — lecture seule (rien n’est enregistré)'
+          : 'Hors ligne — lecture seule (modifs bloquées : le cloud les écraserait au retour)');
       try{toast(msg);}catch(e){}
     }
     return false;
@@ -24480,25 +24579,26 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     clearTimeout(_timer);
     _suppressSaveUntil=Date.now()+4000;
   };
-  /** Après restore JSON manuel : dirty persisté + lever le suppress pour permettre le push (cloud gagne sinon). */
+  /** Après restore JSON manuel : dirty de session seulement. Au prochain démarrage, le cloud est chargé d’abord. */
   window.v2CloudNoteManualRestore=function(){
+    if(!cloudReadyForWrite())return;
     markLocalDirtyPersist();
     _suppressSaveUntil=0;
     clearTimeout(_timer);
   };
   /**
-   * Push après restore JSON : sort de la lecture seule « offline » si le réseau est là,
-   * pousse (dirty), et en cas d’échec garde dirty + réessai — sans coincer Alain en RO.
+   * Push après restore JSON, seulement si le cloud de cette session a déjà été chargé.
+   * Un échec peut réessayer pendant la session. Au prochain démarrage, le cloud est rechargé d’abord.
    */
   window.v2CloudFlushAfterRestore=function(){
-    if(online() && _tabLeader && _readOnly && _readOnlyReason!=='other-tab'){
-      exitReadOnly();
+    if(!cloudReadyForWrite()){
+      try{toast('Chargez d’abord le cloud, puis restaurez le JSON.');}catch(eR){}
+      return Promise.resolve({ok:false, reason:'cloud-not-loaded'});
     }
     if(!online()){
-      markLocalDirtyPersist();
       enterReadOnly('offline');
-      setSyncStatus('error', 'restauré en local — sync cloud dès le retour réseau', 'R'+localRev()+' · local');
-      try{toast('JSON restauré en local. Dès que le réseau revient, la sync cloud repartira.');}catch(e0){}
+      setSyncStatus('error', 'restauré en local — le cloud sera rechargé au retour réseau', 'R'+localRev()+' · local');
+      try{toast('JSON restauré en local. Au retour du réseau, le cloud sera chargé d’abord.');}catch(e0){}
       return Promise.resolve({localOnly:true});
     }
     markLocalDirtyPersist();
@@ -24514,7 +24614,6 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       markLocalDirtyPersist();
       rememberCloudError(err, 'flush-after-restore');
       scheduleRetry();
-      if(online() && _tabLeader) exitReadOnly();
       setSyncStatus('error', (err&&err.message)||'sync après restore', 'R'+localRev()+' · erreur');
       try{toast('JSON restauré en local — sync cloud à réessayer (réseau)');}catch(e2){}
       return {ok:false, error:err};
@@ -26700,9 +26799,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2026-12-31-v2-affaires-colonnes-swap-001"></script>
-<script src="./plan-cp-group.js?v=2026-12-31-v2-affaires-colonnes-swap-001"></script>
-<script src="./map-clients.js?v=2026-12-31-v2-affaires-colonnes-swap-001"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-force-update-boot-002"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-force-update-boot-002"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-force-update-boot-002"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.

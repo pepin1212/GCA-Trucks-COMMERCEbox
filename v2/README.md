@@ -3,7 +3,7 @@
 Copie isolée de l’app (ne modifie pas V1 à la racine du repo).
 
 - **Auth** e-mail/mot de passe obligatoire
-- **Cloud-first** : pull cloud au démarrage avant affichage
+- **Cloud-first** : toujours pull cloud au démarrage avant affichage ; un drapeau local ne saute plus ce chargement ; échec = lecture seule
 - **Verrou 1 appareil** (heartbeat cloud + prise forcée si appareil perdu)
 - **Autosave cloud** debounced (~1,2 s) vers un projet Supabase Free dédié
 - **Rechargement cloud** au focus / si révision en retard / après prise de session (+ 2ᵉ pull ~3 s)

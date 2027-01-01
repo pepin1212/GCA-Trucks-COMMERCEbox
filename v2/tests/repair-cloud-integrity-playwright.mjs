@@ -1,7 +1,7 @@
 /**
- * Playwright — API réparation exposée + refus vide + source verify/staging.
+ * Page locale — API réparation exposée + rechargement cloud (pas d’écrasement local).
  */
-import { chromium } from '/tmp/fusion-sw-fresh/node_modules/playwright/index.mjs';
+import puppeteer from '/tmp/cloud-first-test/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -35,14 +35,25 @@ const server = http.createServer((req, res) => {
 
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
-const browser = await chromium.launch({ headless: true });
+const browser = await puppeteer.launch({
+  executablePath: '/usr/local/bin/google-chrome',
+  headless: true,
+  args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
+});
 const page = await browser.newPage();
-await page.route(/supabase\.co/i, (route) => route.abort());
+await page.setRequestInterception(true);
+page.on('request', (req) => {
+  if (/supabase\.co/i.test(req.url())) {
+    req.abort();
+    return;
+  }
+  req.continue();
+});
 await page.goto(`http://127.0.0.1:${port}/index.html?v=${encodeURIComponent(BUILD)}`, {
   waitUntil: 'domcontentloaded',
   timeout: 60000
 });
-await page.waitForFunction(() => typeof APP_BUILD === 'string', null, { timeout: 20000 });
+await page.waitForFunction(() => typeof APP_BUILD === 'string', { timeout: 20000 });
 assert(await page.evaluate((b) => APP_BUILD === b, BUILD), 'APP_BUILD');
 
 const api = await page.evaluate(() => ({
@@ -55,8 +66,10 @@ assert(api.repair && api.prompt && api.getErr, 'API réparation exposée');
 const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 assert(src.indexOf('function verifyCloudReadable') >= 0, 'verify');
 assert(src.indexOf('cleanStagingParts') >= 0, 'staging clean');
-assert(src.indexOf('Exporter puis réparer') >= 0, 'confirm label');
-assert(/baseRev:cloudRev/.test(src), 'CAS sur revision cloud');
+assert(src.indexOf('Recharger le cloud') >= 0, 'confirm label');
+assert(src.indexOf('la copie locale ne remplace pas le cloud') >= 0, 'réparer recharge le cloud');
+assert(/baseRev:cloudRev/.test(src) === false || src.indexOf('Jamais renvoyer la copie locale par-dessus') >= 0,
+  'plus d’upsert local avec la révision cloud du moment au boot');
 
 await browser.close();
 server.close();
