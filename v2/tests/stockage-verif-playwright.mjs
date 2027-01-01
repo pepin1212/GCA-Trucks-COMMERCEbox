@@ -120,6 +120,8 @@ async function run() {
   const identical = await page.evaluate(async () => {
     const report = await window.v2VerifyRun({ source: 'test-identical', silent: true });
     if (typeof showScreen === 'function') showScreen('more');
+    if (typeof renderQualite === 'function') renderQualite();
+    await new Promise((r) => setTimeout(r, 120));
     if (typeof window.v2PaintCoreIdbPanel === 'function') window.v2PaintCoreIdbPanel();
     const panel = document.getElementById('v2-core-verify-report');
     return {

@@ -187,11 +187,13 @@ async function run() {
   assert(st.idbOk, 'IDB holds 120 clients');
 
   // Panel Plus + toast session flag
-  const ui = await page.evaluate(() => {
+  const ui = await page.evaluate(async () => {
     try {
       const g = document.getElementById('v2-auth-gate');
       if (g) g.style.display = 'none';
       if (typeof showScreen === 'function') showScreen('more');
+      if (typeof renderQualite === 'function') renderQualite();
+      await new Promise((r) => setTimeout(r, 150));
       if (typeof window.v2PaintCoreIdbPanel === 'function') window.v2PaintCoreIdbPanel();
     } catch (e) {}
     const panel = document.getElementById('v2-core-idb-panel');

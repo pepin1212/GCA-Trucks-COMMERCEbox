@@ -108,14 +108,15 @@ async function run() {
   const map = await shot('map', 'stockage-hdr-02-map');
   const aff = await shot('affaires', 'stockage-hdr-03-affaires');
 
-  // Tap pill → Plus détail
+  // Tap pill → Qualité, détail stockage
   await page.click('#v2-storage-pill');
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(1200);
   const detail = await page.evaluate(() => ({
     screen: window.currentScreen || '',
-    gauge: !!(document.getElementById('v2-storage-gauge') && document.getElementById('v2-storage-gauge').innerText.indexOf('Stockage') >= 0)
+    gauge: !!(document.getElementById('v2-storage-gauge') && document.getElementById('v2-storage-gauge').innerText.indexOf('Stockage') >= 0),
+    qualite: !!document.querySelector('#more-content .screen-title') && (document.querySelector('#more-content .screen-title').textContent || '').indexOf('Qualité') >= 0
   }));
-  assert(detail.screen === 'more' || detail.gauge, 'tap ouvre détail Plus');
+  assert(detail.gauge && detail.qualite, 'tap ouvre Qualité au détail stockage');
   await page.screenshot({ path: MEDIA + '/stockage-hdr-04-tap-detail.png', fullPage: false });
 
   const out = { marche, map, aff, detail, ok: true };
