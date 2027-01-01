@@ -944,7 +944,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-01-v2-vd-affichage-003';
+const APP_BUILD='2027-01-01-v2-vd-suivi-004';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -15745,7 +15745,7 @@ document.addEventListener('DOMContentLoaded',function(){
     html+=sec('5. IMMAT','<p>Une ligne par site, avec les volumes par année et le score. La recherche, les filtres de page, les tris et les filtres de colonnes sont enregistrés avec le JSON et le coffre. Le défilement n’est pas enregistré.</p><p>Le filtre <strong>PROJET</strong> en OFF retire les projets de l’année en cours, les projets <strong>FUTUR</strong> quelle que soit leur date, et les pas de projet de l’année en cours. En ON, il ne garde que ces fiches.</p><p>La colonne visite distingue À visiter, Visité et Ne pas visiter. Le bouton <strong>P</strong> propose Projet, Pas de projet et Simple visite.</p><p>L’export Excel d’une case contient la colonne Possession.</p>');
     html+=sec('6. Tournées','<p>Mêmes masques en trois états : EXCLUS, ACCESSIBLES, INACTIFS, Projets, Sites sec., Sans fiche. Le filtre Projets suit la même règle que sur IMMAT. Types : tous, tracteurs, porteurs. Profils commerciaux à la place des anciens boutons Flotte. Le bouton <strong>P</strong> ouvre Projet, Pas de projet ou Simple visite. <strong>Créer client</strong> ouvre le même formulaire Nom + SIRET que Plus. + Créer groupe, Ouvrir et Fermer agissent sur la liste.</p>');
     html+=sec('7. Fiche client','<p><strong>Modifier la fiche</strong> change le nom, l’adresse, la ville, le canton, le département, le pays, le vendeur et le téléphone de ce site. La TVA et le SIRET d’une fiche déjà créée restent fixes. Un client créé dans l’application et ces modifications sont dans le JSON et le coffre. Un import CRM les réapplique.</p><p><strong>Projet détecté</strong> ouvre une affaire. <strong>Pas de projet</strong> concerne l’année en cours. <strong>Simple visite</strong> enregistre la date du jour et un commentaire. Elle ne crée ni projet, ni affaire, ni commission, et ne retire pas le client des tournées.</p><p>L’historique affiche ces trois événements, du plus récent au plus ancien, avec Supprimer après confirmation. Supprimer un projet retire aussi l’affaire et les commissions liées. Supprimer Pas de projet retire le masquage de l’année. Supprimer une simple visite ne retire que la ligne.</p><p>Possession OUI ou NON se règle sur chaque véhicule du parc. NON le sort des opportunités de renouvellement. Le véhicule reste exportable, avec Possession = NON.</p><p>Le résumé du projet sur la fiche écrit <strong>VO</strong> ou <strong>VD</strong> quand la ligne n’est pas un VN. Exemple : « 1 Tracteur VD gagné ». Un VN reste écrit comme avant : « 2 Tracteur gagnés ».</p>');
-    html+=sec('8. Affaires et Commissions','<p>Affaires regroupe les projets et les affaires chaudes. Le bouton Créer un projet client ouvre la recherche client ; si le client est inconnu, <strong>Nouveau client</strong> en bas ouvre le flux Nom + SIRET, puis revient au projet.</p><p>Sur chaque ligne d’affaire, on choisit <strong>VN</strong>, <strong>VO</strong> ou <strong>VD</strong>. <strong>VN</strong> = véhicule neuf. <strong>VO</strong> = véhicule d’occasion. <strong>VD</strong> = véhicule neuf déjà immatriculé, véhicule de démonstration. Un modèle marqué DEMO reste VN tant qu’on ne choisit pas VD à la main. Une affaire nouvelle part en VN.</p><p>Commissions regroupe les livraisons. Le tableau de suivi, replié au départ, compte les camions en commande et en livraison, mois par mois. Un clic sur le client ouvre la fiche. Un clic sur le nombre de commandes ouvre l’affaire. Un clic sur le nombre de livraisons filtre les commissions de ce client pour ce mois.</p><p>Un VD se comporte comme un VN dans les totaux des commissions, dans l’avancement et dans la rémunération. Le récapitulatif, le détail par mois et par client, et la ligne TOTAL comptent le VD avec les VN, y compris le prix de vente. La ligne du suivi montre quand même le type VD. La recherche des commissions lit aussi VN, VO et VD.</p><p>La commande d’un VD suit le tarif du neuf : porteur 550 €, tracteur 400 €. Un VO reste à 400 €. La prime de marge d’un VD suit la même règle qu’un VN : à partir de 7 %, 3 % de la marge. La marge d’un VD reste visible sur la ligne et entre dans le total de marge. Elle n’entre pas dans la moyenne.</p>');
+    html+=sec('8. Affaires et Commissions','<p>Affaires regroupe les projets et les affaires chaudes. Le bouton Créer un projet client ouvre la recherche client ; si le client est inconnu, <strong>Nouveau client</strong> en bas ouvre le flux Nom + SIRET, puis revient au projet.</p><p>Sur chaque ligne d’affaire, on choisit <strong>VN</strong>, <strong>VO</strong> ou <strong>VD</strong>. <strong>VN</strong> = véhicule neuf. <strong>VO</strong> = véhicule d’occasion. <strong>VD</strong> = véhicule neuf déjà immatriculé, véhicule de démonstration. Un modèle marqué DEMO reste VN tant qu’on ne choisit pas VD à la main. Une affaire nouvelle part en VN.</p><p>Commissions regroupe les livraisons. Le tableau de suivi, replié au départ, compte les camions en commande et en livraison, mois par mois. Un clic sur le client ouvre la fiche. Un clic sur le nombre de commandes ouvre l’affaire. Un clic sur le nombre de livraisons filtre les commissions de ce client pour ce mois.</p><p>Dans le suivi des commissions, un VD se compte à part des VN. Le récapitulatif par année, le détail par mois, le détail par client et la ligne TOTAL montrent VN, VO et VD pour le nombre de commandes, le nombre de livraisons et le prix. Le chiffre VN ne comprend plus les VD. La ligne du suivi montre le type VD. La recherche des commissions lit aussi VN, VO et VD.</p><p>La commande d’un VD suit le tarif du neuf : porteur 550 €, tracteur 400 €. Un VO reste à 400 €. Les euros de commission d’un VD restent donc ceux d’un VN. La prime de marge d’un VD suit la même règle qu’un VN : à partir de 7 %, 3 % de la marge. La marge d’un VD reste visible sur la ligne. Elle n’entre ni dans le total de marge, ni dans la moyenne.</p><p>Dans le portefeuille Marché, dans l’objectif du Plan et dans AVANCEMENT, un VD compte comme un VN. Les compteurs Affaires et l’export reporting projets ne séparent pas le VD des autres camions, sauf la colonne de type déjà présente.</p>');
     html+=sec('9. Activité','<p>Le journal liste les actions de cet appareil. Chaque ligne a <strong>Fiche client</strong> et <strong>Supprimer</strong>. Le filtre <strong>Projet / Pas de projet / Visite</strong> garde aussi le résultat d’un projet. La création d’un projet laisse une ligne. Le passage de EN COURS à GAGNÉ, ou vers un autre résultat, laisse une deuxième ligne.</p><p>Le journal part dans le JSON et dans le coffre. Un appareil neuf le retrouve avec le reste de la base.</p>');
     html+=sec('10. Plus','<p><strong>BASE CRM</strong> charge les clients. <strong>Nouvelles immatriculations</strong> ajoute une plaque qui n’est pas encore dans le parc. Si la plaque existe déjà, la fenêtre montre le véhicule déjà enregistré avant la validation. Cette plaque n’est pas ajoutée une seconde fois. Rattachement : SIRET exact, sinon SIREN, sinon TVA (fiche unique ou multi-sites via nom/ville/site principal). Aucune nouvelle fiche créée automatiquement. <strong>Remplacer tout le parc</strong> est à part et demande confirmation.</p><p><strong>Supprimer une immatriculation</strong> : tapez la plaque comme sur la fiche, ou avec des tirets. Espaces, tirets et majuscules sont ignorés. Le bouton rouge n’apparaît que si une seule plaque correspond exactement. Une confirmation demande encore « Supprimer [plaque] chez [client] ? ». Hors ligne, la suppression est impossible. La fiche client n’a pas de bouton de suppression d’immatriculation.</p><p><strong>Mémoriser les fichiers d’origine</strong> se fait une fois. Cela ne change pas les fiches ni le parc. <strong>Exporter les deux Excel</strong> reprend les colonnes de ces fichiers. Une cellule modifiée est en rouge. Une fiche créée ou une immatriculation ajoutée est en rouge sur toute la ligne. Les fichiers d’origine ne sont pas réécrits. Projets, affaires, commissions et journal restent dans le JSON et le coffre.</p><p><strong>Créer un client</strong> exige Nom + SIRET (TVA auto si vide). Alerte si le SIRET est déjà sur une fiche ou sur une immat. sans client. <strong>Qualité</strong> signale les écarts de TVA, de SIRET et de rattachement. <strong>Forcer la mise à jour</strong> recharge la version de l’application. <strong>Tout effacer</strong> vide la base de cet appareil après confirmation. La copie déjà envoyée au coffre reste en ligne.</p>');
     html+=sec('11. Récupérer un appareil neuf','<p>Installez l’application, puis Plus → Charger sauvegarde JSON, ou récupérez le coffre. La base revient telle qu’elle était à l’enregistrement : clients, fiches modifiées, clients créés, immatriculations, possession OUI/NON, projets, affaires, commissions, archives, groupes, contacts, exclusions, accessibles, réglages d’IMMAT et journal Activité.</p><p>Le coffre et le JSON portent le même contenu. Si le coffre est injoignable, le JSON suffit. La connexion au coffre, elle, se refait sur le nouvel appareil.</p>');
@@ -19653,8 +19653,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function yearOfDate(v){var s=iso(v);return s?s.slice(0,4):'';}
   function monthOfDate(v){var s=iso(v);return s?s.slice(0,7):'';}
   function isVoUnit(d){var v=norm2((d&&d.vnvo)||'VN'); return v==='VO'||v.indexOf('OCCAS')>=0;}
+  function isVdUnit(d){return norm2((d&&d.vnvo)||'')==='VD';}
   function bumpVnvoCount(row, prefix, d){
     if(isVoUnit(d))row[prefix+'VO']++;
+    else if(isVdUnit(d))row[prefix+'VD']++;
     else row[prefix+'VN']++;
   }
   function getCommYearExpanded(){
@@ -19682,7 +19684,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var map={}, mode=getCommYearMode();
     (rows||[]).forEach(function(raw){
       truckCopies(raw).forEach(function(d){
-        var empty={y:'',cmdVO:0,cmdVN:0,livVO:0,livVN:0};
+        var empty={y:'',cmdVO:0,cmdVN:0,cmdVD:0,livVO:0,livVN:0,livVD:0};
         if(mode.orders){
           var oy=yearOfDate(d.orderDate); if(oy){if(!map[oy])map[oy]=Object.assign({},empty,{y:oy}); bumpVnvoCount(map[oy],'cmd',d);}
         }
@@ -19698,7 +19700,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(!y)return [];
     (rows||[]).forEach(function(raw){
       truckCopies(raw).forEach(function(d){
-        var empty={m:'',cmdVO:0,cmdVN:0,livVO:0,livVN:0};
+        var empty={m:'',cmdVO:0,cmdVN:0,cmdVD:0,livVO:0,livVN:0,livVD:0};
         if(mode.orders){
           var om=monthOfDate(d.orderDate);
           if(om&&om.slice(0,4)===y){if(!map[om])map[om]=Object.assign({},empty,{m:om}); bumpVnvoCount(map[om],'cmd',d);}
@@ -19720,7 +19722,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         var hitOrder=!!mode.orders&&om===m, hitLiv=!!mode.deliveries&&dm===m;
         if(!hitOrder&&!hitLiv)return;
         var k=clientAggKey(d);
-        if(!map[k])map[k]={k:k,name:clientAggName(d),siteKey:String((d&&d.siteKey)||''),tva:String((d&&d.tva)||''),cmdVO:0,cmdVN:0,livVO:0,livVN:0};
+        if(!map[k])map[k]={k:k,name:clientAggName(d),siteKey:String((d&&d.siteKey)||''),tva:String((d&&d.tva)||''),cmdVO:0,cmdVN:0,cmdVD:0,livVO:0,livVN:0,livVD:0};
         if(hitOrder)bumpVnvoCount(map[k],'cmd',d);
         if(hitLiv)bumpVnvoCount(map[k],'liv',d);
       });
@@ -19851,14 +19853,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     html+='<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;"><thead>'
       +'<tr style="color:var(--text3);text-align:left;">'
       +'<th rowspan="2" style="padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:bottom;">ANNÉE</th>'
-      +'<th colspan="2" style="padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;">NB COMMANDES</th>'
-      +'<th colspan="2" style="padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;">NB LIVRAISONS</th>'
+      +'<th colspan="3" style="padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;">NB COMMANDES</th>'
+      +'<th colspan="3" style="padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;">NB LIVRAISONS</th>'
       +'</tr>'
       +'<tr style="color:var(--text3);text-align:left;">'
       +'<th style="padding:4px 8px;border-bottom:1px solid var(--border);text-align:right;">VO</th>'
       +'<th style="padding:4px 8px;border-bottom:1px solid var(--border);text-align:right;">VN</th>'
+      +'<th style="padding:4px 8px;border-bottom:1px solid var(--border);text-align:right;">VD</th>'
       +'<th style="padding:4px 8px;border-bottom:1px solid var(--border);text-align:right;">VO</th>'
       +'<th style="padding:4px 8px;border-bottom:1px solid var(--border);text-align:right;">VN</th>'
+      +'<th style="padding:4px 8px;border-bottom:1px solid var(--border);text-align:right;">VD</th>'
       +'</tr></thead><tbody>';
     var expandedMap=getCommYearExpanded();
     var monthExpandedMap=getCommMonthExpanded();
@@ -19870,13 +19874,15 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         +'<td style="padding:8px;font-weight:800;color:'+(active?'var(--daf)':'var(--text)')+';">'+(expanded?'▼':'▶')+' '+esc(row.y)+(active?' ✓':'')+'</td>'
         +'<td style="padding:8px;text-align:right;font-weight:800;">'+commBlankZero(row.cmdVO)+'</td>'
         +'<td style="padding:8px;text-align:right;font-weight:800;">'+commBlankZero(row.cmdVN)+'</td>'
+        +'<td style="padding:8px;text-align:right;font-weight:800;">'+commBlankZero(row.cmdVD)+'</td>'
         +'<td style="padding:8px;text-align:right;font-weight:800;">'+commBlankZero(row.livVO)+'</td>'
         +'<td style="padding:8px;text-align:right;font-weight:800;">'+commBlankZero(row.livVN)+'</td>'
+        +'<td style="padding:8px;text-align:right;font-weight:800;">'+commBlankZero(row.livVD)+'</td>'
         +'</tr>';
       if(expanded){
         var months=monthAggRowsForYear(rows, row.y);
         if(!months.length){
-          html+='<tr class="comm-month-row" data-year="'+esc(row.y)+'"><td colspan="5" style="padding:6px 8px 6px 28px;font-size:10px;color:var(--text3);">Aucun mois</td></tr>';
+          html+='<tr class="comm-month-row" data-year="'+esc(row.y)+'"><td colspan="7" style="padding:6px 8px 6px 28px;font-size:10px;color:var(--text3);">Aucun mois</td></tr>';
         }else{
           months.forEach(function(mrow){
             var mStr=String(mrow.m);
@@ -19885,21 +19891,25 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
               +'<td style="padding:6px 8px 6px 28px;font-weight:600;color:var(--text2);">'+(mOpen?'▼':'▶')+' '+esc(labelMonthOnly(mrow.m))+'</td>'
               +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:var(--text2);">'+commBlankZero(mrow.cmdVO)+'</td>'
               +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:var(--text2);">'+commBlankZero(mrow.cmdVN)+'</td>'
+              +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:var(--text2);">'+commBlankZero(mrow.cmdVD)+'</td>'
               +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:var(--text2);">'+commBlankZero(mrow.livVO)+'</td>'
               +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:var(--text2);">'+commBlankZero(mrow.livVN)+'</td>'
+              +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:var(--text2);">'+commBlankZero(mrow.livVD)+'</td>'
               +'</tr>';
             if(mOpen){
               var clients=clientAggRowsForMonth(rows, mrow.m);
               if(!clients.length){
-                html+='<tr class="comm-client-row" data-month="'+esc(mrow.m)+'"><td colspan="5" style="padding:5px 8px 5px 44px;font-size:10px;color:var(--text3);">Aucun client</td></tr>';
+                html+='<tr class="comm-client-row" data-month="'+esc(mrow.m)+'"><td colspan="7" style="padding:5px 8px 5px 44px;font-size:10px;color:var(--text3);">Aucun client</td></tr>';
               }else{
                 clients.forEach(function(crow){
                   html+='<tr class="comm-client-row" data-month="'+esc(mrow.m)+'" data-sk="'+esc(crow.siteKey)+'" data-tva="'+esc(crow.tva)+'" style="border-top:1px solid var(--border);background:var(--bg2);">'
                     +'<td style="padding:5px 8px 5px 44px;font-weight:600;color:var(--text);">'+esc(crow.name)+'</td>'
                     +'<td style="padding:5px 8px;text-align:right;font-weight:700;">'+commBlankZero(crow.cmdVO)+'</td>'
                     +'<td style="padding:5px 8px;text-align:right;font-weight:700;">'+commBlankZero(crow.cmdVN)+'</td>'
+                    +'<td style="padding:5px 8px;text-align:right;font-weight:700;">'+commBlankZero(crow.cmdVD)+'</td>'
                     +'<td style="padding:5px 8px;text-align:right;font-weight:700;">'+commBlankZero(crow.livVO)+'</td>'
                     +'<td style="padding:5px 8px;text-align:right;font-weight:700;">'+commBlankZero(crow.livVN)+'</td>'
+                    +'<td style="padding:5px 8px;text-align:right;font-weight:700;">'+commBlankZero(crow.livVD)+'</td>'
                     +'</tr>';
                 });
               }
@@ -20140,24 +20150,25 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function isPaccarFinanceRow(d){return norm2(bankLabel(d)).indexOf('PACCAR')>=0;}
   function suiviDistinctClientKey(d){return String((d&&d.siteKey)||(d&&d.tva)||(d&&d.client)||'').toLowerCase();}
   function excelGridTotalRow(list, withEditCol){
-    var vo=0,vn=0,priceVo=0,priceVn=0,margVn=0,cer=0,paccarFin=0,vnPctSum=0,vnPctN=0,clients={};
+    var vo=0,vn=0,vd=0,priceVo=0,priceVn=0,priceVd=0,margVn=0,cer=0,paccarFin=0,vnPctSum=0,vnPctN=0,clients={};
     (list||[]).forEach(function(d){
       clients[suiviDistinctClientKey(d)]=1;
       if(isVoRow(d)){vo++; priceVo+=num(d.salePrice);}
-      else{vn++; priceVn+=num(d.salePrice); if(marginFilled(d)){margVn+=marginEuroOf(d); if(!isVdRow(d)){var p=marginPctDisplay(d); if(p!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}}}
+      else if(isVdRow(d)){vd++; priceVd+=num(d.salePrice);}
+      else{vn++; priceVn+=num(d.salePrice); if(marginFilled(d)){margVn+=marginEuroOf(d); var p=marginPctDisplay(d); if(p!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}}
       if(hasCerRow(d))cer++;
       if(isPaccarFinanceRow(d))paccarFin++;
     });
     var nClients=Object.keys(clients).length;
-    var split=function(a,b,fmt){fmt=fmt||function(x){return String(x);}; return 'VN : '+fmt(a)+'<br>VO : '+fmt(b);};
+    var split=function(a,b,c,fmt){fmt=fmt||function(x){return String(x);}; return 'VN : '+fmt(a)+'<br>VO : '+fmt(b)+'<br>VD : '+fmt(c);};
     var moyVn=vnPctN?(String(Math.round(vnPctSum/vnPctN*10)/10).replace('.',',')+' %<br><span style="font-size:9px;font-weight:700;color:var(--text3);">moy. VN</span>'):'—';
     var tdS='border:1px solid var(--border);padding:4px;background:var(--bg3);font-weight:800;border-top:2px solid var(--border);';
     var td=function(c,a){return '<td style="'+tdS+(a?'text-align:'+a+';':'')+'">'+c+'</td>';};
     var dash='—';
     var html='<tr class="comm-suivi-total">';
     if(withEditCol)html+=td('');
-    html+=td('TOTAL')+td('Nb Clients Distincts : '+String(nClients))+td(split(vn,vo))+td(dash)+td(dash)+td(dash)
-      +td(split(priceVn,priceVo,function(v){return v?euro(v):'—';}),'right')
+    html+=td('TOTAL')+td('Nb Clients Distincts : '+String(nClients))+td(split(vn,vo,vd))+td(dash)+td(dash)+td(dash)
+      +td(split(priceVn,priceVo,priceVd,function(v){return v?euro(v):'—';}),'right')
       +td(margVn?euro(margVn):'—','right')
       +td(moyVn,'right')+td('Nb PACCAR Finance : '+String(paccarFin))+td(dash)+td('Nb CER : '+String(cer))
       +td(dash)+td(dash)+td(dash)+td(dash)+td(dash);
@@ -26987,9 +26998,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-01-v2-vd-affichage-003"></script>
-<script src="./plan-cp-group.js?v=2027-01-01-v2-vd-affichage-003"></script>
-<script src="./map-clients.js?v=2027-01-01-v2-vd-affichage-003"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-vd-suivi-004"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-vd-suivi-004"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-vd-suivi-004"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.

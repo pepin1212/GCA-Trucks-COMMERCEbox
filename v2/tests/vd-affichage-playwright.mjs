@@ -12,7 +12,7 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'vd-affichage-'));
-const BUILD = '2027-01-01-v2-vd-affichage-003';
+const BUILD = '2027-01-01-v2-vd-suivi-004';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -182,12 +182,11 @@ async function main() {
         suivi: (document.getElementById('comm-suivi') || {}).innerText || ''
       };
     });
-    assert(recap.heads.indexOf('VD') < 0, 'récap sans colonne VD: ' + recap.heads.join('|'));
-    assert(recap.heads.indexOf('VN') >= 0 && recap.heads.indexOf('VO') >= 0, 'récap VN et VO: ' + recap.heads.join('|'));
-    assert(/VN\s*:\s*2/.test(recap.total.replace(/\s+/g, ' ')), 'TOTAL compte VD avec VN: ' + recap.total);
-    assert(recap.total.indexOf('VD :') < 0, 'TOTAL sans ligne VD: ' + recap.total);
-    assert(recap.total.indexOf('180') >= 0, 'prix VD dans le total VN: ' + recap.total);
+    assert(recap.heads.filter((h) => h === 'VD').length >= 2, 'récap colonnes VD: ' + recap.heads.join('|'));
+    assert(/VN\s*:\s*1/.test(recap.total.replace(/\s+/g, ' ')) && /VD\s*:\s*1/.test(recap.total.replace(/\s+/g, ' ')), 'TOTAL sépare VN et VD: ' + recap.total);
+    assert(recap.total.indexOf('100') >= 0 && recap.total.indexOf('80') >= 0, 'prix VN et prix VD séparés: ' + recap.total);
     assert(recap.total.indexOf('10') >= 0, 'moyenne VN sans VD: ' + recap.total);
+    assert(recap.total.indexOf('26') < 0 && recap.total.indexOf('16') < 0, 'total de marge sans le VD: ' + recap.total);
     assert(recap.total.indexOf('13,3') < 0 && recap.total.indexOf('15') < 0 && recap.total.indexOf('12,6') < 0, 'VD hors moyenne: ' + recap.total);
     assert(recap.suivi.indexOf('VD') >= 0, 'ligne suivi montre VD');
 
@@ -205,8 +204,8 @@ async function main() {
     });
     assert(search.ph.indexOf('VD') >= 0, 'placeholder recherche');
     assert(search.models.indexOf('XG530 DEMO') >= 0 && search.types.indexOf('VD') >= 0 && search.types.length === 1, 'recherche VD trouve le porteur: ' + JSON.stringify(search));
-    assert(/VN\s*:\s*1/.test(search.total.replace(/\s+/g, ' ')), 'recherche TOTAL compte le VD avec VN: ' + search.total);
-    assert(search.total.indexOf('VD :') < 0, 'recherche TOTAL sans colonne VD: ' + search.total);
+    assert(/VD\s*:\s*1/.test(search.total.replace(/\s+/g, ' ')), 'recherche TOTAL VD à part: ' + search.total);
+    assert(/VN\s*:\s*0/.test(search.total.replace(/\s+/g, ' ')), 'recherche TOTAL VN sans le VD: ' + search.total);
     assert(search.suivi.indexOf('CLIENT TEST') >= 0, 'ligne VD encore visible');
 
     const prime = await page.evaluate(() => {
@@ -242,8 +241,8 @@ async function main() {
       return body.innerText || '';
     });
     assert(help.indexOf('VD') >= 0 && help.indexOf('AVANCEMENT') >= 0, 'mode d’emploi VD et AVANCEMENT');
-    assert(help.indexOf('comme un VN') >= 0 && help.indexOf('moyenne') >= 0, 'mode d’emploi VD comme VN, hors moyenne');
-    assert(help.indexOf('VD à part') < 0 && help.indexOf('VD</strong> à part') < 0, 'mode d’emploi sans VD à part');
+    assert(help.indexOf('à part des VN') >= 0 && help.indexOf('moyenne') >= 0, 'mode d’emploi suivi à part, hors moyenne');
+    assert(help.indexOf('portefeuille') >= 0 && help.indexOf('AVANCEMENT') >= 0, 'mode d’emploi portefeuille et avancement');
 
     const av = await page.evaluate(() => window.planAvancementCamionsForYear ? window.planAvancementCamionsForYear(2027) : null);
     assert(av === 2, 'AVANCEMENT VN+VD = 2, VO exclu, vu ' + av);
