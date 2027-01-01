@@ -14,7 +14,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-avancement-'));
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
-const BUILD = '2027-01-01-v2-plan-avancement-001';
+const BUILD = '2027-01-01-v2-plan-avancement-002';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -107,12 +107,17 @@ async function main() {
         {
           id: 'deal_2027_qty', client: 'CLIENT AVANCE', tva: 'FRAV1', siteKey: 'AV1', created: '2027-02-01',
           status: 'GAGNE', suiviStatus: 'GAGNE',
-          lines: [{ id: 'l1', type: 'Tracteur', qty: 2, wonQty: 2, result: 'GAGNE', vnvo: 'VN', orderDate: '2027-03-01', deliveryDate: '2027-06-01' }]
+          lines: [{ id: 'l1', type: 'Tracteur', qty: 2, wonQty: 2, result: 'GAGNE', vnvo: 'VN', orderDate: '2027-03-01', deliveryDate: '2027-06-01', salePrice: 100000, marginEuro: 10000, marginPct: 10 }]
         },
         {
           id: 'deal_2027_one', client: 'CLIENT AVANCE', tva: 'FRAV1', siteKey: 'AV1', created: '2027-04-01',
           status: 'GAGNE', suiviStatus: 'GAGNE',
-          lines: [{ id: 'l2', type: 'Porteur', qty: 1, wonQty: 1, result: 'GAGNE', vnvo: 'VO', orderDate: '2027-04-10', deliveryDate: '' }]
+          lines: [{ id: 'l2', type: 'Porteur', qty: 1, wonQty: 1, result: 'GAGNE', vnvo: 'VD', orderDate: '2027-04-10', deliveryDate: '', salePrice: 100000, marginEuro: 20000, marginPct: 20 }]
+        },
+        {
+          id: 'deal_2027_vo', client: 'CLIENT AVANCE', tva: 'FRAV1', siteKey: 'AV1', created: '2027-05-01',
+          status: 'GAGNE', suiviStatus: 'GAGNE',
+          lines: [{ id: 'l5', type: 'Tracteur', qty: 5, wonQty: 5, result: 'GAGNE', vnvo: 'VO', orderDate: '2027-05-01', deliveryDate: '' }]
         },
         {
           id: 'deal_2026', client: 'CLIENT 2026', tva: 'FRAV2', siteKey: 'AV2', created: '2026-05-01',
@@ -149,6 +154,7 @@ async function main() {
       saveAppSettings(st);
       try { buildIndex(); } catch (e) {}
       try { invalidatePlanCaches(); } catch (e2) {}
+      try { if (typeof syncAllDeliveries === 'function') syncAllDeliveries(); } catch (e3) {}
     });
 
     await page.evaluate(() => { showScreen('plan'); });
@@ -181,6 +187,32 @@ async function main() {
     assert(kpi.calc2026 === 4, 'calcul 2026 = 4, vu ' + kpi.calc2026);
     assert(cloudHits.length === 0, 'aucun appel cloud: ' + cloudHits.join(','));
 
+    await page.evaluate(() => {
+      if (typeof openLineModal === 'function') openLineModal('deal_2027_one', 0);
+    });
+    await page.waitForSelector('#v32-vnvo', { timeout: 10000 });
+    const vdUi = await page.evaluate(() => {
+      const sel = document.getElementById('v32-vnvo');
+      const opts = Array.from(sel.options).map((o) => o.value || o.textContent);
+      return { opts, value: sel.value, help: (document.getElementById('modal-body') || document.body).innerText };
+    });
+    assert(vdUi.opts.indexOf('VD') >= 0 && vdUi.opts.indexOf('VN') >= 0 && vdUi.opts.indexOf('VO') >= 0, 'choix VN VO VD: ' + vdUi.opts.join(','));
+    assert(vdUi.value === 'VD', 'ligne VD sélectionnée');
+    assert(vdUi.help.indexOf('démonstration') >= 0, 'aide VD visible');
+    await page.screenshot({ path: path.join(MEDIA, 'affaire-vd-choix-desktop.png'), fullPage: false });
+    await page.evaluate(() => { try { closeModal(); } catch (e) {} });
+
+    await page.evaluate(() => { showScreen('commissions'); });
+    await page.waitForTimeout(800);
+    const moy = await page.evaluate(() => {
+      const row = document.querySelector('.comm-suivi-total');
+      return row ? row.innerText : '';
+    });
+    assert(moy.indexOf('10') >= 0, 'moyenne VN sans le VD à 20 %: ' + moy);
+    assert(moy.indexOf('13,3') < 0 && moy.indexOf('15') < 0, 'VD hors moyenne: ' + moy);
+
+    await page.evaluate(() => { showScreen('plan'); });
+    await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(MEDIA, 'plan-avancement-kpi-desktop.png'), fullPage: false });
     console.log('plan-avancement-playwright OK');
   } finally {
