@@ -2004,7 +2004,7 @@
     if (b) { b.classList.remove('show'); b.innerHTML = ''; }
   }
   function highlightListRow(sk) {
-    sk = String(sk || '').replace(/^site:/, '');
+    sk = siteKeyFromPointKey(sk);
     try {
       // Virtualisation MAP : amener la ligne dans la fenêtre avant query DOM
       try {
@@ -2305,9 +2305,9 @@
   /** Déplie canton/ville, scroll + contour orange sur la ligne. */
   function revealSelectedInSheet(sk, opts) {
     opts = opts || {};
-    sk = String(sk || '').replace(/^site:/, '');
+    sk = siteKeyFromPointKey(sk);
     if (!sk) return;
-    var p = findPoint('site:' + sk) || findPoint(sk);
+    var p = findPoint(displayedPointKeyForSite(sk)) || findPoint('site:' + sk) || findPoint(sk);
     var c = p && p.client;
     var canton = (c && cantonOfClient(c)) || 'Sans canton';
     var placeR = null;
@@ -2337,7 +2337,7 @@
     setTimeout(function () { finishListReveal(sk, opts); }, 500);
   }
   function finishListReveal(sk, opts) {
-    sk = String(sk || '').replace(/^site:/, '');
+    sk = siteKeyFromPointKey(sk);
     // D’abord scroll virtuel (index stable), puis highlight DOM
     var virtOk = false;
     try {
@@ -5203,6 +5203,31 @@
     }
   }
 
+  function siteKeyFromPointKey(key) {
+    key = String(key || '');
+    if (key.indexOf('site:') === 0) return key.slice(5);
+    if (key.indexOf('extra:') === 0) {
+      var rest = key.slice(6);
+      var cut = rest.lastIndexOf(':');
+      return cut >= 0 ? rest.slice(0, cut) : rest;
+    }
+    return key;
+  }
+  /** Point réellement affiché pour un site : site:… ou extra:…. */
+  function displayedPointKeyForSite(sk) {
+    sk = siteKeyFromPointKey(sk);
+    if (!sk) return '';
+    try {
+      if (typeof window.getSiteProspectionChoice === 'function') {
+        var choice = window.getSiteProspectionChoice(sk);
+        if (choice && choice.kind === 'extra' && choice.extraIdx != null) {
+          return 'extra:' + sk + ':' + choice.extraIdx;
+        }
+        if (choice && choice.kind === 'none') return '';
+      }
+    } catch (eK) {}
+    return 'site:' + sk;
+  }
   function findPoint(key) {
     var pts = collectMapPoints();
     for (var i = 0; i < pts.length; i++) if (pts[i].key === key) return pts[i];
@@ -5295,10 +5320,13 @@
     if (!key) return;
     var from = opts.from || 'marker';
     var raw = String(key);
-    var fullKey = raw.indexOf('site:') === 0 ? raw : ('site:' + raw.replace(/^site:/, ''));
+    var fullKey = (raw.indexOf('site:') === 0 || raw.indexOf('extra:') === 0)
+      ? raw
+      : displayedPointKeyForSite(raw);
+    if (!fullKey) return;
     var already = MAP_STATE.selectedKey === fullKey
       || MAP_STATE.selectedKey === raw
-      || MAP_STATE.selectedKey === ('site:' + raw.replace(/^site:/, ''));
+      || MAP_STATE.selectedKey === displayedPointKeyForSite(raw);
 
     // Reclic marqueur sans force/reopen : retour vue d’ensemble (rare — selectPointFromMarker force+reopen).
     // Règle Alain prioritaire : reclic client sélectionné via from=marker+reopen → rouvre la petite fenêtre.
@@ -5315,7 +5343,7 @@
     hideSelFilterBanner();
 
     var p = findPoint(fullKey) || findPoint(raw);
-    if (!p && raw.indexOf('site:') !== 0) p = findPoint('site:' + raw);
+    if (!p) p = findPoint(displayedPointKeyForSite(raw));
     if (!p) return;
     // Instantané de la sélection avant le zoom client (une fois par entrée en sélection)
     if (!already) {
@@ -5343,7 +5371,7 @@
       try { positionMapDetailPanel(); } catch (ePos) {}
     }
 
-    var sk = p.sk || String(p.key).replace(/^site:/, '');
+    var sk = p.sk || siteKeyFromPointKey(p.key);
     var runFocus = function (extra) {
       extra = extra || {};
       focusSelectedClientPin(p, {
@@ -5417,7 +5445,8 @@
   /** Clic ligne / nom dans le volet MAP : sélection + carte + petite fenêtre (reclic = réouvre). */
   function selectClientFromSheet(sk) {
     if (!sk) return;
-    var key = String(sk).indexOf('site:') === 0 ? String(sk) : ('site:' + sk);
+    var key = displayedPointKeyForSite(sk);
+    if (!key) return;
     selectPoint(key, { from: 'sheet', force: true, reopen: true });
   }
   function selectPointFromMarker(key) {
@@ -6589,7 +6618,7 @@
       if (MAP_STATE._pendingListReveal && MAP_STATE._pendingListReveal.sk) {
         finishListReveal(MAP_STATE._pendingListReveal.sk, {});
       } else if (MAP_STATE.selectedKey) {
-        highlightListRow(String(MAP_STATE.selectedKey).replace(/^site:/, ''));
+        highlightListRow(siteKeyFromPointKey(MAP_STATE.selectedKey));
       }
     } catch (eRev) {}
     // Après rebuild liste / contour : re-assurer le pin (fitBounds contour est bloqué si selected)

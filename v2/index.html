@@ -944,7 +944,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-01-v2-map-prospection-005';
+const APP_BUILD='2027-01-01-v2-map-liste-fenetre-006';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -9938,7 +9938,7 @@ function _mapBuildVirtModel(shown,search,toursSort){
   var items=[],skIndex=Object.create(null),openBodies=0;
   var selectedSk='';
   try{
-    selectedSk=String((window.v2MapState&&window.v2MapState.selectedKey)||'').replace(/^site:/,'');
+    selectedSk=String((window.v2MapState&&window.v2MapState.selectedKey)||'').replace(/^site:/,'').replace(/^extra:/,'').replace(/:\d+$/,'');
   }catch(eSel){selectedSk='';}
   for(var ci=0;ci<cantonKeys.length;ci++){
     var canton=cantonKeys[ci],ck='c_'+canton,isOpen=toursExp[ck]===true,villes=byCV[canton];
@@ -10145,7 +10145,7 @@ function _mapEnsureVirtScrollBound(){
 
 /** Assure qu’un client est dans la fenêtre virtuelle puis scroll jusqu’à lui. */
 function _mapVirtEnsureClientVisible(sk){
-  sk=String(sk||'').replace(/^site:/,'');
+  sk=String(sk||'').replace(/^site:/,'').replace(/^extra:/,'').replace(/:\d+$/,'');
   var model=window._mapListVirt;
   if(!model||!sk)return false;
   var idx=model.skIndex?model.skIndex[sk]:null;
@@ -27166,9 +27166,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-01-v2-map-prospection-005"></script>
-<script src="./plan-cp-group.js?v=2027-01-01-v2-map-prospection-005"></script>
-<script src="./map-clients.js?v=2027-01-01-v2-map-prospection-005"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-map-liste-fenetre-006"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-map-liste-fenetre-006"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-map-liste-fenetre-006"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
