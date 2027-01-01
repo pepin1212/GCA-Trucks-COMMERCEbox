@@ -14,7 +14,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'aff-date-futur-'));
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
-const BUILD = '2027-01-01-v2-cloud-first-boot-001';
+const BUILD = '2027-01-01-v2-force-update-boot-002';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);

@@ -941,7 +941,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-01-v2-cloud-first-boot-001';
+const APP_BUILD='2027-01-01-v2-force-update-boot-002';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -3579,6 +3579,79 @@ function dafCheckRemoteVersion(){
   }).catch(function(){return null;});
 }
 window.dafCheckRemoteVersion=dafCheckRemoteVersion;
+/**
+ * Au lancement : si version.json est plus récent que cette appli,
+ * forcer la mise à jour avant d’afficher les données et avant tout chargement cloud.
+ * Aucun envoi de la copie locale pendant cette étape.
+ */
+function dafEnsureCurrentBuildThen(next){
+  window.__v2VersionReady=false;
+  try{
+    document.documentElement.classList.add('v2-booting');
+    var splash=$('v2-boot-splash');
+    if(splash){
+      splash.classList.remove('v2-boot-done');
+      splash.setAttribute('aria-busy','true');
+    }
+    var msg=$('v2-boot-splash-msg');
+    if(msg)msg.textContent='Vérification de la version…';
+  }catch(eSp){}
+  function proceed(){
+    window.__v2VersionReady=true;
+    if(typeof next==='function')next();
+  }
+  function blockUntilUpdated(remoteBuild){
+    window.__v2VersionReady=false;
+    try{
+      if(typeof window.v2CloudPauseForAppUpdate==='function')window.v2CloudPauseForAppUpdate();
+    }catch(eP){}
+    try{
+      var msg2=$('v2-boot-splash-msg');
+      if(msg2)msg2.textContent='Mise à jour obligatoire avant d’ouvrir les données…';
+    }catch(eM){}
+    var key='daf_v2_boot_force_'+String(remoteBuild||'');
+    var already=false;
+    try{already=sessionStorage.getItem(key)==='1';}catch(eK){}
+    if(already){
+      try{
+        var msg3=$('v2-boot-splash-msg');
+        if(msg3)msg3.textContent='Mise à jour nécessaire. Rechargez l’app. Les données restent masquées, rien n’est envoyé.';
+      }catch(eB){}
+      return;
+    }
+    try{sessionStorage.setItem(key,'1');}catch(eS){}
+    dafPrepareForceUpdateNavigation();
+    dafForceAppUpdate(function(){
+      var path=location.pathname||'/';
+      if(!/index\.html$/i.test(path)){
+        path=(path.replace(/\/?$/,'/')+'index.html').replace(/\/+/g,'/');
+      }
+      location.replace(path+'?v='+encodeURIComponent(remoteBuild||APP_BUILD)+'&t='+Date.now());
+    });
+  }
+  if(typeof navigator!=='undefined' && navigator.onLine===false){
+    proceed();
+    return;
+  }
+  var url='./version.json?t='+Date.now();
+  fetch(url,{cache:'no-store',credentials:'omit'}).then(function(r){
+    if(!r.ok)return null;
+    return r.json();
+  }).then(function(v){
+    if(!v||!v.build){
+      proceed();
+      return;
+    }
+    if(v.build!==APP_BUILD){
+      blockUntilUpdated(v.build);
+      return;
+    }
+    proceed();
+  }).catch(function(){
+    proceed();
+  });
+}
+window.dafEnsureCurrentBuildThen=dafEnsureCurrentBuildThen;
 
 function getBackupFilename(){
   const base=DB.getBases()[DB.getBase()]||'Base';
@@ -14332,10 +14405,18 @@ document.addEventListener('DOMContentLoaded',function(){
     }
     DB.initStorage(runInit);
   }
-  if(typeof window.v2CloudBoot==='function'){
-    window.v2CloudBoot(startApp);
+  function startCloudBoot(){
+    if(typeof window.v2CloudBoot==='function'){
+      window.v2CloudBoot(startApp);
+    }else{
+      startApp();
+    }
+  }
+  // D’abord la version distante, ensuite seulement le chargement cloud.
+  if(typeof dafEnsureCurrentBuildThen==='function'){
+    dafEnsureCurrentBuildThen(startCloudBoot);
   }else{
-    startApp();
+    startCloudBoot();
   }
 });
 </script>
@@ -23424,6 +23505,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   function doSave(force){
     if(_ejecting)return Promise.resolve();
+    if(window.__v2VersionReady===false)return Promise.resolve();
     // Pas d’écriture tant que le cloud de cette session n’a pas été chargé.
     if(!cloudReadyForWrite()){
       if(!online())enterReadOnly('offline');
@@ -23590,6 +23672,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(lsGet(LS_APPLY)==='1')return;
     // Pas encore titulaire du verrou : ne pas marquer dirty ni lancer un push.
     if(!_lockHeld)return;
+    if(window.__v2VersionReady===false)return;
     if(!cloudReadyForWrite())return;
     // Batch autofill / outils Plus : dirty local OK, pas de flush cloud par fiche
     if(window._v2SuppressCloudSchedule){
@@ -26716,9 +26799,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-01-v2-cloud-first-boot-001"></script>
-<script src="./plan-cp-group.js?v=2027-01-01-v2-cloud-first-boot-001"></script>
-<script src="./map-clients.js?v=2027-01-01-v2-cloud-first-boot-001"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-force-update-boot-002"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-force-update-boot-002"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-force-update-boot-002"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
