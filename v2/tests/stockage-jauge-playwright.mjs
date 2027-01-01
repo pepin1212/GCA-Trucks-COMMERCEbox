@@ -170,10 +170,14 @@ async function run() {
   });
   assert(ro.r && ro.r.scheduled === false, 'pas de probe en lecture seule');
 
-  // Ouvrir Plus → jauge
+  // Ouvrir Qualité → jauge (stockage déplacé hors de la liste Plus)
   await page.evaluate(() => {
     if (typeof showScreen === 'function') showScreen('more');
     else if (typeof renderMore === 'function') renderMore();
+  });
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    if (typeof renderQualite === 'function') renderQualite();
   });
   await page.waitForTimeout(600);
   await page.screenshot({ path: MEDIA + '/stockage-00-jauge-plus.png', fullPage: true });

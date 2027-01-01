@@ -29,6 +29,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .screen-sub{font-size:10px;color:var(--text3);margin-top:1px}
 .card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:12px 13px;margin:0 12px 9px}
 .card-title{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--text3);margin-bottom:8px}
+.more-group{margin:16px 14px 8px;font-size:11px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:var(--daf)}
+.more-group-danger{color:var(--red)}
+.more-build-line{font-size:9px;color:var(--text3);text-align:center;padding:6px 0 14px}
 .kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:0 12px 9px}
 .kpi-grid-3{grid-template-columns:1fr 1fr 1fr}
 .marche-kpi-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 12px 9px}
@@ -941,7 +944,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-01-v2-force-update-boot-002';
+const APP_BUILD='2027-01-01-v2-plus-rangement-001';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -2084,7 +2087,12 @@ window.v2CoreIdbRollbackToLs = function(){
       }catch(_t){}
       try{ if(typeof window.v2StorageRefresh === 'function') window.v2StorageRefresh(); }catch(_r){}
       try{ if(typeof window.v2PaintCoreIdbPanel === 'function') window.v2PaintCoreIdbPanel(); }catch(_p){}
-      try{ if(typeof renderMore === 'function' && typeof currentScreen !== 'undefined' && currentScreen === 'more') renderMore(); }catch(_m){}
+      try{
+        if(typeof currentScreen !== 'undefined' && currentScreen === 'more'){
+          if(document.getElementById('v2-storage-gauge') && typeof renderQualite === 'function') renderQualite();
+          else if(typeof renderMore === 'function') renderMore();
+        }
+      }catch(_m){}
       return res;
     });
   }
@@ -2897,17 +2905,46 @@ window.v2PaintCoreIdbPanel = function(){
     if(tools) tools.classList.add('v2-hdr-tools-hidden');
   }
   function openStorageDetail(){
+    function openQualiteAndScroll(){
+      try{
+        if(typeof renderQualite === 'function') renderQualite();
+      }catch(eQ){}
+      function scrollWhenReady(left){
+        try{
+          if(typeof window.v2StorageRefresh === 'function') window.v2StorageRefresh();
+          var g = document.getElementById('v2-storage-gauge');
+          if(g && g.scrollIntoView){
+            g.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        }catch(e2){}
+        if(left > 0) setTimeout(function(){ scrollWhenReady(left - 1); }, 80);
+      }
+      setTimeout(function(){ scrollWhenReady(16); }, 60);
+    }
+    var alreadyMore = false;
+    try{ alreadyMore = (typeof currentScreen !== 'undefined' && currentScreen === 'more'); }catch(eS){}
+    if(alreadyMore){
+      openQualiteAndScroll();
+      return;
+    }
     try{
       if(typeof showScreen === 'function') showScreen('more');
       else if(typeof renderMore === 'function') renderMore();
     }catch(e1){}
-    setTimeout(function(){
+    // showScreen rend Plus après deux images : ouvrir Qualité ensuite, sinon Plus recouvre le détail.
+    function waitPlusThenQualite(left){
+      var plusReady = false;
       try{
-        if(typeof window.v2StorageRefresh === 'function') window.v2StorageRefresh();
-        var g = document.getElementById('v2-storage-gauge');
-        if(g && g.scrollIntoView) g.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }catch(e2){}
-    }, 120);
+        plusReady = (typeof currentScreen !== 'undefined' && currentScreen === 'more' && !!document.getElementById('btn-open-qualite'));
+      }catch(eW){}
+      if(plusReady || left <= 0){
+        openQualiteAndScroll();
+        return;
+      }
+      setTimeout(function(){ waitPlusThenQualite(left - 1); }, 40);
+    }
+    setTimeout(function(){ waitPlusThenQualite(20); }, 40);
   }
   window.v2OpenStorageDetail = openStorageDetail;
   function bindStoragePillOnce(){
@@ -7641,21 +7678,24 @@ window.dafManualForceUpdate=dafManualForceUpdate;
 function renderMoreAdminFooter(){
   var cont=$('more-content');
   if(!cont)return;
-  var old=$('more-admin-footer');
-  if(old)old.remove();
+  ['more-admin-footer','more-kpi-card','more-update-card','more-danger-card','more-build-line'].forEach(function(id){
+    var old=$(id);
+    if(old)old.remove();
+  });
   var clients=(DB.getClients()||[]).length;
   var veh=(DB.getVehicles()||[]).length;
   var html='<div id="more-admin-footer">';
   if(!clients){
-    html+='<div class="card"><div class="card-title">📊 KPI Marché vides ?</div><div style="font-size:11px;color:var(--text2);line-height:1.5;">Normal si la base vient d\'être effacée. Importez d\'abord <strong>BASE CRM.xlsx</strong> puis <strong>IMMATRICULATIONS.xlsx</strong> ci-dessus — les KPI réapparaissent après import.</div></div>';
+    html+='<div class="card" id="more-kpi-card"><div class="card-title">📊 KPI Marché vides ?</div><div style="font-size:11px;color:var(--text2);line-height:1.5;">Normal si la base vient d\'être effacée. Importez d\'abord <strong>BASE CRM.xlsx</strong> puis <strong>IMMATRICULATIONS.xlsx</strong> ci-dessus — les KPI réapparaissent après import.</div></div>';
   }else if(!veh){
-    html+='<div class="card"><div class="card-title">📊 KPI incomplets</div><div style="font-size:11px;color:var(--text2);line-height:1.5;">'+clients+' clients importés mais aucun véhicule. Importez <strong>IMMATRICULATIONS.xlsx</strong> pour alimenter les KPI.</div></div>';
+    html+='<div class="card" id="more-kpi-card"><div class="card-title">📊 KPI incomplets</div><div style="font-size:11px;color:var(--text2);line-height:1.5;">'+clients+' clients importés mais aucun véhicule. Importez <strong>IMMATRICULATIONS.xlsx</strong> pour alimenter les KPI.</div></div>';
   }
-  html+='<div class="card"><div class="card-title">🔄 Mise à jour app</div><button type="button" class="btn btn-primary" id="btn-force-update" onclick="typeof dafManualForceUpdate===\'function\'&&dafManualForceUpdate()" style="width:100%;margin-bottom:6px;">Forcer la mise à jour</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">Build affiché ici : <strong>'+APP_BUILD+'</strong>. Fonctionne même en lecture seule / sync erreur. Les données locales (JSON) ne sont pas effacées.</div></div>';
-  html+='<div class="card"><div class="card-title">⚠️ Données locales</div><button type="button" class="btn btn-red" id="btn-reset-all-data" onclick="typeof dafBaseAction===\'function\'&&dafBaseAction(\'reset-all\',event)" style="width:100%;">Tout effacer — repartir à zéro</button></div>';
-  html+='<div style="font-size:9px;color:var(--text3);text-align:center;padding:6px 0 14px;">Build '+APP_BUILD+' · '+clients+' clients · '+veh+' véhicules</div>';
+  html+='<div class="card" id="more-update-card"><div class="card-title">🔄 Mise à jour app</div><button type="button" class="btn btn-primary" id="btn-force-update" onclick="typeof dafManualForceUpdate===\'function\'&&dafManualForceUpdate()" style="width:100%;margin-bottom:6px;">Forcer la mise à jour</button><div style="font-size:10px;color:var(--text3);line-height:1.4;">Build affiché ici : <strong>'+APP_BUILD+'</strong>. Fonctionne même en lecture seule / sync erreur. Les données locales (JSON) ne sont pas effacées.</div></div>';
+  html+='<div class="card" id="more-danger-card"><div class="card-title">⚠️ Données locales</div><button type="button" class="btn btn-red" id="btn-reset-all-data" onclick="typeof dafBaseAction===\'function\'&&dafBaseAction(\'reset-all\',event)" style="width:100%;">Tout effacer — repartir à zéro</button></div>';
+  html+='<div id="more-build-line" class="more-build-line">Build '+APP_BUILD+' · '+clients+' clients · '+veh+' véhicules</div>';
   html+='</div>';
   cont.insertAdjacentHTML('beforeend',html);
+  try{ if(typeof arrangeMorePage==='function') arrangeMorePage(); }catch(eArr){}
 }
 window.renderMoreAdminFooter=renderMoreAdminFooter;
 
@@ -12105,6 +12145,7 @@ function mountAutofillToolsCard(){
     if(typeof window.v2AutofillIntrouvablesPrompt==='function')window.v2AutofillIntrouvablesPrompt();
     else toast('Outil introuvables indisponible');
   };
+  try{ if(typeof arrangeMorePage==='function') arrangeMorePage(); }catch(eArr){}
 }
 function renderCompanyVerificationBox(c,sk){
   var key=companyVerificationKey(c);
@@ -13285,17 +13326,112 @@ window.paintSupprImmatResult=paintSupprImmatResult;
 window.promptDeleteImmatExact=promptDeleteImmatExact;
 window.performDeleteImmatExact=performDeleteImmatExact;
 
+function renderStockageAppareilCard(){
+  return '<div class="card" id="v2-storage-card"><div class="card-title">💽 Stockage appareil</div><div id="v2-core-idb-panel" style="margin:0 0 8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg3);font-size:11px;line-height:1.45;color:var(--text2);">État cœur…</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage : quota WebKit ≈ 5&nbsp;Mo en UTF-16 (2&nbsp;octets/caractère), recalibrée par test d’écriture. Tableau « ce qui prend de la place » ci-dessus. Alerte 70&nbsp;% / critique 90&nbsp;%. Actions sûres : journal, cache d’adresses, contours MAP (recréables).</div></div>';
+}
+window.renderStockageAppareilCard=renderStockageAppareilCard;
+
+function moreCardTitle(card){
+  var t=card&&card.querySelector?card.querySelector('.card-title'):null;
+  return t?String(t.textContent||''):'';
+}
+function findMoreCardByTitle(host, needle){
+  if(!host||!needle)return null;
+  var cards=host.querySelectorAll('.card');
+  for(var i=0;i<cards.length;i++){
+    if(moreCardTitle(cards[i]).indexOf(needle)>=0) return cards[i];
+  }
+  return null;
+}
+function moreGroupTitle(label, danger){
+  var d=document.createElement('div');
+  d.className='more-group'+(danger?' more-group-danger':'');
+  d.setAttribute('data-more-group', label);
+  d.textContent=label;
+  return d;
+}
+function arrangeMorePage(){
+  var host=$('more-content');
+  if(!host)return;
+  if(!document.getElementById('btn-open-qualite'))return;
+  var oldTitles=host.querySelectorAll('.more-group');
+  for(var t=0;t<oldTitles.length;t++){
+    if(oldTitles[t].parentNode) oldTitles[t].parentNode.removeChild(oldTitles[t]);
+  }
+  var xlsx=host.querySelector('.xlsx-missing');
+  var importCard=findMoreCardByTitle(host,'Import fichiers Excel');
+  var originCard=findMoreCardByTitle(host,'Excel clients et immatriculations');
+  var jsonCard=findMoreCardByTitle(host,'Secours JSON');
+  var reportCard=document.getElementById('btn-export-project-report');
+  reportCard=reportCard&&reportCard.closest?reportCard.closest('.card'):findMoreCardByTitle(host,'Reporting projets');
+  var cloud=document.getElementById('v2-cloud-card');
+  var newClient=document.getElementById('btn-new-client');
+  newClient=newClient&&newClient.closest?newClient.closest('.card'):findMoreCardByTitle(host,'Nouveau client');
+  var autofill=document.getElementById('v2-autofill-tools-card');
+  var suppr=document.getElementById('suppr-immat-card');
+  var groupes=document.getElementById('btn-create-group-plus');
+  groupes=groupes&&groupes.closest?groupes.closest('.card'):findMoreCardByTitle(host,'Groupes');
+  var qualiteBtn=document.getElementById('btn-open-qualite');
+  var qualite=qualiteBtn&&qualiteBtn.closest?qualiteBtn.closest('.card'):findMoreCardByTitle(host,'Qualité');
+  var modeBtn=document.getElementById('btn-mode-emploi');
+  var mode=modeBtn&&modeBtn.closest?modeBtn.closest('.card'):findMoreCardByTitle(host,"Mode d'emploi");
+  var kpi=document.getElementById('more-kpi-card');
+  var updateCard=document.getElementById('more-update-card');
+  var dangerCard=document.getElementById('more-danger-card');
+  var buildLine=document.getElementById('more-build-line');
+  var footer=document.getElementById('more-admin-footer');
+  var order=[];
+  function add(n){ if(n) order.push(n); }
+  add(xlsx);
+  add(moreGroupTitle('Cloud'));
+  add(cloud);
+  add(moreGroupTitle('Fichiers'));
+  add(importCard);
+  add(kpi);
+  add(originCard);
+  add(jsonCard);
+  add(reportCard);
+  add(moreGroupTitle('Clients et parc'));
+  add(newClient);
+  add(autofill);
+  add(suppr);
+  add(groupes);
+  add(moreGroupTitle('Qualité'));
+  add(qualite);
+  add(moreGroupTitle('Aide'));
+  add(mode);
+  add(updateCard);
+  add(moreGroupTitle('Danger', true));
+  add(dangerCard);
+  add(buildLine);
+  var seen=[];
+  order.forEach(function(n){ seen.push(n); });
+  var leftovers=[];
+  Array.prototype.forEach.call(host.children, function(ch){
+    if(seen.indexOf(ch)>=0) return;
+    if(ch===footer) return;
+    leftovers.push(ch);
+  });
+  order.forEach(function(n){ host.appendChild(n); });
+  leftovers.forEach(function(ch){
+    if(buildLine&&buildLine.parentNode===host) host.insertBefore(ch, buildLine);
+    else host.appendChild(ch);
+  });
+  if(footer){
+    if(!footer.children.length) footer.remove();
+    else host.appendChild(footer);
+  }
+}
+window.arrangeMorePage=arrangeMorePage;
+
 function renderMore(){
   const xlsxOk=typeof XLSX!=='undefined';var html='';html+=renderXlsxStatus(xlsxOk);html+=renderImportCard(xlsxOk);html+=renderOriginExcelCard();html+=renderBasesCard();
   html+=`<div class="card"><div class="card-title">Nouveau client</div><button class="btn btn-primary" id="btn-new-client" style="width:100%;">Créer un client</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Minimum <strong>Nom + SIRET</strong>. <strong>Remplir auto</strong> via registre. Si SIRET déjà connu → choisir la fiche (reprise projet). Si immat. orphelines → indicateur + confirmation de rattachement. <strong>Effacer</strong> annule l’auto.</div></div>`;
   html+=`<div class="card" id="suppr-immat-card"><div class="card-title">Supprimer une immatriculation</div><div style="font-size:10px;color:var(--text3);margin-bottom:8px;line-height:1.4;">Tapez la plaque comme sur la fiche, ou avec des tirets. Espaces, tirets et casse sont ignorés. La suppression n’apparaît que si <strong>une seule</strong> plaque correspond exactement.</div><div class="search-bar" style="margin:0 0 8px;"><span>🔍</span><input type="text" id="suppr-immat-search" placeholder="Plaque exacte" autocomplete="off"></div><div id="suppr-immat-result"></div></div>`;
   html+=`<div class="card"><div class="card-title">💾 Secours JSON</div><button class="btn btn-primary" id="btn-export-json" style="width:100%;margin-bottom:6px;">Exporter sauvegarde JSON</button><input type="file" id="file-restore" accept=".json" style="display:none;"><button class="btn btn-secondary" id="btn-restore-json" style="width:100%;">Charger sauvegarde JSON</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Le cloud V2 enregistre tout seul. Ce JSON est un <strong>secours</strong> (clients, fiches, immatriculations, possession, projets, affaires, commissions, archives, groupes, contacts, exclusions, Plan de ventes, journal Activité). Charger un JSON remplace la base locale puis re-sync cloud.</div></div>`;
-  html+=`<div class="card"><div class="card-title">💽 Stockage appareil</div><div id="v2-core-idb-panel" style="margin:0 0 8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg3);font-size:11px;line-height:1.45;color:var(--text2);">État cœur…</div><div id="v2-storage-gauge" style="margin-top:2px;"><div style="font-size:10px;color:var(--text3);">Mesure…</div></div><div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.4;">Jauge localStorage : quota WebKit ≈ 5&nbsp;Mo en UTF-16 (2&nbsp;octets/caractère), recalibrée par test d’écriture. Tableau « ce qui prend de la place » ci-dessus. Alerte 70&nbsp;% / critique 90&nbsp;%. Actions sûres : journal, cache d’adresses, contours MAP (recréables).</div></div>`;
-  html+=`<div class="card"><div class="card-title">🔍 Qualité</div><button class="btn btn-secondary" id="btn-open-qualite" style="width:100%;">Ouvrir Qualité complète</button></div>`;
+  html+=`<div class="card"><div class="card-title">🔍 Qualité</div><button class="btn btn-secondary" id="btn-open-qualite" style="width:100%;">Ouvrir Qualité complète</button><div style="font-size:10px;color:var(--text3);margin-top:7px;line-height:1.4;">Le stockage de l’appareil se trouve maintenant dans Qualité.</div></div>`;
   html+=`<div class="card"><div class="card-title">📖 Mode d'emploi</div><button class="btn btn-secondary" id="btn-mode-emploi" style="width:100%;">Ouvrir le mode d'emploi complet</button></div>`;
   $('more-content').innerHTML=html;bindImportEvents();bindBasesEvents();bindSupprImmatCard();
-  try{if(typeof window.v2PaintCoreIdbPanel==='function')window.v2PaintCoreIdbPanel();}catch(eCore){}
-  try{if(typeof window.v2StorageRefresh==='function')window.v2StorageRefresh();}catch(eSt){}
   safeOn('btn-open-qualite','click',function(){try{renderQualite();}catch(e){toast('Erreur ouverture Qualité');console.error(e);}});safeOn('btn-mode-emploi','click',function(){try{(window.renderModeEmploi||renderModeEmploi)();}catch(e){toast('Erreur mode d’emploi');console.error(e);}});safeOn('btn-new-client','click',function(){openCreateClientFiche();});safeOn('btn-export-json','click',exportBackupJSONDirect);safeOn('btn-restore-json','click',function(){var f=$('file-restore');if(f)f.click();});safeOn('file-restore','change',function(e){var f=e.target.files[0];e.target.value='';if(f)restoreJSON(f);});
   safeOn('btn-export-origin-xlsx','click',exportTwoOriginExcels);
   safeOn('btn-origin-crm','click',function(){var f=$('file-origin-crm');if(f)f.click();});
@@ -13613,7 +13749,7 @@ function _renderQualiteBody(){
   var inactifsAll=clients.filter(function(c){return isInactiveClientMarche(c.tva,c._siteKey||makeSiteKey(c));});
   var accBreak=countAccessibleOffBreakdown();
   var html='';
-  html+='<div class="screen-header"><div class="screen-title">🔍 Qualité</div><div class="screen-sub">Contrôle visuel des données, groupes, imports et anomalies · '+APP_BUILD+'</div></div>';
+  html+='<div class="screen-header"><div class="screen-title">🔍 Qualité</div><div class="screen-sub">Contrôle visuel des données, groupes, imports, anomalies et stockage · '+APP_BUILD+'</div></div>';
   html+='<div style="margin:0 12px 8px;"><button type="button" class="btn btn-ghost btn-sm" onclick="renderMore()" style="width:100%;">← Retour Plus</button></div>';
   html+=renderGroupsQuality();
   html+=renderImportDiagnostics();
@@ -13657,10 +13793,14 @@ function _renderQualiteBody(){
   html+=_qualityBlockAction('Flotte régionale',clients.filter(isFlotteRegionale),_qualitySiteItem,'ok');
   html+=_qualityBlockAction('Flotte coordonnée',clients.filter(isFlotteCoordonnee),_qualitySiteItem,'ok');
   html+='</div>';
+  html+='<div class="more-group" data-more-group="Stockage appareil">Stockage appareil</div>';
+  html+=(typeof renderStockageAppareilCard==='function'?renderStockageAppareilCard():'');
   $('more-content').innerHTML=html;
   _purgeLegacyQualityAccessibleDom();
   _bindQualityInteractions();
   _bindVilleNormQuality();
+  try{if(typeof window.v2PaintCoreIdbPanel==='function')window.v2PaintCoreIdbPanel();}catch(eCore){}
+  try{if(typeof window.v2StorageRefresh==='function')window.v2StorageRefresh();}catch(eSt){}
   _syncAccessibleOffQualityCount();
   setTimeout(function(){_purgeLegacyQualityAccessibleDom();_syncAccessibleOffQualityCount();},0);
   setTimeout(function(){_purgeLegacyQualityAccessibleDom();_syncAccessibleOffQualityCount();},300);
@@ -13870,6 +14010,7 @@ renderModeEmploi = function(){
     cont.insertAdjacentHTML('beforeend',html);
     safeOn('btn-create-group-plus','click',createManualGroup);
     safeOn('btn-export-project-report','click',exportProjectsReporting);
+    try{ if(typeof arrangeMorePage==='function') arrangeMorePage(); }catch(eArr){}
   };
 
   // 5) Mode d'emploi ultra détaillé : chaque élément explique définition, critère, action et effet
@@ -24382,8 +24523,14 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       html+='<button type="button" class="btn btn-primary" id="v2-relogin" style="width:100%;">Se connecter</button>';
     }
     card.innerHTML=html;
-    var anchor=host.querySelector('.card');
-    if(anchor&&anchor.nextSibling)host.insertBefore(card, anchor.nextSibling); else host.appendChild(card);
+    var firstGroup=host.querySelector('.more-group');
+    if(firstGroup&&firstGroup.nextSibling)host.insertBefore(card, firstGroup.nextSibling);
+    else {
+      var xlsx=host.querySelector('.xlsx-missing');
+      if(xlsx&&xlsx.nextSibling)host.insertBefore(card, xlsx.nextSibling);
+      else if(host.firstChild)host.insertBefore(card, host.firstChild);
+      else host.appendChild(card);
+    }
     var dev=$('v2-device'), sync=$('v2-force-sync'), repair=$('v2-repair-cloud'), out=$('v2-logout'), rel=$('v2-relogin');
     if(dev)dev.onchange=function(){
       var v=String(dev.value||'').trim();
@@ -24406,7 +24553,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
 
   if(typeof renderMore==='function'&&!renderMore._v2cloud){
     var prevMore=renderMore;
-    renderMore=function(){prevMore.apply(this, arguments); try{mountMore();}catch(e){console.error(e);} };
+    renderMore=function(){prevMore.apply(this, arguments); try{mountMore();}catch(e){console.error(e);} try{ if(typeof arrangeMorePage==='function') arrangeMorePage(); }catch(eArr){} };
     renderMore._v2cloud=true;
   }
 
@@ -26799,9 +26946,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-01-v2-force-update-boot-002"></script>
-<script src="./plan-cp-group.js?v=2027-01-01-v2-force-update-boot-002"></script>
-<script src="./map-clients.js?v=2027-01-01-v2-force-update-boot-002"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-plus-rangement-001"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-plus-rangement-001"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-plus-rangement-001"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.

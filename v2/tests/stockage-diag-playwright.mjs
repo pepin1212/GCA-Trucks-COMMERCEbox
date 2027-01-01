@@ -102,9 +102,10 @@ async function run() {
     };
   });
 
-  // Ouvrir Plus pour screenshot détail
+  // Ouvrir Qualité pour le détail stockage
   await page.evaluate(() => {
     if (typeof showScreen === 'function') showScreen('more');
+    if (typeof renderQualite === 'function') renderQualite();
     if (typeof window.v2StorageRefresh === 'function') return window.v2StorageRefresh();
   });
   await page.waitForTimeout(700);
