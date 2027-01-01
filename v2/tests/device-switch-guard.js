@@ -12,8 +12,8 @@ var repo = path.join(root, '..');
 var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
-var BUILD = '2027-01-01-v2-map-liste-fenetre-006';
-var CACHE = 'daf-commercebox-v2-map-liste-fenetre-2027-01-01-006';
+var BUILD = '2027-01-01-v2-map-gps-fenetre-007';
+var CACHE = 'daf-commercebox-v2-map-gps-fenetre-2027-01-01-007';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');

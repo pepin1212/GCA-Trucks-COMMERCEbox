@@ -944,7 +944,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-01-v2-map-liste-fenetre-006';
+const APP_BUILD='2027-01-01-v2-map-gps-fenetre-007';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -10939,7 +10939,11 @@ function setSiteAdresseProspection(sk,oui){
     else persistExclusiveProspection(sk,{kind:'none',extraIdx:null});
   }
 }
+function isGpsAddressText(text){
+  return /^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/.test(String(text||'').trim());
+}
 function parseCpFromAddressText(text){
+  if(isGpsAddressText(text))return '';
   var m=String(text||'').match(/\b(\d{5})\b/);
   return m?m[1]:'';
 }
@@ -10997,6 +11001,20 @@ function siteMapPlace(c){
   var text=String(extra.address||'').trim();
   var cp=String(extra.cp||parseCpFromAddressText(text)||'').replace(/\s/g,'').slice(0,5);
   var ville=String(extra.ville||parseVilleFromAddressText(text)||'').trim();
+  if(isGpsAddressText(text)&&!ville&&!cp){
+    // Point GPS : ne pas reprendre silencieusement la ville de la fiche.
+    var failed=!!extra.placeFail;
+    return {
+      kind:'extra', extraIdx:choice.extraIdx,
+      ville:failed?'Sans ville':'Sans ville',
+      canton:'Sans canton',
+      cp:'',
+      address:text,
+      gps:true,
+      placeFail:failed,
+      placePending:!failed
+    };
+  }
   if(!ville&&!cp){
     // Pas encore de ville lisible : garder la fiche jusqu’au géocodage.
     return fallback;
@@ -11072,6 +11090,7 @@ window.setExtraAdresseProspectionFlag=setExtraAdresseProspectionFlag;
 window.getSiteProspectionChoice=getSiteProspectionChoice;
 window.persistExclusiveProspection=persistExclusiveProspection;
 window.siteMapPlace=siteMapPlace;
+window.isGpsAddressText=isGpsAddressText;
 window.v2InvalidateCantonPlaceIndex=function(){_cantonPlaceIndex=null;_cantonPlaceIndexAt=0;};
 window.v2CommitExtraAddresses=function(sk,arr,prevArr){
   prevArr=prevArr||[];
@@ -27166,9 +27185,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-01-v2-map-liste-fenetre-006"></script>
-<script src="./plan-cp-group.js?v=2027-01-01-v2-map-liste-fenetre-006"></script>
-<script src="./map-clients.js?v=2027-01-01-v2-map-liste-fenetre-006"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-map-gps-fenetre-007"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-map-gps-fenetre-007"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-map-gps-fenetre-007"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.

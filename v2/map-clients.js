@@ -3255,12 +3255,14 @@
       }
       var lat = parseFloat(hit.lat), lng = parseFloat(hit.lon);
       if (!geoCoordsMatchDept(lat, lng, dept)) return null;
+      var nomAddr = hit.address || {};
       return {
         lat: lat, lng: lng,
         score: hit.importance != null ? +hit.importance : 0.5,
         quality: 'nominatim', source: 'nominatim',
         label: hit.display_name || query,
-        postcode: hit.address && hit.address.postcode
+        postcode: nomAddr.postcode,
+        city: nomAddr.city || nomAddr.town || nomAddr.village || nomAddr.municipality || ''
       };
     });
   }
@@ -3289,6 +3291,120 @@
       if (!geoCoordsMatchDept(res.lat, res.lng, dept)) return null;
       return res;
     });
+  }
+  function reverseBan(lat, lng) {
+    var url = 'https://api-adresse.data.gouv.fr/reverse/?lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng);
+    return fetch(url, { headers: { Accept: 'application/json' } }).then(function (r) {
+      if (!r.ok) throw new Error('BAN reverse ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      var f = data && data.features && data.features[0];
+      if (!f) return null;
+      var props = f.properties || {};
+      var city = props.city || props.municipality || '';
+      var cp = String(props.postcode || '').replace(/\s/g, '').slice(0, 5);
+      if (!city && !cp) return null;
+      return { city: city, postcode: cp, label: props.label || '' };
+    });
+  }
+  function reverseNominatim(lat, lng) {
+    var wait = Math.max(0, 1100 - (Date.now() - NOMINATIM_LAST));
+    return new Promise(function (resolve) { setTimeout(resolve, wait); }).then(function () {
+      NOMINATIM_LAST = Date.now();
+      var url = 'https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat='
+        + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng);
+      return fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'COMMERCEboxV2/MAP (GCA Trucks; contact: pepin1212@github)',
+          Referer: location.origin || 'https://pepin1212.github.io/GCA-Trucks-COMMERCEbox/'
+        }
+      });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Nominatim reverse ' + r.status);
+      return r.json();
+    }).then(function (hit) {
+      var a = (hit && hit.address) || {};
+      var city = a.city || a.town || a.village || a.municipality || '';
+      var cp = String(a.postcode || '').replace(/\s/g, '').slice(0, 5);
+      if (!city && !cp) return null;
+      return { city: city, postcode: cp, label: (hit && hit.display_name) || '' };
+    });
+  }
+  function reverseGpsPlace(lat, lng) {
+    return reverseBan(lat, lng).catch(function () { return null; }).then(function (ban) {
+      if (ban) return ban;
+      return reverseNominatim(lat, lng).catch(function () { return null; });
+    });
+  }
+  function saveExtraGpsPlace(sk, idx, place, failed) {
+    if (isReadOnly()) return false;
+    var st = getSettings() || {};
+    st.extraAddresses = st.extraAddresses || {};
+    var arr = (st.extraAddresses[sk] || []).slice();
+    if (!arr[idx]) return false;
+    var next = Object.assign({}, arr[idx]);
+    if (failed) {
+      next.placeFail = true;
+      next.placeFailKey = String(next.address || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      delete next.ville;
+      delete next.cp;
+    } else {
+      delete next.placeFailKey;
+      delete next.placeFail;
+      if (place && place.city) next.ville = place.city;
+      if (place && place.postcode) next.cp = place.postcode;
+    }
+    arr[idx] = next;
+    st.extraAddresses[sk] = arr;
+    persistSettings(st, false);
+    try { if (typeof window.v2InvalidateCantonPlaceIndex === 'function') window.v2InvalidateCantonPlaceIndex(); } catch (eI) {}
+    try { _prospectAddrCache = { ver: '', map: null }; } catch (eC) {}
+    return true;
+  }
+  var GPS_PLACE_BUSY = false;
+  function resolveGpsPlaces() {
+    if (GPS_PLACE_BUSY || isReadOnly() || !navigator.onLine) return;
+    var jobs = [];
+    var points = [];
+    try { points = collectMapPoints(); } catch (eP) { points = []; }
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (!p || p.kind !== 'extra' || p.extraIdx == null) continue;
+      if (!(typeof window.isGpsAddressText === 'function' && window.isGpsAddressText(p.address))) continue;
+      var extras = extrasFor(p.sk);
+      var xa = extras[p.extraIdx] || {};
+      if (xa.ville || xa.cp) continue;
+      if (xa.placeFail && xa.placeFailKey === p.addrKey) continue;
+      var gps = parseGpsText(p.address);
+      if (!gps) continue;
+      jobs.push({ sk: p.sk, idx: p.extraIdx, lat: gps.lat, lng: gps.lng, addrKey: p.addrKey });
+    }
+    if (!jobs.length) return;
+    GPS_PLACE_BUSY = true;
+    var n = 0;
+    function nextJob() {
+      if (n >= jobs.length) {
+        GPS_PLACE_BUSY = false;
+        try { refreshAll(); } catch (eR) {}
+        try { if (typeof renderTours === 'function') renderTours(); } catch (eT) {}
+        return;
+      }
+      var job = jobs[n++];
+      reverseGpsPlace(job.lat, job.lng).then(function (place) {
+        if (place && (place.city || place.postcode)) saveExtraGpsPlace(job.sk, job.idx, place, false);
+        else {
+          saveExtraGpsPlace(job.sk, job.idx, null, true);
+          toastSafe('Ville du point GPS introuvable');
+        }
+        setTimeout(nextJob, 250);
+      }).catch(function () {
+        saveExtraGpsPlace(job.sk, job.idx, null, true);
+        toastSafe('Ville du point GPS introuvable');
+        setTimeout(nextJob, 250);
+      });
+    }
+    nextJob();
   }
   function geocodeOne(p) {
     // Adresse supplémentaire : chercher son propre texte. Pas de repli sur la ville du client.
@@ -3384,6 +3500,7 @@
           };
           if (result.city) patch.ville = result.city;
           if (result.postcode) patch.cp = String(result.postcode).replace(/\s/g, '').slice(0, 5);
+          if (result.city || result.postcode) delete patch.placeFail;
           arr[p.extraIdx] = Object.assign({}, arr[p.extraIdx], patch);
           stExtra.extraAddresses[p.sk] = arr;
           GEO_WRITE.settings = stExtra;
@@ -5473,6 +5590,30 @@
     var hint = lastContactHint(p.client);
     var waze = wazeUrlForPoint(p);
     var v = p.visit || visitOfClient(p.client, p.sk);
+    var mainLine = '';
+    try { mainLine = clientMainAddress(p.client).line || ''; } catch (eMain) { mainLine = ''; }
+    var placeNow = null;
+    try { if (typeof window.siteMapPlace === 'function') placeNow = window.siteMapPlace(p.client); } catch (ePlW) { placeNow = null; }
+    var prospKind = p.kind === 'extra' ? 'adresse supplémentaire' : 'adresse principale';
+    var addrBlock = '';
+    if (p.kind === 'extra') {
+      addrBlock =
+        '<div style="font-size:10px;color:var(--text3);margin-top:6px;">Adresse principale</div>'
+        + '<div style="font-size:11px;color:var(--text2);line-height:1.4;">📍 ' + esc(mainLine || 'Adresse manquante') + '</div>'
+        + '<div style="font-size:10px;font-weight:800;color:var(--daf);margin-top:6px;">Adresse de prospection : adresse supplémentaire · point affiché sur la carte</div>'
+        + '<div style="font-size:11px;color:var(--text2);line-height:1.4;">📍 ' + esc(p.address || 'Adresse manquante') + '</div>';
+    } else {
+      addrBlock =
+        '<div style="font-size:10px;font-weight:800;color:var(--daf);margin-top:6px;">Adresse de prospection : adresse principale · point affiché sur la carte</div>'
+        + '<div style="font-size:11px;color:var(--text2);line-height:1.4;">📍 ' + esc(p.address || mainLine || 'Adresse manquante') + '</div>';
+    }
+    if (placeNow && placeNow.gps && placeNow.placeFail) {
+      addrBlock += '<div style="font-size:10px;color:var(--orange);margin-top:4px;">Ville du point GPS introuvable. Le client n’est pas rangé sous l’ancienne ville.</div>';
+    } else if (placeNow && placeNow.gps && placeNow.placePending) {
+      addrBlock += '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Recherche de la ville du point GPS…</div>';
+    } else if (placeNow && placeNow.kind === 'extra' && placeNow.ville) {
+      addrBlock += '<div style="font-size:10px;color:var(--text3);margin-top:4px;">Rangée : ' + esc(placeNow.ville) + (placeNow.canton ? ' · ' + esc(placeNow.canton) : '') + '</div>';
+    }
     // Nom en texte (pas de lien fiche) — seul le bouton « Fiche client » ouvre la fiche
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
@@ -5480,11 +5621,11 @@
       + '<div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.25;">' + esc(p.label) + '</div>'
       + (p.kind === 'site' ? extraBadgeHtml(p.sk) : '')
       + '<div style="font-size:10px;font-weight:700;margin-top:2px;"><span style="color:' + (v.color || p.status.color) + ';">' + esc(v.label && v.label !== '—' ? v.label : p.status.label) + '</span>'
-      + (p.kind === 'extra' ? ' · ' + esc(p.subLabel) : (p.hasExtra ? ' · adresses compl.' : '')) + '</div>'
+      + ' · ' + esc(prospKind) + '</div>'
       + '</div>'
       + '<button type="button" class="btn btn-ghost btn-sm" id="map-detail-close" style="min-width:28px;" aria-label="Fermer">✕</button>'
       + '</div>'
-      + '<div style="font-size:11px;color:var(--text2);margin-top:6px;line-height:1.4;">📍 ' + esc(p.address || 'Adresse manquante') + '</div>'
+      + addrBlock
       + (dist ? '<div style="font-size:12px;font-weight:700;color:var(--daf);margin-top:4px;">Distance : ' + dist + (MAP_STATE.searchActive ? ' (depuis la recherche)' : ' (depuis moi)') + '</div>' : '')
       + (p.tel ? '<div style="font-size:11px;margin-top:4px;"><a href="tel:' + esc(p.tel) + '" style="color:var(--blue);">' + esc(p.tel) + '</a></div>' : '')
       + (p.siret ? '<div style="font-size:10px;color:var(--text3);margin-top:2px;">SIRET ' + esc(p.siret) + '</div>' : '')
@@ -6227,6 +6368,7 @@
     }
     // Listes qualité : uniquement si Alain a basculé une alerte (pas d’auto-affichage)
     syncQualityAlertsUi();
+    try { resolveGpsPlaces(); } catch (eGps) {}
     if (MAP_STATE.selectedKey) {
       var sel = null;
       for (var i = 0; i < points.length; i++) {
