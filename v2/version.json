@@ -1,5 +1,5 @@
 {
-  "build": "2027-01-01-v2-map-liste-fenetre-006",
-  "cache": "daf-commercebox-v2-map-liste-fenetre-2027-01-01-006",
-  "label": "006 — clic liste ouvre le point affiché"
+  "build": "2027-01-01-v2-map-gps-fenetre-007",
+  "cache": "daf-commercebox-v2-map-gps-fenetre-2027-01-01-007",
+  "label": "007 — ville GPS et fenêtre adresse de prospection"
 }

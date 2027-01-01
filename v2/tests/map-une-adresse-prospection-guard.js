@@ -12,7 +12,7 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(ver.build === '2027-01-01-v2-map-liste-fenetre-006', 'build');
+assert(ver.build === '2027-01-01-v2-map-gps-fenetre-007', 'build');
 assert(html.indexOf('function getSiteProspectionChoice') >= 0, 'choix unique');
 assert(html.indexOf('Absence = NON') >= 0, 'supplémentaire absente = NON');
 assert(html.indexOf('addr.prospection=!!oui') >= 0, 'OUI supplémentaire explicite');
