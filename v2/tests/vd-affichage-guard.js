@@ -13,8 +13,8 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-var BUILD = '2027-01-01-v2-map-fermeture-zoom-009';
-var CACHE = 'daf-commercebox-v2-map-fermeture-zoom-2027-01-01-009';
+var BUILD = '2027-01-01-v2-marche-portefeuille-010';
+var CACHE = 'daf-commercebox-v2-marche-portefeuille-2027-01-01-010';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -39,7 +39,10 @@ assert(html.indexOf('Dans le portefeuille Marché, dans l’objectif du Plan et 
 assert(html.indexOf('Un modèle marqué DEMO reste VN') >= 0, 'mode d’emploi DEMO');
 assert(html.indexOf("['2026-07-01','459284','JTI','XG530 DEMO','','VN'") >= 0, 'DEMO reste VN');
 assert(html.indexOf('function lineIsVoForAvancement') >= 0, 'AVANCEMENT inchangé dans sa règle');
-assert(html.indexOf('window.getPortfolioVehicules=function()') >= 0, 'portefeuille inchangé');
+assert(html.indexOf('window.getPortfolioVehicules=function()') < 0, 'ancien calcul Portefeuille retiré');
+assert(html.indexOf('window.getALivrerVehicules=function()') >= 0, 'formule du chiffre conservée');
+assert(html.indexOf("Portefeuille: <strong style=\"color:var(--green);\">'+camPortefeuille+'</strong>") >= 0, 'Marché affiche Portefeuille');
+assert(html.indexOf('À livrer:') < 0, 'ancien libellé À livrer retiré de Marché');
 
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
 assert(v1.indexOf(BUILD) < 0, 'V1 non bumpée');

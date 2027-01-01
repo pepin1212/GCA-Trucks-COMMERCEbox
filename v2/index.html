@@ -944,7 +944,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-01-v2-map-fermeture-zoom-009';
+const APP_BUILD='2027-01-01-v2-marche-portefeuille-010';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -7100,8 +7100,7 @@ function renderMarche(){
   var pdmYear=filtVehYear.length>0?Math.round(dafVehYear/filtVehYear.length*100):0;
   var kTypeVerifier=filtVeh.filter(isTypeVerifier).length;
   var urgents=filtered.filter(isClientUrgent);
-  var camPortefeuille=(typeof getPortfolioVehicules==='function')?getPortfolioVehicules():0;
-  var camALivrer=(typeof getALivrerVehicules==='function')?getALivrerVehicules():0;
+  var camPortefeuille=(typeof getALivrerVehicules==='function')?getALivrerVehicules():0;
   var dafRenewKpi=filtVeh.filter(isRenewDafMarche).length;
   var horsRenewKpi=filtVeh.filter(isRenewHorsMarche).length;
   var clientsAvecDaf=0;
@@ -7129,7 +7128,7 @@ function renderMarche(){
     +'<div class="obj-track"><div class="obj-fill" style="width:'+Math.min(pdmYear/PDM_GOAL*100,100)+'%;"></div></div>'
     +'<div style="display:flex;justify-content:space-between;margin-top:4px;">'
     +'<span style="font-size:9px;color:var(--text3);">'+dafVehYear+' DAF / '+filtVehYear.length+' immat. en '+YEAR+'</span>'
-    +'<span style="font-size:9px;color:var(--text3);">Portefeuille: <strong style="color:var(--blue);">'+camPortefeuille+'</strong> | À livrer: <strong style="color:var(--green);">'+camALivrer+'</strong></span>'
+    +'<span style="font-size:9px;color:var(--text3);">Portefeuille: <strong style="color:var(--green);">'+camPortefeuille+'</strong></span>'
     +'</div></div>';
   html+='<div class="obj-bar-wrap" style="margin-top:-4px;">'
     +'<div class="obj-top"><span class="obj-lbl">PDM DAF (parc total)</span><span class="obj-pct">'+pdm+'%</span></div>'
@@ -14378,14 +14377,6 @@ renderModeEmploi = function(){
     autoSave(); toast('Affaire chaude créée depuis le projet'); if(typeof renderProjets==='function')renderProjets(); if(typeof showScreen==='function')showScreen('affaires');
   };
 
-  window.getPortfolioVehicules=function(){
-    function normSt(st){return String(st||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
-    function inPortefeuille(st){
-      st=normSt(st);
-      return st==='EN_COURS'||st==='PROJET'||st==='FUTUR'||st==='REPORTE';
-    }
-    return (DB.getProjects()||[]).filter(function(p){return inPortefeuille(p.status);}).reduce(function(a,p){return a+(parseInt(p.camions||p.nb)||0);},0);
-  };
   window.getALivrerVehicules=function(){
     var now=new Date(), y=now.getFullYear(), m=now.getMonth();
     var monthStart=new Date(y,m,1);
@@ -14492,7 +14483,7 @@ renderModeEmploi = function(){
     sec('PROJETS','La page PROJETS reste volontairement simple. Elle sert à noter rapidement un potentiel : statut, nombre de véhicules, type, période et commentaire. Le bouton <strong>Développer en affaire chaude</strong> transforme ce projet simple en dossier détaillé.');
     sec('AFFAIRES CHAUDES','Une affaire chaude est toujours rattachable à un projet source. Elle détaille chaque ligne véhicule : quantité prévue, quantité gagnée DAF, quantité perdue. La marque concurrente et le commentaire concernent uniquement la partie perdue.');
     sec('SUIVI LIVRAISONS','Le suivi livraisons est créé uniquement à partir des quantités gagnées. C’est ce tableau qui sert au calcul des commissions : prise d’ordre, livraison, contrat entretien, PACCAR Financial et prime marge restante.');
-    sec('Compteurs Marché — Portefeuille et Gagnés','<strong>Portefeuille</strong> = véhicules encore ouverts dans les projets simples et affaires chaudes. <strong>Gagnés</strong> = quantités réellement gagnées dans Affaires chaudes + projets simples gagnés non détaillés. Les projets liés à une affaire chaude ne sont pas comptés deux fois.');
+    sec('Compteurs Marché — Portefeuille et Gagnés','<strong>Portefeuille</strong> = quantité de camions des livraisons dont la date de livraison est dans le mois en cours ou plus tard. Une livraison sans date ne compte pas. Ce total ne suit pas les filtres de Marché. <strong>Gagnés</strong> = quantités réellement gagnées dans Affaires chaudes + projets simples gagnés non détaillés. Les projets liés à une affaire chaude ne sont pas comptés deux fois.');
     html+='</div>'; openModal('📖 Mode d’emploi complet',html,[{label:'Fermer',cls:'btn-primary'}]);
   };
 })();
@@ -15925,7 +15916,7 @@ document.addEventListener('DOMContentLoaded',function(){
     html+=sec('1. Principe','<p>L’application travaille sur sa propre copie : fiches clients et immatriculations. Marché analyse le parc. IMMAT liste les immatriculations par site. Tournées prépare les visites. Affaires suit les projets et les affaires chaudes. Commissions suit les commandes et les livraisons. Activité est le journal de l’appareil. Plus réunit l’import, le JSON, le coffre et Qualité.</p><p>Les filtres de Marché, de Tournées et d’IMMAT sont indépendants.</p>');
     html+=sec('2. Enregistrer','<p>Le bouton <strong>Enregistrer</strong> en bas de l’écran télécharge le fichier <strong>DAF_Professional_sauvegarde.json</strong> puis propose l’envoi au coffre. Sur iPhone, iOS peut demander où ranger le fichier. L’application n’écrit pas dans le fichier Excel d’origine.</p><p>Plus → <strong>Exporter sauvegarde JSON</strong> crée un fichier daté, sans envoi au coffre. Plus → <strong>Charger sauvegarde JSON</strong> remplace la base de cet appareil après confirmation.</p><p>Il n’y a plus de téléchargement automatique.</p>');
     html+=sec('3. Coffre','<p>Le coffre transporte une copie entre iPhone, iPad et Mac. Chaque envoi remplace la copie déjà là : une seule reste. La fenêtre d’envoi montre deux lignes en gris : <strong>Nouvelle copie enregistrée</strong>, puis <strong>Ancienne copie effacée</strong>. Chacune passe en blanc gras avec une coche verte quand elle est finie. <strong>Fermer</strong> apparaît ensuite. Rien ne remplace un appareil sans confirmation, avec la date, le nom de l’appareil, le nombre de clients et le nombre de véhicules. Un envoi sans client est refusé. Une base beaucoup plus petite demande une seconde confirmation. Si deux appareils ont changé chacun de leur côté, vous choisissez avant que le coffre soit remplacé.</p><p>Le coffre a besoin d’une connexion et d’un compte. S’il est injoignable, le JSON reste le moyen de récupérer la base.</p>');
-    html+=sec('4. Marché','<p>Recherche client, ville, TVA ou immatriculation. Périmètre : site seul ou tout le groupe. Filtres EXCLUS, ACCESSIBLES, INACTIFS, en trois états : neutre, OFF (retire), ON (ne garde que). <strong>Sites sec.</strong> est neutre à l’ouverture : les sites secondaires restent visibles. Profils commerciaux, type tracteur ou porteur, cantons et villes. Un clic sur un chiffre du tableau ouvre la liste, avec export Excel. Cet export contient la colonne <strong>Possession</strong>, OUI ou NON.</p>');
+    html+=sec('4. Marché','<p>Recherche client, ville, TVA ou immatriculation. Périmètre : site seul ou tout le groupe. Filtres EXCLUS, ACCESSIBLES, INACTIFS, en trois états : neutre, OFF (retire), ON (ne garde que). <strong>Sites sec.</strong> est neutre à l’ouverture : les sites secondaires restent visibles. Profils commerciaux, type tracteur ou porteur, cantons et villes. Un clic sur un chiffre du tableau ouvre la liste, avec export Excel. Cet export contient la colonne <strong>Possession</strong>, OUI ou NON.</p><p><strong>Portefeuille</strong> compte les camions des livraisons dont la date est dans le mois en cours ou plus tard. Une livraison sans date ne compte pas. Les filtres de Marché ne changent pas ce chiffre. Un VD y compte comme un VN.</p>');
     html+=sec('5. IMMAT','<p>Une ligne par site, avec les volumes par année et le score. La recherche, les filtres de page, les tris et les filtres de colonnes sont enregistrés avec le JSON et le coffre. Le défilement n’est pas enregistré.</p><p>Le filtre <strong>PROJET</strong> en OFF retire les projets de l’année en cours, les projets <strong>FUTUR</strong> quelle que soit leur date, et les pas de projet de l’année en cours. En ON, il ne garde que ces fiches.</p><p>La colonne visite distingue À visiter, Visité et Ne pas visiter. Le bouton <strong>P</strong> propose Projet, Pas de projet et Simple visite.</p><p>L’export Excel d’une case contient la colonne Possession.</p>');
     html+=sec('6. Tournées','<p>Mêmes masques en trois états : EXCLUS, ACCESSIBLES, INACTIFS, Projets, Sites sec., Sans fiche. Le filtre Projets suit la même règle que sur IMMAT. Types : tous, tracteurs, porteurs. Profils commerciaux à la place des anciens boutons Flotte. Le bouton <strong>P</strong> ouvre Projet, Pas de projet ou Simple visite. <strong>Créer client</strong> ouvre le même formulaire Nom + SIRET que Plus. + Créer groupe, Ouvrir et Fermer agissent sur la liste.</p>');
     html+=sec('7. Fiche client','<p><strong>Modifier la fiche</strong> change le nom, l’adresse, la ville, le canton, le département, le pays, le vendeur et le téléphone de ce site. La TVA et le SIRET d’une fiche déjà créée restent fixes. Un client créé dans l’application et ces modifications sont dans le JSON et le coffre. Un import CRM les réapplique.</p><p><strong>Projet détecté</strong> ouvre une affaire. <strong>Pas de projet</strong> concerne l’année en cours. <strong>Simple visite</strong> enregistre la date du jour et un commentaire. Elle ne crée ni projet, ni affaire, ni commission, et ne retire pas le client des tournées.</p><p>L’historique affiche ces trois événements, du plus récent au plus ancien, avec Supprimer après confirmation. Supprimer un projet retire aussi l’affaire et les commissions liées. Supprimer Pas de projet retire le masquage de l’année. Supprimer une simple visite ne retire que la ligne.</p><p>Possession OUI ou NON se règle sur chaque véhicule du parc. NON le sort des opportunités de renouvellement. Le véhicule reste exportable, avec Possession = NON.</p><p>Le résumé du projet sur la fiche écrit <strong>VO</strong> ou <strong>VD</strong> quand la ligne n’est pas un VN. Exemple : « 1 Tracteur VD gagné ». Un VN reste écrit comme avant : « 2 Tracteur gagnés ».</p>');
@@ -27185,9 +27176,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-01-v2-map-fermeture-zoom-009"></script>
-<script src="./plan-cp-group.js?v=2027-01-01-v2-map-fermeture-zoom-009"></script>
-<script src="./map-clients.js?v=2027-01-01-v2-map-fermeture-zoom-009"></script>
+<script src="./plan-tendance.js?v=2027-01-01-v2-marche-portefeuille-010"></script>
+<script src="./plan-cp-group.js?v=2027-01-01-v2-marche-portefeuille-010"></script>
+<script src="./map-clients.js?v=2027-01-01-v2-marche-portefeuille-010"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
