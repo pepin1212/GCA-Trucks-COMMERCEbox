@@ -2158,6 +2158,10 @@
     var b = selectionOverviewBoundsFromSnap(snap);
     if (!b) {
       var pts = selectionMapPoints();
+      if (pts.length === 1) {
+        setMapViewProgrammatic([+pts[0].geo.lat, +pts[0].geo.lng], mz);
+        return true;
+      }
       if (pts.length >= 2) {
         try {
           b = window.L.latLngBounds(pts.map(function (p) {
@@ -2221,10 +2225,10 @@
         ? MAP_STATE._selectionOverview.count
         : selectionMapPoints().length;
     } catch (eN) {}
-    var show = !!(MAP_STATE.selectedKey && n >= 2);
-    btn.classList.toggle('show', show);
-    btn.setAttribute('aria-hidden', show ? 'false' : 'true');
-    if (show) positionVoirSelectionBtn();
+    // Toujours visible : ramène la carte à la vue entière, même sans client sélectionné.
+    btn.classList.add('show');
+    btn.setAttribute('aria-hidden', 'false');
+    positionVoirSelectionBtn();
   }
   /**
    * Retour vue d’ensemble : désélection client, ferme petite fenêtre, recadre sélection,
