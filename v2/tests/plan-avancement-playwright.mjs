@@ -14,7 +14,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-avancement-'));
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
-const BUILD = '2027-01-01-v2-map-toute-selection-008';
+const BUILD = '2027-01-01-v2-map-fermeture-zoom-009';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);

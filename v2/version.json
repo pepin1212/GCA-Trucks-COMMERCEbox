@@ -1,5 +1,5 @@
 {
-  "build": "2027-01-01-v2-map-toute-selection-008",
-  "cache": "daf-commercebox-v2-map-toute-selection-2027-01-01-008",
-  "label": "008 — bouton Toute la sélection toujours visible"
+  "build": "2027-01-01-v2-map-fermeture-zoom-009",
+  "cache": "daf-commercebox-v2-map-fermeture-zoom-2027-01-01-009",
+  "label": "009 — fermer la petite fenêtre sans dézoomer"
 }
