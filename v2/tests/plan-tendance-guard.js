@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2027-01-01-v2-map-prospection-005';
-var CACHE = 'daf-commercebox-v2-map-prospection-2027-01-01-005';
+var BUILD = '2027-01-01-v2-map-liste-fenetre-006';
+var CACHE = 'daf-commercebox-v2-map-liste-fenetre-2027-01-01-006';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
