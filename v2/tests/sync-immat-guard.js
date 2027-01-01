@@ -15,8 +15,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var BUILD = ver.build;
 var CACHE = ver.cache;
 
-assert(BUILD === '2027-01-01-v2-vd-suivi-004', 'build combiné');
-assert(CACHE === 'daf-commercebox-v2-vd-suivi-2027-01-01-004', 'cache combiné');
+assert(BUILD === '2027-01-01-v2-map-prospection-005', 'build combiné');
+assert(CACHE === 'daf-commercebox-v2-map-prospection-2027-01-01-005', 'cache combiné');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 

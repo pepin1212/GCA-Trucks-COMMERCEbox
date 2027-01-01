@@ -370,13 +370,25 @@
     var ck = sk + '|' + lat0.toFixed(4) + '|' + lng0.toFixed(4) + '|' + (MAP_STATE._distCacheGen || 0);
     if (!MAP_STATE._clientDistCache) MAP_STATE._clientDistCache = {};
     if (MAP_STATE._clientDistCache[ck] != null) return MAP_STATE._clientDistCache[ck];
-    var lat = c && c.geoLat, lng = c && c.geoLng;
-    if (lat == null || lng == null) {
-      try {
-        var cache = getGeoCache();
-        var g = cache['site:' + sk] || cache[sk];
-        if (g && g.status === 'ok') { lat = +g.lat; lng = +g.lng; }
-      } catch (eG) {}
+    var lat = null, lng = null;
+    try {
+      var choice = (typeof window.getSiteProspectionChoice === 'function') ? window.getSiteProspectionChoice(sk) : { kind: 'main' };
+      var cache = getGeoCache();
+      if (choice && choice.kind === 'extra' && choice.extraIdx != null) {
+        var extras = extrasFor(sk);
+        var xa = extras[choice.extraIdx] || {};
+        var xg = cache['extra:' + sk + ':' + choice.extraIdx] || null;
+        if (xg && xg.status === 'ok') { lat = +xg.lat; lng = +xg.lng; }
+        else if (xa.lat != null && xa.lng != null) { lat = +xa.lat; lng = +xa.lng; }
+      } else {
+        lat = c && c.geoLat; lng = c && c.geoLng;
+        if (lat == null || lng == null) {
+          var g = cache['site:' + sk] || cache[sk];
+          if (g && g.status === 'ok') { lat = +g.lat; lng = +g.lng; }
+        }
+      }
+    } catch (eG) {
+      lat = c && c.geoLat; lng = c && c.geoLng;
     }
     var d = Infinity;
     if (lat != null && lng != null && isFinite(+lat) && isFinite(+lng)) {
@@ -598,6 +610,12 @@
   }
 
   function cantonOfClient(c) {
+    try {
+      if (typeof window.siteMapPlace === 'function') {
+        var pl = window.siteMapPlace(c);
+        if (pl && pl.canton) return String(pl.canton).trim() || 'Sans canton';
+      }
+    } catch (eP) {}
     return String((c && c.canton) || '').trim() || 'Sans canton';
   }
 
@@ -1150,7 +1168,9 @@
           if (typeof window.clientHasMapProspectionAddress === 'function'
               && !window.clientHasMapProspectionAddress(c, skC)) continue;
         } catch (eC) {}
-        var villeRaw = String(c.ville || '').trim();
+        var placeC = null;
+        try { if (typeof window.siteMapPlace === 'function') placeC = window.siteMapPlace(c); } catch (ePlC) { placeC = null; }
+        var villeRaw = String((placeC && placeC.ville) || c.ville || '').trim();
         if (!villeRaw || villeRaw === 'Sans ville') continue;
         var ville = (typeof window.villeDisplayOf === 'function')
           ? window.villeDisplayOf(villeRaw)
@@ -1158,8 +1178,8 @@
         var vKey = (typeof window.villeNormKey === 'function')
           ? (window.villeNormKey(villeRaw) || villeRaw.toLowerCase())
           : villeRaw.toLowerCase();
-        var cp = String(c.cp || c.codePostal || '').replace(/\s/g, '').slice(0, 5);
-        var dept = deptCodeFromClient(c);
+        var cp = String((placeC && placeC.cp) || c.cp || c.codePostal || '').replace(/\s/g, '').slice(0, 5);
+        var dept = (placeC && placeC.cp) ? (deptCodeFromCp(placeC.cp) || deptCodeFromClient(c)) : deptCodeFromClient(c);
         // Clé : ville normalisée (arrondissements → commune) + CP pour fusion Marseille
         var canon = canonicalizeVilleForInsee(villeRaw, cp);
         var key = (canon.normKey || vKey) + '|' + (canon.cp || cp);
@@ -2290,7 +2310,9 @@
     var p = findPoint('site:' + sk) || findPoint(sk);
     var c = p && p.client;
     var canton = (c && cantonOfClient(c)) || 'Sans canton';
-    var villeRaw = String((c && c.ville) || '').trim() || 'Sans ville';
+    var placeR = null;
+    try { if (c && typeof window.siteMapPlace === 'function') placeR = window.siteMapPlace(c); } catch (ePR) { placeR = null; }
+    var villeRaw = String((placeR && placeR.ville) || (c && c.ville) || '').trim() || 'Sans ville';
     var ville = (typeof window.villeDisplayOf === 'function')
       ? window.villeDisplayOf(villeRaw)
       : villeRaw;
@@ -2880,34 +2902,39 @@
       var d = haversineKm(lat0, lng0, +geo.lat, +geo.lng);
       return distMatchesRadius(d, rKm);
     }
-    var mainOui = true;
+    var choice = { kind: 'main', extraIdx: null };
     try {
-      if (typeof window.getSiteAdresseProspection === 'function') mainOui = !!window.getSiteAdresseProspection(sk);
-    } catch (eM) { mainOui = true; }
-    if (mainOui) {
+      if (typeof window.getSiteProspectionChoice === 'function') choice = window.getSiteProspectionChoice(sk) || choice;
+    } catch (eC) {}
+    if (!choice || choice.kind === 'none') return false;
+    if (choice.kind === 'main') {
       var geo = cache['site:' + sk] || null;
       if ((!geo || geo.status !== 'ok') && c.geoLat != null && c.geoLng != null
         && geoCoordsMatchDept(+c.geoLat, +c.geoLng, deptH)) {
         geo = { lat: +c.geoLat, lng: +c.geoLng, status: 'ok' };
       }
-      if (within(geo)) return true;
+      return within(geo);
     }
     var extras = extrasFor(sk);
-    for (var xi = 0; xi < extras.length; xi++) {
-      var xa = extras[xi] || {};
-      var xOui = true;
-      try {
-        if (typeof window.getExtraAdresseProspection === 'function') xOui = !!window.getExtraAdresseProspection(xa);
-        else if (xa.prospection === false) xOui = false;
-      } catch (eX) { xOui = true; }
-      if (!xOui) continue;
-      var xg = cache['extra:' + sk + ':' + xi] || null;
-      if ((!xg || xg.status !== 'ok') && xa.lat != null && xa.lng != null) {
-        xg = { lat: +xa.lat, lng: +xa.lng, status: 'ok' };
-      }
-      if (within(xg)) return true;
+    var xi = choice.extraIdx;
+    var xa = extras[xi] || {};
+    var xDept = deptH;
+    try {
+      var xcp = String(xa.cp || '').replace(/\s/g, '').slice(0, 5);
+      if (xcp.length === 5) xDept = deptCodeFromCp(xcp) || null;
+      else xDept = null;
+    } catch (eD) { xDept = null; }
+    function withinExtra(geo) {
+      if (!(geo && geo.status === 'ok' && isFinite(+geo.lat) && isFinite(+geo.lng))) return false;
+      if (!geoCoordsMatchDept(+geo.lat, +geo.lng, xDept)) return false;
+      var d = haversineKm(lat0, lng0, +geo.lat, +geo.lng);
+      return distMatchesRadius(d, rKm);
     }
-    return false;
+    var xg = cache['extra:' + sk + ':' + xi] || null;
+    if ((!xg || xg.status !== 'ok') && xa.lat != null && xa.lng != null) {
+      xg = { lat: +xa.lat, lng: +xa.lng, status: 'ok' };
+    }
+    return withinExtra(xg);
   }
 
   function collectMapPoints() {
@@ -2966,42 +2993,15 @@
       var extras = extrasRoot
         ? (extrasRoot[sk] || [])
         : extrasFor(sk);
-      // Adresse de prospection : absence = OUI ; seules les OUI vont sur la MAP.
-      // Lecture locale sur `st` (déjà chargé) — fail-open, pas d’appel getAppSettings/N.
-      var mainProspectOui = true;
+      // Une seule adresse de prospection OUI par site.
+      var choice = { kind: 'main', extraIdx: null };
       try {
-        var prospMap = (st && st.siteAdresseProspection && typeof st.siteAdresseProspection === 'object'
-          && !Array.isArray(st.siteAdresseProspection)) ? st.siteAdresseProspection : null;
-        if (prospMap && Object.prototype.hasOwnProperty.call(prospMap, sk)) {
-          if (typeof window.isAdresseProspectionOui === 'function') {
-            mainProspectOui = !!window.isAdresseProspectionOui(prospMap[sk]);
-          } else {
-            var pv = prospMap[sk];
-            if (pv === false || pv === 0) mainProspectOui = false;
-            else {
-              var ps = String(pv == null ? '' : pv).trim().toLowerCase();
-              if (ps === 'non' || ps === 'no' || ps === '0' || ps === 'false' || ps === 'off') mainProspectOui = false;
-            }
-          }
-        }
-      } catch (eP) { mainProspectOui = true; }
+        if (typeof window.getSiteProspectionChoice === 'function') choice = window.getSiteProspectionChoice(sk) || choice;
+      } catch (eCh) {}
+      var mainProspectOui = !!(choice && choice.kind === 'main');
       var prospectExtras = [];
-      for (var je = 0; je < extras.length; je++) {
-        var ae = extras[je] || {};
-        var extraOui = true;
-        try {
-          if (typeof window.getExtraAdresseProspection === 'function') {
-            extraOui = !!window.getExtraAdresseProspection(ae);
-          } else if (Object.prototype.hasOwnProperty.call(ae, 'prospection')) {
-            var ev = ae.prospection;
-            if (ev === false || ev === 0) extraOui = false;
-            else {
-              var es = String(ev == null ? '' : ev).trim().toLowerCase();
-              if (es === 'non' || es === 'no' || es === '0' || es === 'false' || es === 'off') extraOui = false;
-            }
-          }
-        } catch (eE) { extraOui = true; }
-        if (extraOui) prospectExtras.push({ idx: je, addr: ae });
+      if (choice && choice.kind === 'extra' && choice.extraIdx != null && extras[choice.extraIdx]) {
+        prospectExtras.push({ idx: choice.extraIdx, addr: extras[choice.extraIdx] });
       }
       var hasExtra = prospectExtras.length > 0;
       // Réutilise statut / visite / projet une seule fois pour site + extras (évite N× getAppSettings)
@@ -3035,23 +3035,36 @@
         var pe = prospectExtras[j];
         var a = pe.addr || {};
         var ek = 'extra:' + sk + ':' + pe.idx;
+        var extraCp = String(a.cp || '').replace(/\s/g, '').slice(0, 5);
+        if (extraCp.length !== 5) {
+          var cpm = String(a.address || '').match(/\b(\d{5})\b/);
+          extraCp = cpm ? cpm[1] : '';
+        }
+        var extraDept = extraCp ? deptCodeFromCp(extraCp) : null;
         var eg = cache[ek] || null;
-        if (eg && eg.status === 'ok' && !geoEntryCoordsValid(eg, deptH)) eg = null;
+        if (eg && eg.status === 'ok' && eg.addrKey && eg.addrKey !== String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim() && eg.addrKey !== String(a.address || '')) eg = null;
+        if (eg && eg.status === 'ok' && !geoEntryCoordsValid(eg, extraDept)) eg = null;
+        // Un échec mémorisé ne doit pas bloquer un GPS ou des coords déjà gardées pour le même texte.
+        if (eg && eg.status === 'fail') eg = null;
         var gps = parseGpsText(a.address);
-        if (!eg && gps && geoCoordsMatchDept(gps.lat, gps.lng, deptH)) {
-          eg = { lat: gps.lat, lng: gps.lng, at: Date.now(), score: 1, quality: 'gps', addrKey: String(a.address || ''), status: 'ok' };
+        if (!eg && gps && geoCoordsMatchDept(gps.lat, gps.lng, extraDept)) {
+          eg = { lat: gps.lat, lng: gps.lng, at: Date.now(), score: 1, quality: 'gps', addrKey: String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim(), status: 'ok' };
         }
-        if (!eg && a.lat != null && a.lng != null && geoCoordsMatchDept(+a.lat, +a.lng, deptH)) {
-          eg = { lat: +a.lat, lng: +a.lng, at: a.geoAt || Date.now(), score: a.geoScore || 1, quality: a.geoQuality || 'stored', addrKey: String(a.address || ''), status: 'ok' };
+        var storedKey = String(a.geoAddrKey || a.address || '');
+        var addrKeyNow = String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        if (!eg && a.lat != null && a.lng != null && (!a.geoAddrKey || storedKey === a.address || String(a.geoAddrKey).toLowerCase() === addrKeyNow) && geoCoordsMatchDept(+a.lat, +a.lng, extraDept)) {
+          eg = { lat: +a.lat, lng: +a.lng, at: a.geoAt || Date.now(), score: a.geoScore || 1, quality: a.geoQuality || 'stored', addrKey: addrKeyNow, status: 'ok' };
         }
+        var place = null;
+        try { if (typeof window.siteMapPlace === 'function') place = window.siteMapPlace(c); } catch (ePl) { place = null; }
         points.push({
           key: ek, kind: 'extra', sk: sk, client: c,
           label: c.nom || 'Client',
           subLabel: a.label || ('Adresse compl. #' + (pe.idx + 1)),
           address: a.address || '',
           wazeAddress: a.address || '',
-          adresse: a.address || '', cp: '', ville: '',
-          addrKey: String(a.address || '').toLowerCase().replace(/\s+/g, ' ').trim(),
+          adresse: a.address || '', cp: extraCp || '', ville: (place && place.ville) || a.ville || '',
+          addrKey: addrKeyNow,
           siret: c.siret || '', tva: c.tva || '', tel: c.tel || '',
           status: status, visit: visit, hasProjet: hasProjet, geo: eg, extraIdx: pe.idx, hasExtra: true
         });
@@ -3061,10 +3074,13 @@
   }
 
   function withCoords(points) {
-    return points.filter(function (p) {
+      return points.filter(function (p) {
       if (!(p.geo && p.geo.status === 'ok' && isFinite(+p.geo.lat) && isFinite(+p.geo.lng))) return false;
       var d = null;
-      try { d = deptHintFromClient(p.client) || deptCodeFromCp(p.cp) || null; } catch (eW) { d = null; }
+      try {
+        if (p.kind === 'extra') d = deptCodeFromCp(p.cp) || null;
+        else d = deptHintFromClient(p.client) || deptCodeFromCp(p.cp) || null;
+      } catch (eW) { d = null; }
       return geoCoordsMatchDept(+p.geo.lat, +p.geo.lng, d);
     });
   }
@@ -3073,7 +3089,10 @@
       if (!p.address && !(p.adresse || p.ville)) return false;
       var g = p.geo;
       var d = null;
-      try { d = deptHintFromClient(p.client) || deptCodeFromCp(p.cp) || null; } catch (eN) { d = null; }
+      try {
+        if (p.kind === 'extra') d = deptCodeFromCp(p.cp) || null;
+        else d = deptHintFromClient(p.client) || deptCodeFromCp(p.cp) || null;
+      } catch (eN) { d = null; }
       // Coords OK mais hors zone → à regéocoder (lecture les ignore déjà)
       if (g && g.status === 'ok' && g.lat != null && g.addrKey === p.addrKey) {
         if (geoCoordsMatchDept(+g.lat, +g.lng, d)) return false;
@@ -3272,6 +3291,18 @@
     });
   }
   function geocodeOne(p) {
+    // Adresse supplémentaire : chercher son propre texte. Pas de repli sur la ville du client.
+    if (p && p.kind === 'extra') {
+      var qExtra = String(p.address || '').trim();
+      if (!qExtra) return Promise.resolve(null);
+      var cpExtra = String(p.cp || '').replace(/\s/g, '').slice(0, 5);
+      if (cpExtra.length !== 5) {
+        var mCp = qExtra.match(/\b(\d{5})\b/);
+        cpExtra = mCp ? mCp[1] : '';
+      }
+      var deptExtra = cpExtra ? deptCodeFromCp(cpExtra) : null;
+      return geocodeQuery(qExtra, { postcode: cpExtra, dept: deptExtra });
+    }
     var cp = p.cp || (p.client && (p.client.cp || p.client.codePostal)) || '';
     var ville = p.ville || (p.client && p.client.ville) || '';
     var q = p.address || [p.adresse || (p.client && p.client.adresse), cp, ville].filter(Boolean).join(' ');
@@ -3294,7 +3325,8 @@
     if (result) {
       var deptW = null;
       try {
-        deptW = deptCodeFromClient(p && p.client) || deptCodeFromCp(p && (p.cp || (p.client && (p.client.cp || p.client.codePostal)))) || null;
+        if (p && p.kind === 'extra') deptW = deptCodeFromCp(p.cp) || null;
+        else deptW = deptCodeFromClient(p && p.client) || deptCodeFromCp(p && (p.cp || (p.client && (p.client.cp || p.client.codePostal)))) || null;
       } catch (eD) { deptW = null; }
       if (!geoCoordsMatchDept(result.lat, result.lng, deptW)) {
         result = null;
@@ -3340,15 +3372,23 @@
     }
     if (p.kind === 'extra' && p.extraIdx != null && result) {
       try {
-        st.extraAddresses = st.extraAddresses || {};
-        var arr = (st.extraAddresses[p.sk] || []).slice();
+        var stExtra = null;
+        try { stExtra = getSettings() || {}; } catch (eSt) { stExtra = GEO_WRITE.settings || {}; }
+        if (!stExtra || typeof stExtra !== 'object') stExtra = {};
+        stExtra.extraAddresses = stExtra.extraAddresses || {};
+        var arr = (stExtra.extraAddresses[p.sk] || []).slice();
         if (arr[p.extraIdx]) {
-          arr[p.extraIdx] = Object.assign({}, arr[p.extraIdx], {
+          var patch = {
             lat: result.lat, lng: result.lng, geoAt: entry.at,
             geoScore: entry.score, geoQuality: entry.quality, geoAddrKey: entry.addrKey
-          });
-          st.extraAddresses[p.sk] = arr;
+          };
+          if (result.city) patch.ville = result.city;
+          if (result.postcode) patch.cp = String(result.postcode).replace(/\s/g, '').slice(0, 5);
+          arr[p.extraIdx] = Object.assign({}, arr[p.extraIdx], patch);
+          stExtra.extraAddresses[p.sk] = arr;
+          GEO_WRITE.settings = stExtra;
           GEO_WRITE.settingsDirty = true;
+          try { if (typeof window.v2InvalidateCantonPlaceIndex === 'function') window.v2InvalidateCantonPlaceIndex(); } catch (eIdx) {}
         }
       } catch (e2) {}
     }
@@ -4756,10 +4796,12 @@
       var siret = String(c.siret || '');
       var tva = String(c.tva || '');
       var key = String(c.key || c.manualKey || '');
-      var addr = clientMainAddress(c).line;
-      var ville = String(c.ville || '');
+      var placeH = null;
+      try { if (typeof window.siteMapPlace === 'function') placeH = window.siteMapPlace(c); } catch (ePH) { placeH = null; }
+      var addr = (placeH && placeH.address) || clientMainAddress(c).line;
+      var ville = String((placeH && placeH.ville) || c.ville || '');
       var villeDisp = (typeof window.villeDisplayOf === 'function') ? window.villeDisplayOf(ville) : ville;
-      var canton = String(c.canton || '');
+      var canton = String((placeH && placeH.canton) || c.canton || '');
       var vendeur = String(c.vendeur || '');
       var score = 0, kind = '';
       if (qd.length >= 6 && (digitsOnly(siret).indexOf(qd) >= 0 || digitsOnly(tva).indexOf(qd) >= 0 || digitsOnly(key).indexOf(qd) >= 0 || digitsOnly(sk).indexOf(qd) >= 0)) {
@@ -4779,7 +4821,11 @@
       }
       if (!score) continue;
       var cache = getGeoCache();
-      var geo = cache['site:' + sk] || null;
+      var choiceH = { kind: 'main', extraIdx: null };
+      try { if (typeof window.getSiteProspectionChoice === 'function') choiceH = window.getSiteProspectionChoice(sk) || choiceH; } catch (eCH) {}
+      var geo = null;
+      if (choiceH && choiceH.kind === 'extra' && choiceH.extraIdx != null) geo = cache['extra:' + sk + ':' + choiceH.extraIdx] || null;
+      else geo = cache['site:' + sk] || null;
       hits.push({
         type: 'client', kind: kind, score: score, sk: sk, client: c,
         label: nom || 'Client',
@@ -4916,7 +4962,12 @@
     function go(lat, lng) {
       focusSearchPoint(lat, lng, hit.label, hit.kind || 'client');
       // Petite fenêtre (pas la fiche complète)
-      selectPoint('site:' + hit.sk, { from: 'marker', force: true, reopen: true });
+      var choiceSel = { kind: 'main', extraIdx: null };
+      try { if (typeof window.getSiteProspectionChoice === 'function') choiceSel = window.getSiteProspectionChoice(hit.sk) || choiceSel; } catch (eSel) {}
+      var selKey = (choiceSel && choiceSel.kind === 'extra' && choiceSel.extraIdx != null)
+        ? ('extra:' + hit.sk + ':' + choiceSel.extraIdx)
+        : ('site:' + hit.sk);
+      selectPoint(selKey, { from: 'marker', force: true, reopen: true });
     }
     if (hit.lat != null && hit.lng != null) {
       go(hit.lat, hit.lng);

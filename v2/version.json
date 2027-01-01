@@ -1,5 +1,5 @@
 {
-  "build": "2027-01-01-v2-vd-suivi-004",
-  "cache": "daf-commercebox-v2-vd-suivi-2027-01-01-004",
-  "label": "004 — VD à part dans le suivi des commissions"
+  "build": "2027-01-01-v2-map-prospection-005",
+  "cache": "daf-commercebox-v2-map-prospection-2027-01-01-005",
+  "label": "005 — une seule adresse de prospection par site"
 }
