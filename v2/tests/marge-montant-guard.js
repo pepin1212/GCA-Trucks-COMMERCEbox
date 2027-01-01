@@ -13,8 +13,8 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-var BUILD = '2027-01-01-v2-plan-avancement-002';
-var CACHE = 'daf-commercebox-v2-plan-avancement-2027-01-01-002';
+var BUILD = '2027-01-01-v2-vd-affichage-003';
+var CACHE = 'daf-commercebox-v2-vd-affichage-2027-01-01-003';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -30,7 +30,7 @@ assert(html.indexOf("inlineInput(id+'margin'") < 0 && html.indexOf("input(id+'ma
 assert(html.indexOf('label class="form-label">Marge (€)</label>') >= 0, 'fiche affaire : marge en euros');
 assert(html.indexOf('id="v32-margin"') >= 0, 'champ marge affaire');
 assert(html.indexOf('function marginPctDisplay(') >= 0 && html.indexOf('function margePctDisplay(') >= 0, '% calculé pour l’affichage');
-assert(html.indexOf('if(!isVdRow(d)&&marginFilled(d)){margVn+=marginEuroOf(d); var p=marginPctDisplay(d); if(p!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}') >= 0, 'moyenne hors marges vides et hors VD');
+assert(html.indexOf('else{vn++; priceVn+=num(d.salePrice); if(marginFilled(d)){margVn+=marginEuroOf(d); if(!isVdRow(d)){var p=marginPctDisplay(d); if(p!=null&&!isNaN(p)){vnPctSum+=p; vnPctN++;}}}}') >= 0, 'VD compté avec VN, hors moyenne seulement');
 assert(html.indexOf('Les lignes non modifiées restent inchangées') >= 0, 'pas de réécriture hors édition marge/prix');
 assert(html.indexOf('marginEuro:(l&&l.marginEuro!==undefined&&l.marginEuro!==null)?l.marginEuro:\'\'') >= 0, 'montant recopié pour l’affichage');
 
