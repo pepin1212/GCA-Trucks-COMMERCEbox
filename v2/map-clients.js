@@ -5642,8 +5642,10 @@
     var close = $('map-detail-close');
     if (close) close.onclick = function (e) {
       if (e) { e.preventDefault(); e.stopPropagation(); }
-      // ✕ = retour vue d’ensemble (désélection + recadrage). Reclic client = rouvre la fenêtre.
-      restoreSelectionOverview({ animate: true });
+      // ✕ = cacher seulement la petite fenêtre. Zoom, cadrage, client, point et ligne restent.
+      // Reclic sur le client ou le point = rouvre la fenêtre.
+      hideMapDetailPanel();
+      try { positionVoirSelectionBtn(); } catch (eBtn) {}
     };
     var open = $('map-open-fiche');
     if (open) open.onclick = function (e) {
