@@ -19,7 +19,7 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
 var BUILD = ver.build;
 var CACHE = ver.cache;
-assert(/autofill-toutes-fiches|promote-atomicity|autofill-introuvables|repair-diag|repair-cloud-integrity|fix-boot-cloud-err|fix-r1725/.test(BUILD), 'build lineage');
+assert(/autofill-toutes-fiches|promote-atomicity|autofill-introuvables|repair-diag|repair-cloud-integrity|fix-boot-cloud-err|fix-r1725|cloud-first-boot/.test(BUILD), 'build lineage');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(ver.build === BUILD && ver.cache === CACHE, 'version.json');
@@ -35,9 +35,10 @@ assert(html.indexOf('v2CloudFlushAfterRestore()') >= 0, 'restore appelle FlushAf
 assert(/restoreJSON[\s\S]{0,1200}?v2CloudFlush\(true\)/.test(html) === false
   || html.indexOf('Ne pas utiliser flush(true)') >= 0, 'plus de flush(true) agressif sur restore');
 
-// Déblocage RO offline quand réseau revient + dirty
-assert(html.indexOf("_readOnlyReason!=='other-tab'") >= 0, 'exit RO offline si online');
-assert(html.indexOf('_localDirty && _tabLeader') >= 0 && html.indexOf('envoi après restore') >= 0, 'online → flush dirty');
+// Retour réseau : recharger le cloud, plus d’envoi local prioritaire
+assert(html.indexOf("_readOnlyReason!=='other-tab'") >= 0, 'garde other-tab');
+assert(html.indexOf('Retour réseau : recharger le cloud d’abord') >= 0, 'online → pull cloud');
+assert(html.indexOf('envoi après restore') < 0, 'plus de flush dirty au retour réseau');
 
 // V1 intacte
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
