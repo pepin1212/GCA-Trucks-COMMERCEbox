@@ -12,7 +12,7 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'vd-affichage-'));
-const BUILD = '2027-01-01-v2-map-gps-fenetre-007';
+const BUILD = '2027-01-01-v2-map-toute-selection-008';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
