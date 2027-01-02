@@ -12,7 +12,7 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-colonnes-'));
-const BUILD = '2027-01-02-v2-plan-memoire-012';
+const BUILD = '2027-01-02-v2-plan-ordre-013';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -184,6 +184,9 @@ async function main() {
     const before = await snapshot(page);
     assert(before.client, 'CLIENT visible au départ');
     assert(before.score, 'SCORE visible au départ');
+    assert(before.labels.indexOf('VISITES') >= 0 && before.labels.indexOf('PRJ') > before.labels.indexOf('VISITES'), 'VISITES puis PRJ: ' + before.labels.join('|'));
+    assert(before.labels.indexOf('OBJECTIF') > before.labels.indexOf('PRJ'), 'PRJ puis OBJECTIF: ' + before.labels.join('|'));
+    assert(before.labels.indexOf('VISITES') > before.labels.indexOf('PORT. 5-7'), 'VISITES après PORT: ' + before.labels.join('|'));
     assert(before.labels.indexOf('2027') >= 0, 'année 2027 dans le tableau: ' + before.labels.join('|'));
     assert(before.labels.indexOf('DEMO TRACTEUR') >= 0, 'action DEMO TRACTEUR');
     assert(/Inclus\s*1/.test(before.compact.replace(/\s+/g, ' ')), 'Inclus 1: ' + before.compact);
@@ -207,10 +210,24 @@ async function main() {
     });
     assert(list.locked.indexOf('CLIENT') >= 0, 'CLIENT dans la liste, verrouillé');
     assert(list.rows.some((r) => r.indexOf('SCORE') >= 0), 'SCORE dans la liste');
+    const iVis = list.rows.findIndex((r) => r.indexOf('VISITES') >= 0);
+    const iPrj = list.rows.findIndex((r) => /(^|\s)PRJ(\s|$)/.test(r) || r === 'PRJ' || r.indexOf('PRJ') >= 0);
+    const iObj = list.rows.findIndex((r) => r.indexOf('OBJECTIF') >= 0);
+    assert(iVis >= 0 && iPrj > iVis && iObj > iPrj, 'liste Colonnes VISITES, PRJ, OBJECTIF: ' + list.rows.join('|'));
     assert(list.rows.some((r) => r.indexOf('2027 DAF') >= 0), '2027 DAF dans la liste');
     assert(list.rows.some((r) => r.indexOf('2027 HORS') >= 0), '2027 HORS dans la liste');
     assert(list.rows.some((r) => r.indexOf('ÉLECTRIQUE') >= 0), 'action ÉLECTRIQUE dans la liste');
     assert(list.rowH >= 40, 'ligne assez haute pour le doigt: ' + list.rowH);
+
+    await setHidden(page, 'visit', true);
+    await setHidden(page, 'prj', true);
+    const hidVp = await snapshot(page);
+    assert(hidVp.labels.indexOf('VISITES') < 0, 'VISITES masquée');
+    assert(hidVp.labels.indexOf('PRJ') < 0, 'PRJ masquée');
+    assert(hidVp.labels.indexOf('OBJECTIF') >= 0, 'OBJECTIF encore visible');
+    assert(hidVp.wv.indexOf('"visit"') >= 0 && hidVp.wv.indexOf('"prj"') >= 0, 'masquage VISITES et PRJ par identifiant: ' + hidVp.wv);
+    await setHidden(page, 'visit', false);
+    await setHidden(page, 'prj', false);
 
     await setHidden(page, 'score', true);
     const hidden = await snapshot(page);
