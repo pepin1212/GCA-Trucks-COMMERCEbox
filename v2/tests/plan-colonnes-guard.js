@@ -14,8 +14,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
-var BUILD = '2027-01-02-v2-plan-ordre-013';
-var CACHE = 'daf-commercebox-v2-plan-ordre-2027-01-02-013';
+var BUILD = '2027-01-02-v2-plan-liste-colonnes-014';
+var CACHE = 'daf-commercebox-v2-plan-liste-colonnes-2027-01-02-014';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -33,6 +33,9 @@ assert(html.indexOf("if(!id || id==='client')return false;") >= 0, 'CLIENT non m
 assert(html.indexOf('CLIENT reste visible') >= 0, 'aide CLIENT');
 assert(html.indexOf('Cochez une colonne pour la masquer') >= 0, 'aide cases');
 assert(html.indexOf('planViewSnapshot') >= 0, 'workViews PLAN toujours là');
+assert(html.indexOf('keepListTop') >= 0, 'liste Colonnes garde sa position');
+assert(html.indexOf("listNow.scrollTop=keepListTop") >= 0, 'position de la liste Colonnes remise');
+assert(html.indexOf('renderPlanVentes({keepScroll:true})') >= 0, 'défilement du tableau PLAN encore gardé');
 
 var hh = (html.match(/function headHtml\(\)\{[\s\S]*?\n  function /g) || []).filter(function (b) { return b.indexOf('TRACT. 4-6') >= 0; })[0];
 assert(hh, 'headHtml PLAN');

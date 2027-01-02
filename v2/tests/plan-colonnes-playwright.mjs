@@ -12,7 +12,7 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-colonnes-'));
-const BUILD = '2027-01-02-v2-plan-ordre-013';
+const BUILD = '2027-01-02-v2-plan-liste-colonnes-014';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -161,6 +161,75 @@ async function setHidden(page, col, hidden) {
   await page.waitForTimeout(180);
 }
 
+async function listScrollState(page) {
+  return page.evaluate(() => {
+    const list = document.querySelector('#plan-hide-pop .plan-hide-list');
+    const pop = document.getElementById('plan-hide-pop');
+    if (!list) return { open: false, top: -1, max: 0, col: '' };
+    const lr = list.getBoundingClientRect();
+    const vis = Array.from(list.querySelectorAll('input.plan-hide-cb')).find((cb) => {
+      if (cb.checked) return false;
+      const r = cb.getBoundingClientRect();
+      return r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1;
+    });
+    return {
+      open: !!(pop && pop.classList.contains('open')),
+      top: list.scrollTop,
+      max: list.scrollHeight - list.clientHeight,
+      col: vis ? vis.getAttribute('data-col') : ''
+    };
+  });
+}
+
+async function assertHideListKeepsScroll(page, label) {
+  const popOpen = await page.evaluate(() => {
+    const pop = document.getElementById('plan-hide-pop');
+    return !!(pop && pop.classList.contains('open'));
+  });
+  if (!popOpen) await openList(page);
+  const scrolled = await page.evaluate(() => {
+    const list = document.querySelector('#plan-hide-pop .plan-hide-list');
+    const max = list.scrollHeight - list.clientHeight;
+    list.scrollTop = Math.min(Math.max(140, Math.floor(max * 0.45)), Math.max(0, max - 8));
+    return { max, top: list.scrollTop };
+  });
+  assert(scrolled.max > 80, label + ' liste assez longue pour défiler: ' + JSON.stringify(scrolled));
+  await page.waitForTimeout(40);
+  const before = await listScrollState(page);
+  assert(before.col, label + ' une colonne visible après défilement');
+  assert(before.top > 80, label + ' liste descendue: ' + before.top);
+  await page.evaluate((col) => {
+    const cb = document.querySelector('#plan-hide-pop input.plan-hide-cb[data-col="' + col + '"]');
+    if (cb && !cb.checked) cb.click();
+  }, before.col);
+  await page.waitForTimeout(220);
+  const after1 = await listScrollState(page);
+  assert(after1.open, label + ' liste encore ouverte après 1er masquage');
+  assert(Math.abs(after1.top - before.top) <= 2, label + ' liste reste après 1er masquage: ' + after1.top + ' vs ' + before.top);
+  const col2 = after1.col;
+  assert(col2, label + ' 2e colonne visible sans redescendre');
+  await page.evaluate((col) => {
+    const cb = document.querySelector('#plan-hide-pop input.plan-hide-cb[data-col="' + col + '"]');
+    if (cb && !cb.checked) cb.click();
+  }, col2);
+  await page.waitForTimeout(220);
+  const after2 = await listScrollState(page);
+  assert(after2.open, label + ' liste encore ouverte après 2e masquage');
+  assert(Math.abs(after2.top - before.top) <= 2, label + ' liste reste après 2e masquage: ' + after2.top + ' vs ' + before.top);
+  await page.evaluate((cols) => {
+    cols.forEach((col) => {
+      const cb = document.querySelector('#plan-hide-pop input.plan-hide-cb[data-col="' + col + '"]');
+      if (cb && cb.checked) cb.click();
+    });
+  }, [before.col, col2]);
+  await page.waitForTimeout(220);
+  await page.waitForTimeout(80);
+  const afterShow = await listScrollState(page);
+  assert(Math.abs(afterShow.top - before.top) <= 2, label + ' liste reste après réaffichage: ' + afterShow.top + ' vs ' + before.top);
+  await page.click('#plan-hide-close');
+  await page.waitForTimeout(60);
+}
+
 async function main() {
   const { server, base } = await startStaticServer();
   const browser = await chromium.launchPersistentContext(USER_DATA, {
@@ -218,6 +287,9 @@ async function main() {
     assert(list.rows.some((r) => r.indexOf('2027 HORS') >= 0), '2027 HORS dans la liste');
     assert(list.rows.some((r) => r.indexOf('ÉLECTRIQUE') >= 0), 'action ÉLECTRIQUE dans la liste');
     assert(list.rowH >= 40, 'ligne assez haute pour le doigt: ' + list.rowH);
+
+    await assertHideListKeepsScroll(page, 'ordinateur');
+    await openList(page);
 
     await setHidden(page, 'visit', true);
     await setHidden(page, 'prj', true);
@@ -309,6 +381,10 @@ async function main() {
     });
     assert(mobile.left >= 0 && mobile.right <= mobile.vw + 1, 'liste dans l’écran téléphone');
     assert(mobile.h >= 40, 'case téléphone assez haute');
+    await page.click('#plan-hide-close');
+    await page.waitForTimeout(60);
+    await assertHideListKeepsScroll(page, 'téléphone');
+    await openList(page);
 
     for (let i = 0; i < 80; i++) {
       const left = await page.evaluate(() => {
@@ -367,6 +443,17 @@ async function main() {
     });
     assert(scrolled.can, 'tableau assez long pour défiler');
     await page.waitForTimeout(350);
+    const tableBeforeHide = await page.evaluate(() => (document.getElementById('plan-scroll') || {}).scrollTop || 0);
+    await openList(page);
+    await setHidden(page, 'visit', true);
+    await page.click('#plan-hide-close');
+    await page.waitForTimeout(120);
+    const tableAfterHide = await page.evaluate(() => (document.getElementById('plan-scroll') || {}).scrollTop || 0);
+    assert(Math.abs(tableAfterHide - tableBeforeHide) <= 4, 'défilement du tableau PLAN gardé après masquage: ' + tableAfterHide + ' vs ' + tableBeforeHide);
+    await openList(page);
+    await setHidden(page, 'visit', false);
+    await page.click('#plan-hide-close');
+    await page.waitForTimeout(80);
     const scrollSaved = await snapshot(page);
     assert(scrollSaved.wv.indexOf('"scrollTop":') >= 0, 'défilement dans la vue: ' + scrollSaved.wv);
     const savedTop = await page.evaluate(() => {
