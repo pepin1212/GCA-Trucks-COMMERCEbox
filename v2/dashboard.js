@@ -75,6 +75,12 @@
     if (typeof normalizeEtatProspection === 'function') n = normalizeEtatProspection(n);
     return n === 'Prospecté';
   }
+  function isAVisiterStatus(v){
+    if (typeof visitStatusMeta === 'function') return visitStatusMeta(v).key === 'a_visiter';
+    var n = String(v || '').trim();
+    if (typeof normalizeEtatProspection === 'function') n = normalizeEtatProspection(n);
+    return n === 'À prospecter';
+  }
   function visitLabelPassed(status, description){
     var st = String(status || '').trim();
     var desc = String(description || '');
@@ -317,9 +323,11 @@
     var actDaf = countActionX(planRows, planActs.rows, idDaf);
     var actGca = countActionX(planRows, planActs.rows, idGca);
     var visited = 0;
+    var aVisiter = 0;
     var remaining = [];
     planRows.forEach(function(r){
       if (isVisitedStatus(r.visit)) visited += 1;
+      if (isAVisiterStatus(r.visit)) aVisiter += 1;
       else remaining.push(r);
     });
 
@@ -353,6 +361,7 @@
       actGca: actGca,
       actIds: { demo: idDemo, elec: idElec, daf: idDaf, gca: idGca },
       visited: visited,
+      aVisiter: aVisiter,
       remaining: remaining.length,
       remainingRows: remaining,
       ids: ids
