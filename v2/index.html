@@ -43,6 +43,43 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .kpi-val{font-size:22px;font-weight:800;line-height:1;color:var(--text)}
 .kpi-lbl{font-size:9px;color:var(--text3);font-weight:600;text-transform:uppercase;letter-spacing:.3px;margin-top:2px}
 .kpi-card.c-daf .kpi-val{color:var(--daf)}.kpi-card.c-green .kpi-val{color:var(--green)}.kpi-card.c-blue .kpi-val{color:var(--blue)}.kpi-card.c-red .kpi-val{color:var(--red)}.kpi-card.c-orange .kpi-val{color:var(--orange)}.kpi-card.c-purple .kpi-val{color:var(--purple)}
+.dash-card{padding:14px 13px 12px}
+.dash-hero{font-size:28px;font-weight:900;line-height:1.1;color:var(--text)}
+.dash-hero-sm{font-size:24px;font-weight:900;line-height:1.1;margin:2px 0 6px}
+.dash-pct{font-size:13px;font-weight:800;color:var(--daf);margin:4px 0 8px}
+.dash-sub{font-size:11px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin:10px 0 6px}
+.dash-lbl{display:block;font-size:11px;font-weight:700;color:var(--text2);margin-top:3px}
+.dash-num{display:block;font-size:26px;font-weight:900;line-height:1;color:var(--text)}
+.dash-bar{height:12px;border-radius:99px;background:var(--bg4);overflow:hidden;margin:4px 0 8px}
+.dash-bar-fill{height:100%;background:var(--daf);border-radius:99px}
+.dash-bar-inv{display:flex;justify-content:flex-end;background:var(--bg4)}
+.dash-bar-inv .dash-bar-fill{background:var(--orange);border-radius:99px}
+.dash-two,.dash-three,.dash-two-tap{display:grid;gap:8px;margin-top:8px}
+.dash-two,.dash-two-tap{grid-template-columns:1fr 1fr}
+.dash-three{grid-template-columns:1fr 1fr 1fr}
+.dash-tap{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:64px;width:100%;padding:10px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--bg3);color:var(--text);cursor:pointer;text-align:left}
+.dash-tap:active{transform:scale(.98)}
+.dash-tap-wide{margin-top:4px}
+.dash-tap-small .dash-num{font-size:20px}
+.dash-tap-small .dash-lbl{font-size:10px}
+.dash-tap-late{border-color:var(--red);background:var(--red-bg)}
+.dash-tap-late .dash-num{color:var(--red)}
+.dash-plan-line{display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:var(--text2);margin:2px 0 8px}
+.dash-remain{margin-top:8px}
+.dash-remain-row{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--border);font-size:13px}
+.dash-remain-row span{color:var(--text3);font-size:11px}
+.dash-banner{margin:0 12px 8px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--daf-bg);border:1px solid var(--daf-border);font-size:12px;font-weight:700;color:var(--text)}
+@media (prefers-color-scheme: light){
+  #screen-dashboard{background:#f4f6f8;color:#1a1e24}
+  #screen-dashboard .screen-header{background:#f4f6f8;border-bottom-color:#d5dbe3}
+  #screen-dashboard .card{background:#fff;border-color:#d5dbe3}
+  #screen-dashboard .card-title{color:#5c6778}
+  #screen-dashboard .dash-hero,#screen-dashboard .dash-hero-sm,#screen-dashboard .dash-num{color:#1a1e24}
+  #screen-dashboard .dash-lbl,#screen-dashboard .dash-plan-line{color:#3d4654}
+  #screen-dashboard .dash-tap{background:#f7f8fa;border-color:#d5dbe3;color:#1a1e24}
+  #screen-dashboard .dash-bar,#screen-dashboard .dash-bar-inv{background:#e4e8ee}
+  #screen-dashboard .dash-remain-row{border-top-color:#d5dbe3}
+}
 .badge{display:inline-flex;align-items:center;padding:2px 6px;border-radius:20px;font-size:8px;font-weight:800;letter-spacing:.4px;text-transform:uppercase}
 .b-daf{background:var(--daf-bg);color:var(--daf);border:1px solid var(--daf-border)}
 .b-flotte{background:rgba(255,230,0,.22);color:#ffe600;border:1px solid rgba(255,230,0,.7)}
@@ -589,7 +626,7 @@ html.v2-booting #v2-boot-splash{display:flex!important;visibility:visible!import
 document.documentElement.classList.add('v2-booting');
 window.__v2Booting=true;
 window.__v2BootNavLog=[];
-window.__v2BootTarget='marche';
+window.__v2BootTarget='dashboard';
 window.__v2BootRevealed=false;
 window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
 </script>
@@ -603,7 +640,12 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
   </div>
 </div>
 <div id="app">
-<div class="screen active" id="screen-marche">
+<div class="screen active" id="screen-dashboard">
+  <div class="screen-header"><div class="screen-title">Tableau de bord</div><div class="screen-sub" id="dashboard-sub">Accueil · lecture seule</div></div>
+  <div id="dashboard-content" style="padding-top:8px;"></div>
+</div>
+
+<div class="screen" id="screen-marche">
   <div class="screen-header">
     <div style="display:flex;align-items:center;justify-content:space-between;">
       <div><div class="screen-title"><span class="daf-logo">DAF</span> CommerceBox</div><div class="screen-sub" id="marche-sub">Chargez vos fichiers Excel</div></div>
@@ -805,7 +847,8 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 </div>
 
 <nav id="nav">
-  <div class="nav-item active" data-screen="marche"><span class="nav-icon">&#128202;</span><span class="nav-label">March&#233;</span></div>
+  <div class="nav-item active" data-screen="dashboard"><span class="nav-icon">⌂</span><span class="nav-label">Accueil</span></div>
+  <div class="nav-item" data-screen="marche"><span class="nav-icon">&#128202;</span><span class="nav-label">March&#233;</span></div>
   <div class="nav-item" data-screen="plan"><span class="nav-icon">🎯</span><span class="nav-label">Plan</span></div>
   <div class="nav-item" data-screen="map"><span class="nav-icon">🗺️</span><span class="nav-label">MAP</span></div>
   <div class="nav-item" data-screen="affaires"><span class="nav-icon">🔥</span><span class="nav-label">Affaires</span></div>
@@ -962,7 +1005,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-02-v2-plan-note-logo-016';
+const APP_BUILD='2027-01-02-v2-tableau-bord-018';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -6363,9 +6406,9 @@ function v2BootLog(kind, detail){
     });
   }catch(e){}
 }
-/** Écran cible au 1er reveal : comportement actuel = Marché (pas de last-screen). */
+/** Écran cible au 1er reveal : tableau de bord (accueil). */
 function v2GetBootTargetScreen(){
-  return 'marche';
+  return 'dashboard';
 }
 /** Une seule révélation : splash off, un seul écran actif. */
 function v2RevealBootUI(){
@@ -6397,6 +6440,9 @@ function v2RevealBootUI(){
   try{if(typeof hideGate==='function')hideGate();
   else{var g=$('v2-auth-gate');if(g)g.style.display='none';}}catch(eG){}
   v2BootLog('reveal', target);
+  if(target==='dashboard' && typeof window.renderDashboard==='function'){
+    try{window.renderDashboard();}catch(eDash){}
+  }
 }
 window.v2RevealBootUI=v2RevealBootUI;
 window.v2BootLog=v2BootLog;
@@ -8330,8 +8376,10 @@ function showAide(){
 
 function renderScreen(name){
   switch(name){
+    case 'dashboard':
+    case 'accueil':
+    case 'home': if(typeof window.renderDashboard==='function')window.renderDashboard(); break;
     case 'marche':
-    case 'home':
     case 'pdm': renderMarche(); break;
     case 'tours': // fusionné dans MAP
       if(typeof window.v2RenderMap==='function')window.v2RenderMap();
@@ -16997,7 +17045,7 @@ document.addEventListener('DOMContentLoaded',function(){
   function affSortChip(key,label){var by=window.affairesSortBy||'';var dir=window.affairesSortDir==='desc'?'desc':'asc';var on=by===key;var arrow=on?(dir==='asc'?' ↑':' ↓'):'';return '<button type="button" class="gf-chip aff-sort-chip'+(on?' on':'')+'" data-sort="'+key+'" style="font-size:10px;font-weight:800;padding:5px 11px;" title="'+(on?(dir==='asc'?'Croissant — cliquer pour décroissant':'Décroissant — cliquer pour croissant'):'Activer le tri')+'">'+label+arrow+'</button>';}
   function applyAffairesSort(list){var by=window.affairesSortBy||'';if(!by||!list||!list.length)return list;var dir=window.affairesSortDir==='desc'?-1:1;return list.slice().sort(function(a,b){var cmp=0;if(by==='client'){cmp=String(a.client||'').localeCompare(String(b.client||''),'fr',{sensitivity:'base'});}else if(by==='created'){cmp=String(a.created||'').localeCompare(String(b.created||''));}if(!cmp)cmp=String(a.id||'').localeCompare(String(b.id||''));return cmp*dir;});}
   function vnVoChip(val,label){var cur=window.affairesVnVoFilter||'all';return '<button type="button" class="gf-chip aff-vnvo-chip'+(cur===val?' on':'')+'" data-vnvo="'+val+'" style="font-size:10px;font-weight:800;padding:5px 11px;">'+label+'</button>';}
-    function renderAffaires(){var cont=byId('affaires-content');if(!cont)return;try{var ds=ensureProjectDeals();window.affairesFilter=window.affairesFilter||'EN_COURS';window.affairesVnVoFilter=window.affairesVnVoFilter||'all';var vnvoF=window.affairesVnVoFilter;window.affairesYearsFilter=Array.isArray(window.affairesYearsFilter)?window.affairesYearsFilter.map(String):[];var yearsF=window.affairesYearsFilter;var yearsOpts=collectAffairesYears(ds);var q=String(window.affairesSearch||'').trim();var qn=q?(typeof norm==='function'?norm(q):q.toLowerCase()):'';var k={EN_COURS:0,FUTUR:0,GAGNE:0,PERDU:0,ABANDON:0,ALL:0};var ks={PROPO_A_FAIRE:0,EN_ATTENTE_ELEMENTS:0,CLIENT_A_RELANCER:0};var SUIVI_FILTERS={PROPO_A_FAIRE:1,EN_ATTENTE_ELEMENTS:1,CLIENT_A_RELANCER:1};ds.forEach(function(d){if(!dealMatchesVnVo(d,vnvoF))return;if(!dealMatchesYears(d,yearsF))return;arr(d.lines).forEach(function(l){if(!lineMatchesVnVo(l,vnvoF))return;var r=lineResult(l),qq=lineQty(l);k.ALL+=qq;if(k[r]!=null)k[r]+=qq;});if(ks[d.suiviStatus]!=null)ks[d.suiviStatus]++;});function kpi(st,cls){return '<div class="kpi-card '+cls+' '+(window.affairesFilter===st?'active':'')+' aff-kpi" data-f="'+st+'"><div class="kpi-val">'+(st==='ALL'?k.ALL:k[st])+'</div><div class="kpi-lbl">'+labelStatus(st)+'</div></div>'}function kpiSuivi(st,cls){return '<div class="kpi-card '+cls+' '+(window.affairesFilter===st?'active':'')+' aff-kpi" data-f="'+st+'"><div class="kpi-val">'+(ks[st]||0)+'</div><div class="kpi-lbl">'+labelSuivi(st)+'</div></div>'}var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 12px 8px;">'+yearMultiDropdownHtml('aff-year',yearsOpts,yearsF)+'<span style="font-size:9px;font-weight:800;color:var(--text3);letter-spacing:.4px;">TYPE</span>'+vnVoChip('all','Tous')+vnVoChip('VN','VN')+vnVoChip('VO','VO')+vnVoChip('VD','VD')+'<span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;">'+affSortChip('client','NOM CLIENT')+affSortChip('created','DATE DE CRÉATION')+'</span></div>'+'<div class="kpi-grid" style="margin-top:0;">'+kpi('EN_COURS','c-daf')+kpi('FUTUR','c-purple')+kpi('GAGNE','c-green')+kpi('PERDU','c-red')+kpi('ABANDON','')+kpi('ALL','c-blue')+'</div>'+'<div class="kpi-grid kpi-grid-3" style="margin-top:0;">'+kpiSuivi('PROPO_A_FAIRE','c-orange')+kpiSuivi('EN_ATTENTE_ELEMENTS','c-purple')+kpiSuivi('CLIENT_A_RELANCER','c-red')+'</div>';var visible=ds.filter(function(d){if(!dealMatchesVnVo(d,vnvoF))return false;if(!dealMatchesYears(d,yearsF))return false;var hayRaw=[d.client,d.comment,d.notes,labelSuivi(d.suiviStatus),d.suiviStatus].concat(arr(d.lines).map(function(l){return [l.type,l.model,l.carrosserie,lineResult(l),l.concurrent,l.lossComment,l.bodybuilder,l.vnvo].join(' ')})).join(' ');var hay=typeof norm==='function'?norm(hayRaw):hayRaw.toLowerCase();if(qn&&hay.indexOf(qn)<0)return false;if(window.affairesFilter==='ALL')return true;if(SUIVI_FILTERS[window.affairesFilter])return d.suiviStatus===window.affairesFilter;return arr(d.lines).some(function(l){return lineMatchesVnVo(l,vnvoF)&&lineResult(l)===window.affairesFilter})});visible=applyAffairesSort(visible);if(!visible.length)html+='<div class="empty-state"><div class="empty-icon">💼</div><div class="empty-title">Aucune affaire</div><div class="empty-sub">Crée un projet depuis une fiche client ou change de KPI.</div></div>';visible.forEach(function(d){var closedOut=dealClosedOutcome(d);var suivi=closedOut||String(d.suiviStatus||'');if(closedOut)suivi=closedOut;var hasNotes=!!String(d.notes||'').trim();html+='<div class="card" data-deal-id="'+esc(d.id)+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><select class="form-input aff-suivi-select" data-id="'+esc(d.id)+'" aria-label="Suivi affaire" style="width:auto;max-width:min(100%,220px);font-size:10px;padding:4px 6px;font-weight:700;'+suiviSelectStyle(suivi)+'">'+suiviOptions(suivi, closedOut)+'</select><div style="font-size:14px;font-weight:900;">'+esc(d.client||'Client')+'</div><button type="button" class="btn btn-ghost btn-sm aff-notes-btn'+(hasNotes?' has-note':'')+'" data-id="'+esc(d.id)+'" title="Ouvrir les notes" style="font-size:10px;padding:3px 8px;border:1px solid '+(hasNotes?'var(--daf)':'var(--border)')+';color:'+(hasNotes?'var(--daf)':'var(--text2)')+';">'+'<span class="plan-note-logo" aria-hidden="true">📝</span> Notes</button></div><div style="font-size:10px;color:var(--text3);margin-top:2px;">Créée le '+fmt(dealCreationDay(d)||d.created)+' · '+arr(d.lines).length+' véhicule(s)/ligne(s)'+(hasNotes?' · notes':'')+'</div></div><div style="display:flex;gap:6px;align-items:center;flex-shrink:0;"><button class="btn btn-ghost btn-sm aff-client-link" data-tva="'+esc(d.tva||'')+'" style="font-size:10px;color:var(--daf);border:1px solid var(--daf);border-radius:20px;padding:3px 8px;">👤 Fiche client</button><button class="btn btn-red btn-sm del-aff-deal" data-id="'+esc(d.id)+'" data-pid="'+esc(d.projectId||'')+'">Supprimer</button></div></div><div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;min-width:1060px;font-size:10px;border-collapse:collapse;"><tr style="color:var(--text3);text-align:left;"><th></th><th>Résultat</th><th>Commande</th><th>N° prod</th><th>Type</th><th>VN/VO/VD</th><th>Modèle</th><th>Qté</th><th>Livraison</th><th>Marge%</th><th>Carrosserie</th><th>Carrossier</th><th>Contrat</th><th>PACCAR</th><th>Commission</th></tr>';arr(d.lines).forEach(function(l,idx){if(!lineMatchesVnVo(l,vnvoF))return;var r=lineResult(l),show=(window.affairesFilter==='ALL'||!!SUIVI_FILTERS[window.affairesFilter]||r===window.affairesFilter);if(!show)return;var comm=r==='GAGNE'?totalComm(l):0;html+='<tr style="border-top:1px solid var(--border);"><td style="white-space:nowrap;"><button class="btn btn-primary btn-sm edit-aff-line" data-id="'+esc(d.id)+'" data-idx="'+idx+'">Modifier</button></td>'
+    function renderAffaires(){var cont=byId('affaires-content');if(!cont)return;try{var ds=ensureProjectDeals();window.affairesFilter=window.affairesFilter||'EN_COURS';window.affairesVnVoFilter=window.affairesVnVoFilter||'all';var vnvoF=window.affairesVnVoFilter;window.affairesYearsFilter=Array.isArray(window.affairesYearsFilter)?window.affairesYearsFilter.map(String):[];var yearsF=window.affairesYearsFilter;var yearsOpts=collectAffairesYears(ds);var q=String(window.affairesSearch||'').trim();var qn=q?(typeof norm==='function'?norm(q):q.toLowerCase()):'';var k={EN_COURS:0,FUTUR:0,GAGNE:0,PERDU:0,ABANDON:0,ALL:0};var ks={PROPO_A_FAIRE:0,EN_ATTENTE_ELEMENTS:0,CLIENT_A_RELANCER:0};var SUIVI_FILTERS={PROPO_A_FAIRE:1,EN_ATTENTE_ELEMENTS:1,CLIENT_A_RELANCER:1};ds.forEach(function(d){if(!dealMatchesVnVo(d,vnvoF))return;if(!dealMatchesYears(d,yearsF))return;arr(d.lines).forEach(function(l){if(!lineMatchesVnVo(l,vnvoF))return;var r=lineResult(l),qq=lineQty(l);k.ALL+=qq;if(k[r]!=null)k[r]+=qq;});if(ks[d.suiviStatus]!=null)ks[d.suiviStatus]++;});function kpi(st,cls){return '<div class="kpi-card '+cls+' '+(window.affairesFilter===st?'active':'')+' aff-kpi" data-f="'+st+'"><div class="kpi-val">'+(st==='ALL'?k.ALL:k[st])+'</div><div class="kpi-lbl">'+labelStatus(st)+'</div></div>'}function kpiSuivi(st,cls){return '<div class="kpi-card '+cls+' '+(window.affairesFilter===st?'active':'')+' aff-kpi" data-f="'+st+'"><div class="kpi-val">'+(ks[st]||0)+'</div><div class="kpi-lbl">'+labelSuivi(st)+'</div></div>'}var html='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 12px 8px;">'+yearMultiDropdownHtml('aff-year',yearsOpts,yearsF)+'<span style="font-size:9px;font-weight:800;color:var(--text3);letter-spacing:.4px;">TYPE</span>'+vnVoChip('all','Tous')+vnVoChip('VN','VN')+vnVoChip('VO','VO')+vnVoChip('VD','VD')+'<span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;">'+affSortChip('client','NOM CLIENT')+affSortChip('created','DATE DE CRÉATION')+'</span></div>'+'<div class="kpi-grid" style="margin-top:0;">'+kpi('EN_COURS','c-daf')+kpi('FUTUR','c-purple')+kpi('GAGNE','c-green')+kpi('PERDU','c-red')+kpi('ABANDON','')+kpi('ALL','c-blue')+'</div>'+'<div class="kpi-grid kpi-grid-3" style="margin-top:0;">'+kpiSuivi('PROPO_A_FAIRE','c-orange')+kpiSuivi('EN_ATTENTE_ELEMENTS','c-purple')+kpiSuivi('CLIENT_A_RELANCER','c-red')+'</div>';var visible=ds.filter(function(d){if(!dealMatchesVnVo(d,vnvoF))return false;if(!dealMatchesYears(d,yearsF))return false;var hayRaw=[d.client,d.comment,d.notes,labelSuivi(d.suiviStatus),d.suiviStatus].concat(arr(d.lines).map(function(l){return [l.type,l.model,l.carrosserie,lineResult(l),l.concurrent,l.lossComment,l.bodybuilder,l.vnvo].join(' ')})).join(' ');var hay=typeof norm==='function'?norm(hayRaw):hayRaw.toLowerCase();if(qn&&hay.indexOf(qn)<0)return false;if(Array.isArray(window.affairesDashIds)&&window.affairesDashIds.indexOf(String(d.id))<0)return false;if(window.affairesFilter==='ALL')return true;if(SUIVI_FILTERS[window.affairesFilter])return d.suiviStatus===window.affairesFilter;return arr(d.lines).some(function(l){return lineMatchesVnVo(l,vnvoF)&&lineResult(l)===window.affairesFilter})});visible=applyAffairesSort(visible);if(!visible.length)html+='<div class="empty-state"><div class="empty-icon">💼</div><div class="empty-title">Aucune affaire</div><div class="empty-sub">Crée un projet depuis une fiche client ou change de KPI.</div></div>';visible.forEach(function(d){var closedOut=dealClosedOutcome(d);var suivi=closedOut||String(d.suiviStatus||'');if(closedOut)suivi=closedOut;var hasNotes=!!String(d.notes||'').trim();html+='<div class="card" data-deal-id="'+esc(d.id)+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div style="flex:1;min-width:0;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><select class="form-input aff-suivi-select" data-id="'+esc(d.id)+'" aria-label="Suivi affaire" style="width:auto;max-width:min(100%,220px);font-size:10px;padding:4px 6px;font-weight:700;'+suiviSelectStyle(suivi)+'">'+suiviOptions(suivi, closedOut)+'</select><div style="font-size:14px;font-weight:900;">'+esc(d.client||'Client')+'</div><button type="button" class="btn btn-ghost btn-sm aff-notes-btn'+(hasNotes?' has-note':'')+'" data-id="'+esc(d.id)+'" title="Ouvrir les notes" style="font-size:10px;padding:3px 8px;border:1px solid '+(hasNotes?'var(--daf)':'var(--border)')+';color:'+(hasNotes?'var(--daf)':'var(--text2)')+';">'+'<span class="plan-note-logo" aria-hidden="true">📝</span> Notes</button></div><div style="font-size:10px;color:var(--text3);margin-top:2px;">Créée le '+fmt(dealCreationDay(d)||d.created)+' · '+arr(d.lines).length+' véhicule(s)/ligne(s)'+(hasNotes?' · notes':'')+'</div></div><div style="display:flex;gap:6px;align-items:center;flex-shrink:0;"><button class="btn btn-ghost btn-sm aff-client-link" data-tva="'+esc(d.tva||'')+'" style="font-size:10px;color:var(--daf);border:1px solid var(--daf);border-radius:20px;padding:3px 8px;">👤 Fiche client</button><button class="btn btn-red btn-sm del-aff-deal" data-id="'+esc(d.id)+'" data-pid="'+esc(d.projectId||'')+'">Supprimer</button></div></div><div style="overflow-x:auto;margin-top:8px;"><table style="width:100%;min-width:1060px;font-size:10px;border-collapse:collapse;"><tr style="color:var(--text3);text-align:left;"><th></th><th>Résultat</th><th>Commande</th><th>N° prod</th><th>Type</th><th>VN/VO/VD</th><th>Modèle</th><th>Qté</th><th>Livraison</th><th>Marge%</th><th>Carrosserie</th><th>Carrossier</th><th>Contrat</th><th>PACCAR</th><th>Commission</th></tr>';arr(d.lines).forEach(function(l,idx){if(!lineMatchesVnVo(l,vnvoF))return;var r=lineResult(l),show=(window.affairesFilter==='ALL'||!!SUIVI_FILTERS[window.affairesFilter]||r===window.affairesFilter);if(!show)return;var comm=r==='GAGNE'?totalComm(l):0;html+='<tr style="border-top:1px solid var(--border);"><td style="white-space:nowrap;"><button class="btn btn-primary btn-sm edit-aff-line" data-id="'+esc(d.id)+'" data-idx="'+idx+'">Modifier</button></td>'
 +'<td><span class="proj-status '+statusClass(r)+'">'+esc(labelStatus(r))+'</span></td>'
 +'<td>'+fmt(l.orderDate)+'</td>'
 +'<td><span style="background:var(--bg3);color:var(--daf);font-weight:700;padding:1px 6px;border-radius:4px;font-size:10px;white-space:nowrap;">'+esc(l.productionNo||'—')+'</span></td>'
@@ -19950,7 +19998,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(e&&e.kind==='delivery')return !!mode.deliveries;
     return true;
   }
-  function matchesFilter(e,f){var cm=currentYm(), nm=shiftYm(cm,1); if(f==='monthTotal')f='monthNow'; if(f==='unpaidPast')f='unpaidAll'; if(!f||f==='all')return true; if(typeof f==='string'&&f.indexOf('year_')===0){if(entrySourceYear(e)!==f.slice(5))return false; var mode=getCommYearMode(); if(e&&e.kind==='order')return !!mode.orders; if(e&&e.kind==='delivery')return !!mode.deliveries; return true;} if(f==='monthNow')return e.month===cm; if(f==='monthNext')return e.month===nm; if(f==='unpaidAll'){if(!e.month||e.month==='sans-date'||e.month>cm)return false;return entryRest(e)>0;} return true;}
+  function matchesFilter(e,f){var cm=currentYm(), nm=shiftYm(cm,1); if(f==='monthTotal')f='monthNow'; if(f==='unpaidPast')f='unpaidAll'; if(f==='dashLivMonth'){if(!e||e.kind!=='delivery')return false; return monthOfDate(e.d&&e.d.deliveryDate)===cm;} if(!f||f==='all')return true; if(typeof f==='string'&&f.indexOf('year_')===0){if(entrySourceYear(e)!==f.slice(5))return false; var mode=getCommYearMode(); if(e&&e.kind==='order')return !!mode.orders; if(e&&e.kind==='delivery')return !!mode.deliveries; return true;} if(f==='monthNow')return e.month===cm; if(f==='monthNext')return e.month===nm; if(f==='unpaidAll'){if(!e.month||e.month==='sans-date'||e.month>cm)return false;return entryRest(e)>0;} return true;}
   function totalEntryAmount(e){return e.kind==='order'?orderCommission(e.d):deliveryCommission(e.d)}
   function receivedEntryAmount(e){return e.kind==='order'?orderReceived(e.d):deliveryReceived(e.d)}
   function openDealFromCommission(id){if(!id)return;try{if(typeof window.openDealV213==='function'){window.openDealV213(id);return}}catch(e){}try{if(typeof window.showScreen==='function')window.showScreen('affaires')}catch(e){}setTimeout(function(){var el=document.querySelector('[data-deal-id="'+String(id).replace(/"/g,'\\"')+'"]');if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.style.outline='2px solid var(--daf)';el.style.outlineOffset='3px';setTimeout(function(){el.style.outline='';el.style.outlineOffset=''},1800)}},180)}
@@ -27748,9 +27796,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-02-v2-plan-note-logo-016"></script>
-<script src="./plan-cp-group.js?v=2027-01-02-v2-plan-note-logo-016"></script>
-<script src="./map-clients.js?v=2027-01-02-v2-plan-note-logo-016"></script>
+<script src="./plan-tendance.js?v=2027-01-02-v2-tableau-bord-018"></script>
+<script src="./plan-cp-group.js?v=2027-01-02-v2-tableau-bord-018"></script>
+<script src="./map-clients.js?v=2027-01-02-v2-tableau-bord-018"></script>
+<script src="./dashboard.js?v=2027-01-02-v2-tableau-bord-018"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
@@ -27975,6 +28024,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var q=String(window.affairesSearch||'').trim();
     var qn=q?normTxt(q):'';
     return list.filter(function(d){
+      if(Array.isArray(window.affairesDashIds) && window.affairesDashIds.indexOf(String(d.id))<0)return false;
       if(!dealMatchesVnVo(d,vnvoF))return false;
       if(!dealMatchesYears(d,yearsF))return false;
       if(!qn)return true;
