@@ -12,7 +12,7 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(ver.build === '2027-01-02-v2-tableau-bord-023', 'build');
+assert(ver.build === '2027-01-02-v2-tableau-bord-024', 'build');
 assert(html.indexOf('function isGpsAddressText') >= 0, 'reconnaît un texte GPS');
 assert(html.indexOf('Point GPS : ne pas reprendre silencieusement') >= 0, 'GPS sans ville ne reprend pas la fiche');
 assert(map.indexOf('api-adresse.data.gouv.fr/reverse/') >= 0, 'recherche inverse BAN');
