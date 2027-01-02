@@ -959,7 +959,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-02-v2-plan-ordre-013';
+const APP_BUILD='2027-01-02-v2-plan-liste-colonnes-014';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -26317,6 +26317,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function openHidePop(){
     var pop=$('plan-hide-pop'), btn=$('plan-hide-cols');
     if(!pop||!btn)return;
+    // Si la liste est déjà ouverte, garder sa position : cocher une colonne
+    // redessine le tableau puis cette liste, sinon elle remonte en haut.
+    var listWas=pop.querySelector('.plan-hide-list');
+    var keepListTop=(pop.classList.contains('open') && listWas)?Math.max(0, listWas.scrollTop||0):0;
     var items=planHideCatalog(), html='', lastSec='';
     html+='<div class="plan-hide-head"><div class="plan-hide-title">Masquer des colonnes</div>'
       +'<div class="plan-hide-help">Cochez une colonne pour la masquer. Décochez pour la revoir. CLIENT reste visible.</div></div>';
@@ -26347,6 +26351,18 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     pop.style.left=left+'px';
     pop.style.top=top+'px';
     pop.style.maxHeight=Math.max(180, window.innerHeight-top-12)+'px';
+    if(keepListTop){
+      var listNow=pop.querySelector('.plan-hide-list');
+      if(listNow){
+        listNow.scrollTop=keepListTop;
+        try{
+          requestAnimationFrame(function(){
+            var listLater=pop.querySelector('.plan-hide-list');
+            if(listLater)listLater.scrollTop=keepListTop;
+          });
+        }catch(eAf){}
+      }
+    }
   }
   function applyPlanStickyCols(){
     var table=document.querySelector('#plan-scroll table.plan-table');
@@ -27571,9 +27587,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-02-v2-plan-ordre-013"></script>
-<script src="./plan-cp-group.js?v=2027-01-02-v2-plan-ordre-013"></script>
-<script src="./map-clients.js?v=2027-01-02-v2-plan-ordre-013"></script>
+<script src="./plan-tendance.js?v=2027-01-02-v2-plan-liste-colonnes-014"></script>
+<script src="./plan-cp-group.js?v=2027-01-02-v2-plan-liste-colonnes-014"></script>
+<script src="./map-clients.js?v=2027-01-02-v2-plan-liste-colonnes-014"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
