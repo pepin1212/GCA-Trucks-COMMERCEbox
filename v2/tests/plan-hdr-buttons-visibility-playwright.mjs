@@ -18,7 +18,7 @@ const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 fs.mkdirSync(MEDIA, { recursive: true });
 
 const WIDTHS = [390, 768, 1280, 1600];
-const BUILD = '2027-01-02-v2-tableau-bord-020';
+const BUILD = '2027-01-02-v2-tableau-bord-021';
 const BUTTON_IDS = [
   'plan-year-select',
   'plan-year-add',

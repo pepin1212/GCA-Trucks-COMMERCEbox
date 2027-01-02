@@ -14,8 +14,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
-var BUILD = '2027-01-02-v2-tableau-bord-020';
-var CACHE = 'daf-commercebox-v2-tableau-bord-2027-01-02-020';
+var BUILD = '2027-01-02-v2-tableau-bord-021';
+var CACHE = 'daf-commercebox-v2-tableau-bord-2027-01-02-021';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
