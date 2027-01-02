@@ -959,7 +959,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-02-v2-plan-colonnes-011';
+const APP_BUILD='2027-01-02-v2-plan-memoire-012';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -25030,6 +25030,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   var SORT_BEFORE_TENDANCE=null;
   var COLF={};
   var RH=40;
+  var PLAN_SCROLL={top:0, left:0};
+  var PLAN_SCROLL_RESTORE=false;
+  var _planScrollSaveTimer=null;
   var PLAN_CACHE_VER=0;
   var PLAN_INCL_CACHE={ver:-1, year:0, map:null};
   var PLAN_MODEL_CACHE={ver:-1, sig:'', rows:null};
@@ -25410,7 +25413,20 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       sortKey=SORT_BEFORE_TENDANCE.key;
       sortDir=SORT_BEFORE_TENDANCE.dir;
     }
-    return {gf:gf, sort:{key:sortKey, dir:sortDir}, colf:COLF, filtersOpen:!!UI.filtersOpen};
+    var sc=$('plan-scroll');
+    var top=sc?Math.max(0, Math.round(sc.scrollTop||0)):Math.max(0, Math.round(PLAN_SCROLL.top||0));
+    var left=sc?Math.max(0, Math.round(sc.scrollLeft||0)):Math.max(0, Math.round(PLAN_SCROLL.left||0));
+    PLAN_SCROLL={top:top, left:left};
+    return {
+      gf:gf,
+      sort:{key:sortKey, dir:sortDir},
+      colf:COLF,
+      filtersOpen:!!UI.filtersOpen,
+      hiddenCols:hiddenColsList(),
+      tendance:!!UI.tendance,
+      scrollTop:top,
+      scrollLeft:left
+    };
   }
   function restorePlanView(){
     var st=getAppSettings();
@@ -25423,6 +25439,35 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(v.sort&&v.sort.key)SORT={key:v.sort.key, dir:v.sort.dir||1};
     if(v.colf&&typeof v.colf==='object')COLF=v.colf;
     if(v.filtersOpen!=null)UI.filtersOpen=!!v.filtersOpen;
+    if(Array.isArray(v.hiddenCols))applyHiddenCols(v.hiddenCols);
+    else migrateHiddenColsFromDevice();
+    if(v.scrollTop!=null||v.scrollLeft!=null){
+      PLAN_SCROLL={
+        top:Math.max(0, parseInt(v.scrollTop,10)||0),
+        left:Math.max(0, parseInt(v.scrollLeft,10)||0)
+      };
+      PLAN_SCROLL_RESTORE=true;
+    }
+    if(v.tendance!=null)applySavedTendance(!!v.tendance);
+  }
+  function applySavedTendance(want){
+    want=!!want;
+    if(want===!!UI.tendance){
+      if(want && !SORT_BEFORE_TENDANCE){
+        SORT_BEFORE_TENDANCE={key:SORT.key||'client', dir:SORT.dir||1};
+        if(String(SORT.key||'').indexOf('tendance_')!==0)SORT={key:'tendance_vol', dir:-1};
+      }
+      return;
+    }
+    if(want){
+      SORT_BEFORE_TENDANCE={key:(SORT.key&&String(SORT.key).indexOf('tendance_')!==0)?SORT.key:'client', dir:SORT.dir||1};
+      UI.tendance=true;
+      SORT={key:'tendance_vol', dir:-1};
+      return;
+    }
+    UI.tendance=false;
+    if(SORT_BEFORE_TENDANCE){SORT={key:SORT_BEFORE_TENDANCE.key, dir:SORT_BEFORE_TENDANCE.dir}; SORT_BEFORE_TENDANCE=null;}
+    VIEW.tendanceMeta=null;
   }
   function persistPlanView(){
     var v=planViewSnapshot();
@@ -25601,6 +25646,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       UI.tendance=false;
       if(SORT_BEFORE_TENDANCE){SORT={key:SORT_BEFORE_TENDANCE.key, dir:SORT_BEFORE_TENDANCE.dir}; SORT_BEFORE_TENDANCE=null;}
       VIEW.tendanceMeta=null;
+      try{persistPlanView();}catch(eP){}
       renderPlanVentes({keepScroll:true});
       try{toast('TENDANCE désactivée');}catch(e){}
       return;
@@ -25608,6 +25654,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     UI.tendance=true;
     SORT_BEFORE_TENDANCE={key:SORT.key, dir:SORT.dir};
     SORT={key:'tendance_vol', dir:-1};
+    try{persistPlanView();}catch(eP){}
     renderPlanVentes({keepScroll:true});
     try{toast('TENDANCE activée — analyse lecture seule');}catch(e){}
   }
@@ -26136,27 +26183,75 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   var PLAN_HIDE_LS='daf_v2_plan_hidden_cols';
   var HIDDEN_COLS={};
   var HIDDEN_COLS_LOADED=false;
-  function loadHiddenCols(){
+  function hiddenColsList(){
+    if(!HIDDEN_COLS_LOADED)migrateHiddenColsFromDevice();
+    return Object.keys(HIDDEN_COLS).filter(function(k){return HIDDEN_COLS[k] && k!=='client';}).sort();
+  }
+  function applyHiddenCols(arr){
+    HIDDEN_COLS={};
+    HIDDEN_COLS_LOADED=true;
+    (arr||[]).forEach(function(id){
+      id=String(id||'');
+      if(id && id!=='client')HIDDEN_COLS[id]=true;
+    });
+  }
+  function migrateHiddenColsFromDevice(){
+    if(HIDDEN_COLS_LOADED)return;
     HIDDEN_COLS={};
     HIDDEN_COLS_LOADED=true;
     try{
       var raw=localStorage.getItem(PLAN_HIDE_LS);
       var arr=raw?JSON.parse(raw):[];
-      if(!Array.isArray(arr))return;
-      arr.forEach(function(id){
-        id=String(id||'');
-        if(id && id!=='client')HIDDEN_COLS[id]=true;
-      });
-    }catch(eH){HIDDEN_COLS={};}
+      if(Array.isArray(arr))applyHiddenCols(arr);
+    }catch(eH){HIDDEN_COLS={}; HIDDEN_COLS_LOADED=true;}
   }
   function saveHiddenCols(){
-    var ids=Object.keys(HIDDEN_COLS).filter(function(k){return HIDDEN_COLS[k] && k!=='client';});
+    var ids=hiddenColsList();
     try{localStorage.setItem(PLAN_HIDE_LS, JSON.stringify(ids));}catch(eS){}
+    try{persistPlanView();}catch(eP){}
   }
   function planColHidden(id){
-    if(!HIDDEN_COLS_LOADED)loadHiddenCols();
+    if(!HIDDEN_COLS_LOADED)migrateHiddenColsFromDevice();
     if(!id || id==='client')return false;
     return !!HIDDEN_COLS[id];
+  }
+  function rememberPlanScroll(){
+    var sc=$('plan-scroll');
+    if(!sc)return;
+    PLAN_SCROLL={top:Math.max(0, Math.round(sc.scrollTop||0)), left:Math.max(0, Math.round(sc.scrollLeft||0))};
+  }
+  function schedulePlanScrollSave(){
+    rememberPlanScroll();
+    clearTimeout(_planScrollSaveTimer);
+    _planScrollSaveTimer=setTimeout(function(){
+      _planScrollSaveTimer=null;
+      try{persistPlanView();}catch(e){}
+    }, 220);
+  }
+  function flushPlanWorkView(forcedSearch){
+    clearTimeout(_planScrollSaveTimer); _planScrollSaveTimer=null;
+    try{
+      var onPlan=false;
+      try{onPlan=(typeof currentScreen!=='undefined' && currentScreen==='plan') || window.currentScreen==='plan';}catch(eOn){}
+      var search=document.getElementById('plan-search');
+      if(forcedSearch!=null)GF.planSearch=String(forcedSearch||'');
+      else if(onPlan && search)GF.planSearch=search.value||'';
+    }catch(eS){}
+    rememberPlanScroll();
+    // Enregistrer tout de suite : un redessin relit la vue et écraserait la saisie encore en attente.
+    try{persistPlanView();}catch(eP0){}
+    if(_planRenderTimer){
+      clearTimeout(_planRenderTimer); _planRenderTimer=null;
+      try{renderPlanVentesNow({keepScroll:true});}catch(eR){}
+    }
+    try{
+      var onPlan2=false;
+      try{onPlan2=(typeof currentScreen!=='undefined' && currentScreen==='plan') || window.currentScreen==='plan';}catch(eOn2){}
+      var search2=document.getElementById('plan-search');
+      if(onPlan2 && search2)GF.planSearch=search2.value||'';
+    }catch(eS2){}
+    rememberPlanScroll();
+    try{persistPlanView();}catch(eP){}
   }
   function planYearList(){
     var years=[], yi, n;
@@ -26923,6 +27018,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
         VIEW.start=-1; paintBody(); applyPlanStickyCols();
         var pop=$('plan-col-pop'); if(pop)pop.style.display='none';
         var vm=$('plan-visit-menu'); if(vm)vm.style.display='none';
+        schedulePlanScrollSave();
       },{passive:true});
       sc.addEventListener('change',function(e){
         var t=e.target; if(!t||!sc.contains(t))return;
@@ -27078,7 +27174,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     closeHidePop();
   }
   window.leavePlanScreen=function(){
-    clearTimeout(_planRenderTimer); _planRenderTimer=null;
+    flushPlanWorkView();
     hidePlanFloating();
     try{
       var pop=$('plan-col-pop'); if(pop){pop.style.display='none'; pop.innerHTML='';}
@@ -27091,11 +27187,14 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     opts=opts||{};
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
     try{restorePlanView();}catch(e){}
-    // TENDANCE = état session local uniquement (pas dans workViews / cloud)
+    // TENDANCE allumée ou éteinte est dans la vue de travail PLAN (coffre). Le tri TENDANCE n’est pas gardé.
     ensurePlanReady();
     ensureGF(); bindStatic();
     var keep=!!opts.keepScroll;
-    var scTop=keep&&$('plan-scroll')?$('plan-scroll').scrollTop:0;
+    var scNow=$('plan-scroll');
+    var scTop=keep&&scNow?scNow.scrollTop:0;
+    var scLeft=keep&&scNow?scNow.scrollLeft:0;
+    var useSavedScroll=!keep || PLAN_SCROLL_RESTORE;
     var rows=buildModels().filter(function(r){return passesFilters(r.ent,r);});
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
 
@@ -27151,15 +27250,38 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var head=$('plan-head');
     if(!head||!$('plan-body'))ensureTable();
     else head.innerHTML=headHtml();
-    paintKpi(rows); paintBody();
+    paintKpi(rows);
+    var scPaint=$('plan-scroll');
+    if(scPaint){
+      if(useSavedScroll){
+        scPaint.scrollTop=PLAN_SCROLL.top||0;
+        scPaint.scrollLeft=PLAN_SCROLL.left||0;
+        PLAN_SCROLL_RESTORE=false;
+      }else if(keep){
+        scPaint.scrollTop=scTop;
+        scPaint.scrollLeft=scLeft;
+      }
+    }
+    paintBody();
+    if(scPaint){
+      if(useSavedScroll){
+        scPaint.scrollTop=PLAN_SCROLL.top||0;
+        scPaint.scrollLeft=PLAN_SCROLL.left||0;
+      }else if(keep){
+        scPaint.scrollTop=scTop;
+        scPaint.scrollLeft=scLeft;
+      }
+      VIEW.start=-1;
+      paintBody();
+    }
     applyPlanStickyCols();
     if($('plan-hide-pop') && $('plan-hide-pop').classList.contains('open'))openHidePop();
     syncPlanPanel();
-    if(keep&&$('plan-scroll'))$('plan-scroll').scrollTop=scTop;
     try{persistPlanView();}catch(e){}
   }
   window.renderPlanVentes=function(opts){
     opts=opts||{};
+    try{installPlanLeaveFlush();}catch(eWrap){}
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
     // Filtre/tri : debounce pour ne pas saturer le thread (sensation de plantage)
     if(opts.keepScroll || opts.soft){
@@ -27170,6 +27292,16 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     clearTimeout(_planRenderTimer);
     renderPlanVentesNow(opts);
   };
+
+  function onPlanPageHide(){
+    try{
+      if(typeof currentScreen!=='undefined' && currentScreen==='plan')flushPlanWorkView();
+    }catch(e){}
+  }
+  window.addEventListener('pagehide', onPlanPageHide);
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState==='hidden')onPlanPageHide();
+  });
 
   // Fiche → Plan : même pattern que IMMAT (refresh si on est sur l’écran Plan)
   function refreshPlanIfHere(){
@@ -27204,6 +27336,23 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     window._planSheetSk=sk;
     return _oldPlanSheet?_oldPlanSheet.apply(this,arguments):undefined;
   };
+  function installPlanLeaveFlush(){
+    var prev=window.showScreen;
+    if(typeof prev!=='function' || prev._planFlushLeave)return;
+    window.showScreen=function(name){
+      var leaving='';
+      try{leaving=(typeof currentScreen!=='undefined'&&currentScreen)||window.currentScreen||'';}catch(eL){}
+      if(leaving==='plan' && name && name!=='plan' && name!=='immat'){
+        var typed='';
+        try{var inp=document.getElementById('plan-search'); if(inp)typed=inp.value||'';}catch(eT){}
+        try{flushPlanWorkView(typed);}catch(eF){}
+      }
+      return prev.apply(this, arguments);
+    };
+    window.showScreen._planFlushLeave=true;
+  }
+  setTimeout(installPlanLeaveFlush, 900);
+  window.addEventListener('load', function(){ setTimeout(installPlanLeaveFlush, 0); });
 })();
 </script>
 
@@ -27421,9 +27570,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-02-v2-plan-colonnes-011"></script>
-<script src="./plan-cp-group.js?v=2027-01-02-v2-plan-colonnes-011"></script>
-<script src="./map-clients.js?v=2027-01-02-v2-plan-colonnes-011"></script>
+<script src="./plan-tendance.js?v=2027-01-02-v2-plan-memoire-012"></script>
+<script src="./plan-cp-group.js?v=2027-01-02-v2-plan-memoire-012"></script>
+<script src="./map-clients.js?v=2027-01-02-v2-plan-memoire-012"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.

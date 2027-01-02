@@ -14,8 +14,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
-var BUILD = '2027-01-02-v2-plan-colonnes-011';
-var CACHE = 'daf-commercebox-v2-plan-colonnes-2027-01-02-011';
+var BUILD = '2027-01-02-v2-plan-memoire-012';
+var CACHE = 'daf-commercebox-v2-plan-memoire-2027-01-02-012';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -40,7 +40,7 @@ assert(html.indexOf('else if(isVdRow(d)){vd++; priceVd+=num(d.salePrice);}') >= 
 assert(html.indexOf("b.vnvo==='VD'") >= 0, 'fiche client écrit VD');
 
 assert(v1.indexOf('Portefeuille N') >= 0, 'V1 garde Portefeuille N');
-assert(v1.indexOf('2027-01-02-v2-plan-colonnes-011') < 0, 'V1 non bumpée');
+assert(v1.indexOf('2027-01-02-v2-plan-memoire-012') < 0, 'V1 non bumpée');
 assert(v1.indexOf('>VD</option>') < 0, 'V1 sans VD');
 
 console.log('plan-avancement-guard OK');

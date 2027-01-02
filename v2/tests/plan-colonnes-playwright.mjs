@@ -12,7 +12,7 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-colonnes-'));
-const BUILD = '2027-01-02-v2-plan-colonnes-011';
+const BUILD = '2027-01-02-v2-plan-memoire-012';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -69,9 +69,11 @@ async function boot(page, base) {
     const g = document.getElementById('v2-auth-gate');
     if (g) g.style.display = 'none';
     document.body.classList.remove('v2-booting');
+    try { window.__v2Booting = false; } catch (e) {}
     window.v2AllowLocalWrite = function () { return true; };
     window.autoSave = function () {};
   });
+  await page.waitForFunction(() => window.__v2Booting === false || window.__v2Booting == null, null, { timeout: 30000 }).catch(() => {});
 }
 
 async function seed(page) {
@@ -109,8 +111,18 @@ async function seed(page) {
 }
 
 async function goPlan(page) {
-  await page.evaluate(() => { showScreen('plan'); if (typeof renderPlanVentes === 'function') renderPlanVentes(); });
-  await page.waitForSelector('#plan-hide-cols', { timeout: 20000 });
+  await page.evaluate(() => {
+    try { window.__v2Booting = false; } catch (e) {}
+    showScreen('plan');
+    if (typeof renderPlanVentes === 'function') renderPlanVentes();
+  });
+  await page.waitForFunction(() => window.__v2BootRevealed === true || window.__v2Booting === false, null, { timeout: 20000 }).catch(() => {});
+  await page.evaluate(() => {
+    try { window.__v2Booting = false; } catch (e) {}
+    showScreen('plan');
+    if (typeof renderPlanVentes === 'function') renderPlanVentes();
+  });
+  await page.waitForSelector('#plan-hide-cols', { state: 'attached', timeout: 20000 });
   await page.waitForSelector('#plan-head', { state: 'attached', timeout: 20000 });
   await page.waitForTimeout(250);
 }
@@ -207,8 +219,8 @@ async function main() {
     assert(hidden.bodyTds === tdsBefore - 1, 'une colonne de moins: ' + hidden.bodyTds + ' vs ' + tdsBefore);
     assert(hidden.compact.replace(/\s+/g, ' ') === inclusBefore.replace(/\s+/g, ' '), 'Inclus inchangé: ' + hidden.compact);
     assert(hidden.obj === objBefore, 'objectif inchangé');
-    assert(String(hidden.ls || '').indexOf('score') >= 0, 'mémoire locale SCORE: ' + hidden.ls);
-    assert(hidden.wv.indexOf('daf_v2_plan_hidden_cols') < 0 && hidden.wv.indexOf('"score"') < 0, 'pas dans le coffre/workViews: ' + hidden.wv);
+    assert(hidden.wv.indexOf('"score"') >= 0, 'SCORE masqué dans la vue de travail: ' + hidden.wv);
+    assert(hidden.wv.indexOf('"hiddenCols"') >= 0, 'hiddenCols dans la vue de travail');
     assert(hidden.hideBtn.indexOf('Colonnes') >= 0, 'bouton toujours Colonnes');
 
     await setHidden(page, 'score', false);
@@ -220,17 +232,19 @@ async function main() {
     await page.click('#plan-hide-close');
     await page.waitForTimeout(80);
 
+    await page.evaluate(() => { localStorage.removeItem('daf_v2_plan_hidden_cols'); });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await boot(page, base);
     await goPlan(page);
     const afterReload = await snapshot(page);
-    assert(!afterReload.score, 'SCORE encore masqué après rechargement');
+    assert(!afterReload.score, 'SCORE encore masqué après rechargement, même sans mémoire locale');
     assert(afterReload.client, 'CLIENT après rechargement');
     assert(afterReload.obj === '7', 'objectif conservé après rechargement');
+    assert(afterReload.wv.indexOf('"score"') >= 0, 'vue de travail garde SCORE masqué');
 
     await page.evaluate(() => {
       if (typeof leavePlanScreen === 'function') leavePlanScreen();
-      showScreen('clients');
+      showScreen('marche');
     });
     await page.waitForTimeout(200);
     await goPlan(page);
@@ -253,6 +267,9 @@ async function main() {
     await page.waitForTimeout(350);
     await page.click('#plan-tendance-toggle');
     await page.waitForTimeout(400);
+    const tendSaved = await snapshot(page);
+    assert(tendSaved.tendance, 'TENDANCE allumée');
+    assert(tendSaved.wv.indexOf('"tendance":true') >= 0, 'TENDANCE dans la vue de travail: ' + tendSaved.wv);
     await openList(page);
     const listT = await page.evaluate(() => Array.from(document.querySelectorAll('#plan-hide-pop .plan-hide-row')).map((l) => l.textContent.trim()));
     assert(listT.some((r) => r.indexOf('Commentaire tendance') >= 0), 'Commentaire tendance dans la liste TENDANCE');
@@ -289,6 +306,96 @@ async function main() {
     const allHidden = await snapshot(page);
     assert(allHidden.client, 'CLIENT reste si tout le reste est masqué');
     assert(allHidden.labels.indexOf('CLIENT') >= 0, 'en-tête CLIENT conservé');
+
+    await page.evaluate(() => {
+      const st = getAppSettings() || {};
+      if (!st.workViews) st.workViews = {};
+      const v = st.workViews.plan || {};
+      v.hiddenCols = ['score'];
+      st.workViews.plan = v;
+      st.planWorkView = v;
+      saveAppSettings(st);
+      localStorage.removeItem('daf_v2_plan_hidden_cols');
+      if (typeof v2ResetPlanWorkViewSig === 'function') v2ResetPlanWorkViewSig();
+      if (typeof v2RestorePlanWorkView === 'function') v2RestorePlanWorkView();
+      renderPlanVentes();
+    });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => {
+      const pop = document.getElementById('plan-hide-pop');
+      if (pop) pop.classList.remove('open');
+    });
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await page.evaluate(async () => {
+      const clients = [];
+      for (let i = 0; i < 30; i++) {
+        clients.push({
+          nom: 'CLIENT SCROLL ' + i, tva: 'FRSC' + i, siret: String(30000000000000 + i), ville: 'Aix', cp: '13100',
+          canton: 'Aix', adresse: i + ' rue Test', profil: 'Transport', vendeur: 'Test', accessible: 'OUI',
+          departement: '13', manualKey: 'SC' + i, ficheMatchKey: 'SC' + i, key: 'SC' + i
+        });
+      }
+      const cur = DB.getClients() || [];
+      DB.saveClients(cur.concat(clients));
+      try { buildIndex(); } catch (e) {}
+      try { invalidatePlanCaches(); } catch (e2) {}
+      renderPlanVentes();
+    });
+    await page.waitForTimeout(400);
+    const scrolled = await page.evaluate(() => {
+      const sc = document.getElementById('plan-scroll');
+      sc.scrollTop = 240;
+      sc.dispatchEvent(new Event('scroll'));
+      return { top: sc.scrollTop, can: sc.scrollHeight > sc.clientHeight + 40 };
+    });
+    assert(scrolled.can, 'tableau assez long pour défiler');
+    await page.waitForTimeout(350);
+    const scrollSaved = await snapshot(page);
+    assert(scrollSaved.wv.indexOf('"scrollTop":') >= 0, 'défilement dans la vue: ' + scrollSaved.wv);
+    const savedTop = await page.evaluate(() => {
+      const st = getAppSettings() || {};
+      const v = (st.workViews && st.workViews.plan) || st.planWorkView || {};
+      return v.scrollTop || 0;
+    });
+    assert(savedTop >= 200, 'scrollTop gardé: ' + savedTop);
+
+    await page.evaluate(() => {
+      const input = document.getElementById('plan-search');
+      input.value = 'SCROLL';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      showScreen('marche');
+    });
+    await page.waitForTimeout(80);
+    const flushed = await page.evaluate(() => {
+      const st = getAppSettings() || {};
+      const v = (st.workViews && st.workViews.plan) || {};
+      return (v.gf && v.gf.planSearch) || '';
+    });
+    assert(flushed === 'SCROLL', 'recherche gardée même en quittant PLAN tout de suite: ' + flushed);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await boot(page, base);
+    await page.evaluate(() => {
+      const st = getAppSettings() || {};
+      if (!st.workViews) st.workViews = {};
+      const v = st.workViews.plan || st.planWorkView || {};
+      v.gf = v.gf || {};
+      v.gf.planSearch = '';
+      v.tendance = true;
+      v.hiddenCols = ['score'];
+      st.workViews.plan = v;
+      st.planWorkView = v;
+      saveAppSettings(st);
+      localStorage.removeItem('daf_v2_plan_hidden_cols');
+      if (typeof v2ResetPlanWorkViewSig === 'function') v2ResetPlanWorkViewSig();
+    });
+    await goPlan(page);
+    await page.waitForTimeout(300);
+    const other = await snapshot(page);
+    assert(!other.score, 'autre appareil simulé : SCORE masqué');
+    assert(other.tendance, 'autre appareil simulé : TENDANCE allumée');
+    const otherTop = await page.evaluate(() => (document.getElementById('plan-scroll') || {}).scrollTop || 0);
+    assert(otherTop >= 180, 'autre appareil simulé : défilement revenu, vu ' + otherTop);
 
     assert(cloudHits.length === 0, 'aucun appel cloud: ' + cloudHits.join(','));
     assert(pageErrors.length === 0, 'pas d’erreur JS: ' + pageErrors.join(' | '));
