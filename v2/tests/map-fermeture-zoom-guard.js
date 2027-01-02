@@ -11,7 +11,7 @@ var root = path.join(__dirname, '..');
 var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(ver.build === '2027-01-02-v2-plan-note-015', 'build');
+assert(ver.build === '2027-01-02-v2-plan-note-logo-016', 'build');
 assert(/map-detail-close[\s\S]{0,320}hideMapDetailPanel/.test(map), 'croix cache la fenêtre');
 assert(!/map-detail-close[\s\S]{0,320}restoreSelectionOverview/.test(map), 'croix ne restaure pas la vue');
 assert(/function selectClientFromSheet[\s\S]{0,180}reopen:\s*true/.test(map), 'reclic liste rouvre');

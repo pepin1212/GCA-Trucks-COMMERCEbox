@@ -12,9 +12,10 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-note-'));
-const BUILD = '2027-01-02-v2-plan-note-015';
+const BUILD = '2027-01-02-v2-plan-note-logo-016';
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 const SHOT = path.join(MEDIA, 'plan-colonne-note.png');
+const SHOT_AFF = path.join(MEDIA, 'affaires-colonne-note.png');
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -85,11 +86,13 @@ async function seed(page) {
     window.v2CloudIsReadOnly = function () { return false; };
     window.autoSave = function () {};
     const clients = [
+      { nom: 'CLIENT NOTE VIDE', tva: 'FRNOTE2', siret: '33333333300033', ville: 'Aix', cp: '13100', canton: 'Aix', adresse: '3 rue Note', profil: 'Transport', vendeur: 'Test', accessible: 'OUI', departement: '13', manualKey: 'NOTE2', ficheMatchKey: 'NOTE2', key: 'NOTE2' },
       { nom: 'CLIENT NOTE PLAN', tva: 'FRNOTE1', siret: '22222222200022', ville: 'Aix', cp: '13100', canton: 'Aix', adresse: '2 rue Note', profil: 'Transport', vendeur: 'Test', accessible: 'OUI', departement: '13', manualKey: 'NOTE1', ficheMatchKey: 'NOTE1', key: 'NOTE1' }
     ];
     DB.saveClients(clients);
     await DB.saveVehicles([
-      { client: clients[0].nom, tva: clients[0].tva, siret: clients[0].siret, nom: clients[0].nom, marque: 'DAF', date: '2024-06-15', type: 'TRACTEUR', plaque: 'NOTE-1', possession: true }
+      { client: clients[0].nom, tva: clients[0].tva, siret: clients[0].siret, nom: clients[0].nom, marque: 'DAF', date: '2024-06-15', type: 'TRACTEUR', plaque: 'NOTE-2', possession: true },
+      { client: clients[1].nom, tva: clients[1].tva, siret: clients[1].siret, nom: clients[1].nom, marque: 'DAF', date: '2024-06-15', type: 'TRACTEUR', plaque: 'NOTE-1', possession: true }
     ]);
     const st = getAppSettings() || {};
     st.planVentes = {
@@ -97,7 +100,10 @@ async function seed(page) {
       years: {
         '2027': {
           actions: [{ id: 'demo_tracteur', label: 'DEMO TRACTEUR' }],
-          rows: { 'S:NOTE1': { included: 'ok', objectif: 7, actions: {} } }
+          rows: {
+            'S:NOTE1': { included: 'ok', objectif: 7, actions: {} },
+            'S:NOTE2': { included: 'ok', objectif: 3, actions: {} }
+          }
         }
       }
     };
@@ -151,56 +157,69 @@ async function main() {
     assert(labels.indexOf('CLIENT') >= 0, 'CLIENT visible');
 
     const start = await page.evaluate(() => {
-      const btn = document.querySelector('.plan-note-btn');
+      const buttons = Array.from(document.querySelectorAll('.plan-note-btn')).map((btn) => ({
+        label: btn.textContent.trim(),
+        has: btn.classList.contains('has'),
+        color: getComputedStyle(btn).color,
+        sk: btn.getAttribute('data-sk')
+      }));
       const obj = document.querySelector('.plan-obj');
       const compact = (document.getElementById('plan-compact') || {}).innerText || '';
-      return {
-        label: btn ? btn.textContent.trim() : '',
-        has: btn ? btn.classList.contains('has') : false,
-        obj: obj ? obj.value : '',
-        compact
-      };
+      return { buttons, obj: obj ? obj.value : '', compact };
     });
-    assert(start.label === 'Écrire', 'sans note, raccourci Écrire: ' + start.label);
-    assert(!start.has, 'sans note, pas de marque');
-    assert(start.obj === '7', 'objectif 7: ' + start.obj);
-    assert(/Inclus\s*1/.test(start.compact.replace(/\s+/g, ' ')), 'Inclus 1: ' + start.compact);
+    assert(start.buttons.length >= 2, 'deux lignes PLAN: ' + start.buttons.length);
+    assert(start.buttons.every((b) => b.label === '📝'), 'logo Affaires, pas Écrire: ' + JSON.stringify(start.buttons));
+    assert(start.buttons.every((b) => !b.has), 'notes vides au départ');
+    assert(start.buttons.every((b) => b.color === 'rgb(160, 168, 184)'), 'note vide garde la couleur Affaires: ' + JSON.stringify(start.buttons));
+    assert(/Inclus\s*2/.test(start.compact.replace(/\s+/g, ' ')), 'Inclus 2: ' + start.compact);
 
     await page.evaluate(() => {
       const sc = document.getElementById('plan-scroll');
-      const btn = document.querySelector('.plan-note-btn');
-      if (sc && btn) btn.scrollIntoView({ inline: 'center', block: 'nearest' });
+      const btn = document.querySelector('.plan-note-btn[data-sk="NOTE1"]') || document.querySelector('.plan-note-btn');
+      if (sc && btn) {
+        sc.scrollLeft = Math.max(0, btn.offsetLeft - 180);
+        btn.scrollIntoView({ inline: 'center', block: 'nearest' });
+        btn.click();
+      }
     });
-    await page.click('.plan-note-btn');
     await page.waitForSelector('#cb-note-text', { timeout: 5000 });
     await page.fill('#cb-note-text', 'Rappeler mardi pour le tracteur');
     await page.click('#modal-foot .btn-primary');
     await page.waitForTimeout(250);
 
     const after = await page.evaluate(() => {
-      const btn = document.querySelector('.plan-note-btn');
+      const filled = document.querySelector('.plan-note-btn[data-sk="NOTE1"]');
+      const empty = document.querySelector('.plan-note-btn[data-sk="NOTE2"]');
       const st = DB.getSettings() || {};
       const notes = st.cbNotes || {};
       const keys = Object.keys(notes);
       const texts = [];
       keys.forEach((k) => (notes[k] || []).forEach((n) => texts.push(String(n.text || ''))));
+      const objs = Array.from(document.querySelectorAll('.plan-obj')).map((el) => el.value);
       return {
-        label: btn ? btn.textContent.trim() : '',
-        has: btn ? btn.classList.contains('has') : false,
-        title: btn ? btn.getAttribute('title') : '',
+        filledLabel: filled ? filled.textContent.trim() : '',
+        filledHas: filled ? filled.classList.contains('has') : false,
+        filledColor: filled ? getComputedStyle(filled).color : '',
+        filledFilter: filled ? getComputedStyle(filled.querySelector('.plan-note-logo')).filter : '',
+        emptyHas: empty ? empty.classList.contains('has') : true,
+        emptyColor: empty ? getComputedStyle(empty).color : '',
+        title: filled ? filled.getAttribute('title') : '',
         keys,
         texts,
-        obj: (document.querySelector('.plan-obj') || {}).value || ''
+        objs
       };
     });
-    assert(after.has, 'note visible dans la colonne');
-    assert(/Rappeler mardi/.test(after.label) || /Rappeler mardi/.test(after.title), 'texte de la note dans PLAN: ' + after.label);
+    assert(after.filledLabel === '📝' && after.filledHas, 'note remplie : logo jaune');
+    assert(after.filledColor === 'rgb(232, 160, 32)', 'note remplie jaune: ' + after.filledColor);
+    assert(after.filledFilter && after.filledFilter !== 'none', 'logo rempli teinté: ' + after.filledFilter);
+    assert(!after.emptyHas && after.emptyColor === 'rgb(160, 168, 184)', 'note vide inchangée: ' + after.emptyColor);
+    assert(/Rappeler mardi/.test(after.title), 'texte de la note dans le titre: ' + after.title);
     assert(after.texts.indexOf('Rappeler mardi pour le tracteur') >= 0, 'note dans settings.cbNotes: ' + JSON.stringify(after));
     assert(after.keys.some((k) => k.indexOf('SITE:') === 0), 'clé SITE de la fiche: ' + after.keys.join(','));
-    assert(after.obj === '7', 'objectif inchangé après note');
+    assert(after.objs.indexOf('7') >= 0 && after.objs.indexOf('3') >= 0, 'objectifs inchangés: ' + after.objs.join(','));
 
     await page.evaluate(() => {
-      const name = document.querySelector('.plan-name');
+      const name = document.querySelector('.plan-name[data-sk="NOTE1"]');
       if (name) name.click();
     });
     await page.waitForSelector('#cb-notes-block', { timeout: 8000 });
@@ -225,8 +244,8 @@ async function main() {
     assert(hidden.indexOf('NOTE') < 0, 'NOTE masquée: ' + hidden.join('|'));
     assert(hidden.indexOf('CLIENT') >= 0, 'CLIENT reste visible');
     assert(hidden.indexOf('CANTON') >= 0, 'CANTON reste si NOTE masquée');
-    const objHidden = await page.evaluate(() => (document.querySelector('.plan-obj') || {}).value || '');
-    assert(objHidden === '7', 'objectif inchangé si NOTE masquée');
+    const objHidden = await page.evaluate(() => Array.from(document.querySelectorAll('.plan-obj')).map((el) => el.value).join(','));
+    assert(objHidden.indexOf('7') >= 0 && objHidden.indexOf('3') >= 0, 'objectifs inchangés si NOTE masquée: ' + objHidden);
     await page.click('#plan-hide-pop input.plan-hide-cb[data-col="note"]');
     await page.waitForTimeout(200);
     await page.click('#plan-hide-close');
@@ -250,6 +269,49 @@ async function main() {
     });
     await page.waitForTimeout(120);
     await page.screenshot({ path: SHOT, fullPage: false });
+
+    await page.evaluate(() => {
+      const deals = [
+        { id: 'deal-note-vide', projectId: 'p-vide', siteKey: 'NOTE2', tva: 'FRNOTE2', client: 'CLIENT NOTE VIDE', created: '2026-12-01', status: 'EN_COURS', suiviStatus: 'PROPO_A_FAIRE', notes: '', lines: [{ id: 'l2', type: 'Tracteur', qty: 1, result: 'EN_COURS', vnvo: 'VN' }] },
+        { id: 'deal-note-pleine', projectId: 'p-pleine', siteKey: 'NOTE1', tva: 'FRNOTE1', client: 'CLIENT NOTE PLAN', created: '2026-12-02', status: 'EN_COURS', suiviStatus: 'PROPO_A_FAIRE', notes: 'Rappeler mardi pour le tracteur', lines: [{ id: 'l1', type: 'Tracteur', qty: 1, result: 'EN_COURS', vnvo: 'VN' }] }
+      ];
+      if (typeof saveHotDeals === 'function') saveHotDeals(deals);
+      else DB.set('hotDeals', deals);
+      window.affairesFilter = 'ALL';
+      showScreen('affaires');
+      if (typeof renderAffaires === 'function') renderAffaires();
+    });
+    await page.waitForSelector('#affaires-projets-table .aff-proj-notes', { timeout: 15000 });
+    const aff = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('#affaires-projets-table .aff-proj-notes')).map((btn) => ({
+        label: btn.textContent.trim(),
+        has: btn.classList.contains('has-note'),
+        color: getComputedStyle(btn).color,
+        id: btn.getAttribute('data-id')
+      }));
+    });
+    const emptyAff = aff.find((b) => b.id === 'deal-note-vide');
+    const filledAff = aff.find((b) => b.id === 'deal-note-pleine');
+    assert(emptyAff && filledAff, 'deux logos NOTES Affaires: ' + JSON.stringify(aff));
+    assert(emptyAff.label === '📝' && filledAff.label === '📝', 'même logo 📝 sur AFFAIRES');
+    assert(!emptyAff.has && emptyAff.color === 'rgb(160, 168, 184)', 'AFFAIRES note vide: ' + JSON.stringify(emptyAff));
+    assert(filledAff.has && filledAff.color === 'rgb(232, 160, 32)', 'AFFAIRES note remplie jaune: ' + JSON.stringify(filledAff));
+    await page.evaluate(() => {
+      const table = document.getElementById('affaires-projets-table');
+      if (table) table.scrollIntoView({ block: 'start' });
+      const notes = document.querySelector('#affaires-projets-table .aff-proj-notes');
+      if (notes) notes.scrollIntoView({ inline: 'end', block: 'nearest' });
+    });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: SHOT_AFF, fullPage: false });
+
+    await page.evaluate(() => {
+      window.v2CloudIsReadOnly = function () { return false; };
+      window.v2AllowLocalWrite = function () { return true; };
+      showScreen('plan');
+      if (typeof renderPlanVentes === 'function') renderPlanVentes();
+    });
+    await page.waitForSelector('.plan-note-btn', { timeout: 10000 });
 
     const beforeRo = await page.evaluate(() => JSON.stringify((DB.getSettings() || {}).cbNotes || {}));
     await page.evaluate(() => {
@@ -275,6 +337,7 @@ async function main() {
     assert(pageErrors.length === 0, 'erreurs page: ' + pageErrors.join(' | '));
     console.log('plan-note-playwright OK');
     console.log('capture', SHOT);
+    console.log('capture', SHOT_AFF);
   } finally {
     await browser.close();
     server.close();

@@ -14,8 +14,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
-var BUILD = '2027-01-02-v2-plan-note-015';
-var CACHE = 'daf-commercebox-v2-plan-note-2027-01-02-015';
+var BUILD = '2027-01-02-v2-plan-note-logo-016';
+var CACHE = 'daf-commercebox-v2-plan-note-logo-2027-01-02-016';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -46,6 +46,10 @@ assert(html.indexOf("items.push({id:'visit',label:'VISITES'") < html.indexOf("it
 assert(html.indexOf("items.push({id:'note',label:'NOTE'") < html.indexOf("items.push({id:'canton',label:'CANTON'"), 'liste Colonnes NOTE avant CANTON');
 assert(html.indexOf("colBtn('note','NOTE')") < html.indexOf("colBtn('canton','CANTON')"), 'NOTE avant CANTON dans le tableau');
 assert(html.indexOf('window.v2OpenClientNoteShortcut') >= 0, 'raccourci note fiche');
+assert(html.indexOf('plan-note-logo') >= 0 && html.indexOf('>📝</span>') >= 0, 'logo note Affaires');
+assert(html.indexOf("plan-note-btn'+(has?' has':'')") >= 0, 'logo PLAN jaune si note remplie');
+assert(html.indexOf("aff-proj-notes'+(String(d.notes||'').trim()?' has-note':'')") >= 0, 'logo AFFAIRES jaune si note remplie');
+assert(html.indexOf('Écrire') < 0 || html.indexOf(">'Écrire'") < 0, 'plus de bouton Écrire sur PLAN');
 assert(html.indexOf('settings.cbNotes') >= 0 || html.indexOf('st.cbNotes') >= 0, 'notes fiche déjà dans le coffre');
 assert(html.indexOf("items.push({id:'prj',label:'PRJ'") < html.indexOf("items.push({id:'objectif',label:'OBJECTIF'"), 'liste Colonnes PRJ avant OBJECTIF');
 assert(html.indexOf("addLeaf('VISITES');") >= 0
