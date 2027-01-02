@@ -234,6 +234,8 @@ async function snapState(page) {
       idx('PRJ') > idx('VISITES') &&
       idx('OBJECTIF') > idx('PRJ') &&
       (!labels.includes('Commentaire tendance') || idx('VISITES') > idx('Commentaire tendance')) &&
+      idx('NOTE') >= 0 &&
+      idx('CANTON') > idx('NOTE') &&
       idx('VILLE') >= 0 &&
       idx('ACCESSIBLE') > idx('VILLE') &&
       idx('EXCLUS') > idx('ACCESSIBLE') &&
@@ -396,7 +398,7 @@ async function runViewport(browser, base, label, viewport) {
   const page = await context.newPage();
   await boot(page, base);
   const build = await page.evaluate(() => (typeof APP_BUILD !== 'undefined' ? APP_BUILD : ''));
-  assert(build === '2027-01-02-v2-plan-liste-colonnes-014', 'APP_BUILD ' + build);
+  assert(build === '2027-01-02-v2-plan-note-015', 'APP_BUILD ' + build);
 
   const seeded = await seed(page);
   assert(seeded.clients === 5, '5 clients seed: ' + seeded.clients);

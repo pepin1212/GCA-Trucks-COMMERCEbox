@@ -12,7 +12,7 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'marche-portefeuille-'));
-const BUILD = '2027-01-02-v2-plan-liste-colonnes-014';
+const BUILD = '2027-01-02-v2-plan-note-015';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);

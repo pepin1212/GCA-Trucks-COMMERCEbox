@@ -14,8 +14,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
-var BUILD = '2027-01-02-v2-plan-liste-colonnes-014';
-var CACHE = 'daf-commercebox-v2-plan-liste-colonnes-2027-01-02-014';
+var BUILD = '2027-01-02-v2-plan-note-015';
+var CACHE = 'daf-commercebox-v2-plan-note-2027-01-02-015';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -43,6 +43,10 @@ assert(hh.indexOf("colBtn('visit'") > hh.indexOf("colBtn('po','PORT. 5-7')"), 'V
 assert(hh.indexOf("colBtn('prj'") > hh.indexOf("colBtn('visit'"), 'PRJ après VISITES');
 assert(hh.indexOf("colBtn('objectif'") > hh.indexOf("colBtn('prj'"), 'OBJECTIF après PRJ');
 assert(html.indexOf("items.push({id:'visit',label:'VISITES'") < html.indexOf("items.push({id:'prj',label:'PRJ'"), 'liste Colonnes VISITES avant PRJ');
+assert(html.indexOf("items.push({id:'note',label:'NOTE'") < html.indexOf("items.push({id:'canton',label:'CANTON'"), 'liste Colonnes NOTE avant CANTON');
+assert(html.indexOf("colBtn('note','NOTE')") < html.indexOf("colBtn('canton','CANTON')"), 'NOTE avant CANTON dans le tableau');
+assert(html.indexOf('window.v2OpenClientNoteShortcut') >= 0, 'raccourci note fiche');
+assert(html.indexOf('settings.cbNotes') >= 0 || html.indexOf('st.cbNotes') >= 0, 'notes fiche déjà dans le coffre');
 assert(html.indexOf("items.push({id:'prj',label:'PRJ'") < html.indexOf("items.push({id:'objectif',label:'OBJECTIF'"), 'liste Colonnes PRJ avant OBJECTIF');
 assert(html.indexOf("addLeaf('VISITES');") >= 0
   && html.indexOf("addLeaf('VISITES');") < html.indexOf("addLeaf('Projet');")
