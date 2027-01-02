@@ -1010,7 +1010,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-02-v2-tableau-bord-023';
+const APP_BUILD='2027-01-02-v2-tableau-bord-024';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -25635,7 +25635,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     VIEW.tendanceMeta=null;
   }
   function persistPlanView(){
-    if(window.__planDashFilter)return;
+    if(window.__planDashSession)return;
     var v=planViewSnapshot();
     var sig=JSON.stringify(v);
     if(sig===_planViewSig)return;
@@ -27407,14 +27407,18 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   }
   window.planOpenDashFilter=function(col, vals){
     window.__planDashFilter={col:col||'', vals:Array.isArray(vals)?vals.slice():[]};
+    window.__planDashApply=true;
+    window.__planDashSession=true;
     if(typeof showScreen==='function')showScreen('plan');
   };
   window.planVisibleRowCount=function(){
     return (VIEW.rows||[]).filter(function(r){return r&&!r._cpSep;}).length;
   };
   window.leavePlanScreen=function(){
-    if(window.__planDashFilter){
+    if(window.__planDashSession||window.__planDashFilter){
       window.__planDashFilter=null;
+      window.__planDashApply=false;
+      window.__planDashSession=false;
       try{if(typeof window.v2ResetPlanWorkViewSig==='function')window.v2ResetPlanWorkViewSig();}catch(eSig){}
       try{restorePlanView();}catch(eRest){}
     }
@@ -27431,7 +27435,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     opts=opts||{};
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
     try{restorePlanView();}catch(e){}
-    if(window.__planDashFilter){
+    if(window.__planDashApply&&window.__planDashFilter){
       COLF={inc:{vals:['ok']}};
       if(window.__planDashFilter.col&&window.__planDashFilter.vals){
         COLF[window.__planDashFilter.col]={vals:window.__planDashFilter.vals.slice()};
@@ -27454,6 +27458,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       GF.planCantons=[];
       GF.planVilles=[];
       var dashSearch=$('plan-search'); if(dashSearch)dashSearch.value='';
+      window.__planDashApply=false;
     }
     // TENDANCE allumée ou éteinte est dans la vue de travail PLAN (coffre). Le tri TENDANCE n’est pas gardé.
     ensurePlanReady();
@@ -27838,10 +27843,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-02-v2-tableau-bord-023"></script>
-<script src="./plan-cp-group.js?v=2027-01-02-v2-tableau-bord-023"></script>
-<script src="./map-clients.js?v=2027-01-02-v2-tableau-bord-023"></script>
-<script src="./dashboard.js?v=2027-01-02-v2-tableau-bord-023"></script>
+<script src="./plan-tendance.js?v=2027-01-02-v2-tableau-bord-024"></script>
+<script src="./plan-cp-group.js?v=2027-01-02-v2-tableau-bord-024"></script>
+<script src="./map-clients.js?v=2027-01-02-v2-tableau-bord-024"></script>
+<script src="./dashboard.js?v=2027-01-02-v2-tableau-bord-024"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
