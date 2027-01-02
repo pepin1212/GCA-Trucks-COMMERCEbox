@@ -430,7 +430,7 @@
     html += '<div class="dash-sub">Restant à visiter</div>';
     html += invBar(s.remaining, s.plan);
     html += '<div class="dash-plan-line"><span>' + s.visited + ' visités</span><span>' + s.plan + ' au plan</span></div>';
-    html += '<div class="dash-static dash-tap-wide" aria-disabled="true"><span class="dash-num">' + s.remaining + ' / ' + s.plan + '</span><span class="dash-lbl">Clients restants à visiter</span></div>';
+    html += '<div class="dash-static dash-tap-wide" aria-disabled="true"><span class="dash-num">' + s.remaining + ' / ' + s.plan + '</span><span class="dash-lbl">Clients qui ne sont pas À visiter</span></div>';
     html += '<div class="dash-two-tap">';
     html += '<button type="button" class="dash-tap" data-dash-list="semaine"><span class="dash-lbl">Voir la semaine</span></button>';
     html += '<button type="button" class="dash-tap" data-dash-list="mois"><span class="dash-lbl">Voir le mois</span></button>';
