@@ -16,8 +16,8 @@ var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 var BUILD = ver.build;
 var CACHE = ver.cache;
 
-assert(BUILD === '2027-01-02-v2-tableau-bord-017', 'build');
-assert(CACHE === 'daf-commercebox-v2-tableau-bord-2027-01-02-017', 'cache');
+assert(BUILD === '2027-01-02-v2-tableau-bord-018', 'build');
+assert(CACHE === 'daf-commercebox-v2-tableau-bord-2027-01-02-018', 'cache');
 assert(html.indexOf("APP_BUILD='" + BUILD + "'") >= 0, 'APP_BUILD');
 assert(sw.indexOf(BUILD) >= 0 && sw.indexOf(CACHE) >= 0, 'SW');
 assert(String(man.start_url || '').indexOf(BUILD) >= 0, 'manifest');

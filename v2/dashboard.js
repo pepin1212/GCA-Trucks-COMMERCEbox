@@ -297,6 +297,10 @@
     var s = compute();
     window.__dashStats = s;
     var html = '';
+    html += '<section class="card dash-card"><div class="card-title">Mes livraisons du mois</div>';
+    html += tap('livraisons', s.liv, 'Camions en ' + s.monthLabel, 'dash-tap-wide');
+    html += '</section>';
+
     html += '<section class="card dash-card"><div class="card-title">Mon cap · ' + s.year + '</div>';
     html += '<div class="dash-hero">' + s.orders + ' / ' + s.goal + ' commandes</div>';
     html += '<div class="dash-pct">' + String(s.pct).replace('.', ',') + ' %</div>';
@@ -319,10 +323,6 @@
     html += tap('futur-mois', s.futMonth, 'En ' + s.monthLabel);
     html += tap('futur-retard', s.futLate, 'En retard', 'dash-tap-late');
     html += '</div></section>';
-
-    html += '<section class="card dash-card"><div class="card-title">Mes livraisons du mois</div>';
-    html += tap('livraisons', s.liv, 'Camions en ' + s.monthLabel, 'dash-tap-wide');
-    html += '</section>';
 
     html += '<section class="card dash-card"><div class="card-title">Ma tournée</div>';
     html += '<div class="dash-sub">Cette semaine</div>';
