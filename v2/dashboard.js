@@ -229,6 +229,19 @@
     var weekB = dayStr(weekEnd);
     var weekSites = {};
     var monthSites = {};
+    function rememberVisit(map, sk, day, nom){
+      var prev = map[sk];
+      if (!prev || day < prev.date) map[sk] = { key: sk, date: day, nom: nom || (prev && prev.nom) || '' };
+      else if (!prev.nom && nom) prev.nom = nom;
+    }
+    function visitName(sk, fallback){
+      if (fallback) return fallback;
+      try {
+        var c = (typeof IDX !== 'undefined' && IDX.cBySite) ? IDX.cBySite[sk] : null;
+        if (c && c.nom) return c.nom;
+      } catch (eN) {}
+      return 'Client';
+    }
     activity().forEach(function(e){
       if (!e) return;
       if (e.type !== 'PROSPECTION' && e.type !== 'SIMPLE_VISITE') return;
@@ -237,9 +250,16 @@
       if (!day) return;
       var sk = String(e.siteKey || e.tva || '');
       if (!sk) return;
-      if (day >= weekA && day <= weekB) weekSites[sk] = 1;
-      if (day.slice(0, 7) === monthKey) monthSites[sk] = 1;
+      var nom = visitName(sk, String(e.clientNom || '').trim());
+      if (day >= weekA && day <= weekB) rememberVisit(weekSites, sk, day, nom);
+      if (day.slice(0, 7) === monthKey) rememberVisit(monthSites, sk, day, nom);
     });
+    function visitRows(map){
+      return Object.keys(map).map(function(k){ return map[k]; }).sort(function(a, b){
+        if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+        return String(a.nom || '').localeCompare(String(b.nom || ''), 'fr', { sensitivity: 'base' });
+      });
+    }
 
     var planRows = planIncludedRows(year);
     var visited = 0;
@@ -269,6 +289,8 @@
       liv: liv,
       week: Object.keys(weekSites).length,
       monthVisits: Object.keys(monthSites).length,
+      weekRows: visitRows(weekSites),
+      monthRows: visitRows(monthSites),
       plan: planRows.length,
       visited: visited,
       remaining: remaining.length,
@@ -334,14 +356,47 @@
     html += '<div class="dash-sub">Restant à visiter</div>';
     html += invBar(s.remaining, s.plan);
     html += '<div class="dash-plan-line"><span>' + s.visited + ' visités</span><span>' + s.plan + ' au plan</span></div>';
-    html += tap('restant', s.remaining, 'Clients restants', 'dash-tap-wide');
-    html += '<div id="dash-remaining-list" class="dash-remain" hidden></div>';
+    html += '<div class="dash-static dash-tap-wide" aria-disabled="true"><span class="dash-num">' + s.remaining + '</span><span class="dash-lbl">Clients restants à visiter</span></div>';
+    html += '<div class="dash-two-tap">';
+    html += '<button type="button" class="dash-tap" data-dash-list="semaine"><span class="dash-lbl">Voir la semaine</span></button>';
+    html += '<button type="button" class="dash-tap" data-dash-list="mois"><span class="dash-lbl">Voir le mois</span></button>';
+    html += '</div>';
+    html += '<div id="dash-visit-semaine" class="dash-remain" hidden></div>';
+    html += '<div id="dash-visit-mois" class="dash-remain" hidden></div>';
     html += '</section>';
 
     root.innerHTML = html;
     root.querySelectorAll('[data-dash]').forEach(function(btn){
       btn.onclick = function(){ onDashClick(btn.getAttribute('data-dash'), s); };
     });
+    root.querySelectorAll('[data-dash-list]').forEach(function(btn){
+      btn.onclick = function(){ toggleVisitList(btn.getAttribute('data-dash-list'), s); };
+    });
+  }
+
+  function fmtVisitDay(day){
+    var m = String(day || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? (m[3] + '/' + m[2] + '/' + m[1]) : String(day || '');
+  }
+  function toggleVisitList(which, s){
+    s = s || compute();
+    var id = which === 'mois' ? 'dash-visit-mois' : 'dash-visit-semaine';
+    var other = which === 'mois' ? 'dash-visit-semaine' : 'dash-visit-mois';
+    var box = document.getElementById(id);
+    var boxOther = document.getElementById(other);
+    if (!box) return;
+    if (boxOther) { boxOther.hidden = true; boxOther.innerHTML = ''; }
+    if (!box.hidden) { box.hidden = true; box.innerHTML = ''; return; }
+    var rows = which === 'mois' ? (s.monthRows || []) : (s.weekRows || []);
+    var title = which === 'mois' ? 'Visites comptées ce mois' : 'Visites comptées cette semaine';
+    var html = '<div class="dash-sub">' + title + ' · ' + rows.length + '</div>';
+    if (!rows.length) html += '<div class="dash-lbl">Aucune visite comptée.</div>';
+    rows.forEach(function(r){
+      html += '<div class="dash-remain-row" data-visit-row="1"><strong>' + esc(r.nom || 'Client') + '</strong><span>' + esc(fmtVisitDay(r.date)) + '</span></div>';
+    });
+    box.innerHTML = html;
+    box.hidden = false;
+    try { box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
   }
 
   function openAffaires(filter, ids){
@@ -398,19 +453,6 @@
         }
       }, 60);
       return;
-    }
-    if (kind === 'restant') {
-      var box = document.getElementById('dash-remaining-list');
-      if (!box) return;
-      var rows = s.remainingRows || [];
-      var html = '<div class="dash-sub">Clients restant à visiter</div>';
-      if (!rows.length) html += '<div class="dash-lbl">Aucun client restant.</div>';
-      rows.forEach(function(r){
-        html += '<div class="dash-remain-row"><strong>' + esc(r.nom) + '</strong><span>' + esc(r.ville || '') + '</span></div>';
-      });
-      box.innerHTML = html;
-      box.hidden = false;
-      try { box.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
     }
   }
 
