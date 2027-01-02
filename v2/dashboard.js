@@ -137,7 +137,10 @@
         nom: nom || (principal && principal.nom) || 'Groupe',
         ville: (principal && principal.ville) || '',
         visit: visit,
-        siteKey: skp
+        siteKey: skp,
+        siteKeys: (g.siteKeys || []).slice(),
+        tva: (principal && principal.tva) || g.tva || '',
+        principal: principal
       });
     });
     var clients = [];
@@ -150,9 +153,49 @@
       if (!includedOk(key)) return;
       var visit = '';
       try { visit = typeof getSiteEtatProspection === 'function' ? getSiteEtatProspection(sk, c) : (c.etatProspection || ''); } catch (eV2) {}
-      out.push({ key: key, nom: c.nom || 'Client', ville: c.ville || '', visit: visit, siteKey: sk });
+      out.push({ key: key, nom: c.nom || 'Client', ville: c.ville || '', visit: visit, siteKey: sk, siteKeys: [sk], tva: c.tva || '', principal: c });
     });
     return out;
+  }
+
+  function planHasProjet(row){
+    var keys = (row && row.siteKeys) || [];
+    for (var i = 0; i < keys.length; i++) {
+      var sk = keys[i];
+      var c = null;
+      try { c = (typeof IDX !== 'undefined' && IDX.cBySite) ? IDX.cBySite[sk] : null; } catch (eC) { c = null; }
+      if (!c) c = row.principal || {};
+      try {
+        if (typeof hasOpenProject === 'function' && hasOpenProject(c.tva || row.tva, sk)) return true;
+      } catch (eP) {}
+    }
+    return false;
+  }
+
+  function planYearActions(year){
+    var st = settings();
+    var pv = st.planVentes || {};
+    var yd = (pv.years && (pv.years[String(year)] || pv.years[year])) || {};
+    return { actions: Array.isArray(yd.actions) ? yd.actions : [], rows: yd.rows || {} };
+  }
+
+  function actionIdByLabel(actions, label){
+    var want = String(label || '').trim().toUpperCase();
+    for (var i = 0; i < actions.length; i++) {
+      var lab = String((actions[i] && actions[i].label) || '').trim().toUpperCase();
+      if (lab === want) return actions[i].id;
+    }
+    return '';
+  }
+
+  function countActionX(rows, saved, actionId){
+    if (!actionId) return null;
+    var n = 0;
+    rows.forEach(function(r){
+      var st = ((saved[r.key] || {}).actions || {})[actionId] || '';
+      if (st === 'X') n += 1;
+    });
+    return n;
   }
 
   function compute(at){
@@ -262,6 +305,17 @@
     }
 
     var planRows = planIncludedRows(year);
+    var prj = 0;
+    planRows.forEach(function(r){ if (planHasProjet(r)) prj += 1; });
+    var planActs = planYearActions(year);
+    var idDemo = actionIdByLabel(planActs.actions, 'DEMO TRACTEUR') || 'demo_tracteur';
+    var idElec = actionIdByLabel(planActs.actions, 'ÉLECTRIQUE') || 'electrique';
+    var idDaf = actionIdByLabel(planActs.actions, 'VISITE DAF France') || 'visite_daf_france';
+    var idGca = actionIdByLabel(planActs.actions, 'VISITE DIRECTION GCA');
+    var actDemo = countActionX(planRows, planActs.rows, idDemo);
+    var actElec = countActionX(planRows, planActs.rows, idElec);
+    var actDaf = countActionX(planRows, planActs.rows, idDaf);
+    var actGca = countActionX(planRows, planActs.rows, idGca);
     var visited = 0;
     var remaining = [];
     planRows.forEach(function(r){
@@ -292,6 +346,11 @@
       weekRows: visitRows(weekSites),
       monthRows: visitRows(monthSites),
       plan: planRows.length,
+      prj: prj,
+      actDemo: actDemo,
+      actElec: actElec,
+      actDaf: actDaf,
+      actGca: actGca,
       visited: visited,
       remaining: remaining.length,
       remainingRows: remaining,
@@ -345,6 +404,14 @@
     html += tap('futur-mois', s.futMonth, 'En ' + s.monthLabel);
     html += tap('futur-retard', s.futLate, 'En retard', 'dash-tap-late');
     html += '</div></section>';
+
+    html += '<section class="card dash-card"><div class="card-title">Mes actions</div>';
+    html += '<div class="dash-static"><span class="dash-num">' + s.prj + ' / ' + s.plan + '</span><span class="dash-lbl">PRJ renseigné / inclus</span></div>';
+    html += '<div class="dash-action-line"><span>Démos tracteur restantes</span><strong>' + (s.actDemo == null ? '—' : s.actDemo) + '</strong></div>';
+    html += '<div class="dash-action-line"><span>Électriques restants</span><strong>' + (s.actElec == null ? '—' : s.actElec) + '</strong></div>';
+    html += '<div class="dash-action-line"><span>Visites DAF France restantes</span><strong>' + (s.actDaf == null ? '—' : s.actDaf) + '</strong></div>';
+    html += '<div class="dash-action-line"><span>Visites direction GCA restantes</span><strong>' + (s.actGca == null ? '—' : s.actGca) + '</strong></div>';
+    html += '</section>';
 
     html += '<section class="card dash-card"><div class="card-title">Ma tournée</div>';
     html += '<div class="dash-sub">Cette semaine</div>';
