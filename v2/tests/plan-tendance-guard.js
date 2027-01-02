@@ -18,8 +18,8 @@ var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var logic = fs.readFileSync(path.join(root, 'plan-tendance.js'), 'utf8');
 var cpLogic = fs.readFileSync(path.join(root, 'plan-cp-group.js'), 'utf8');
 
-var BUILD = '2027-01-01-v2-marche-portefeuille-010';
-var CACHE = 'daf-commercebox-v2-marche-portefeuille-2027-01-01-010';
+var BUILD = '2027-01-02-v2-plan-colonnes-011';
+var CACHE = 'daf-commercebox-v2-plan-colonnes-2027-01-02-011';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -51,7 +51,8 @@ assert(hh.indexOf("colBtn('score'") < hh.indexOf("colBtn('visit'"), 'VISITES apr
 assert(hh.indexOf("colBtn('ville'") < hh.indexOf("colBtn('acc'"), 'ACCESSIBLE après VILLE');
 assert(hh.indexOf("colBtn('tr','TRACT. 4-6')") >= 0, 'TRACT. 4-6 dans head (tendance+normal)');
 assert(hh.indexOf("colBtn('po','PORT. 5-7')") >= 0, 'PORT. 5-7 dans head');
-assert(hh.indexOf('colspan="2"') >= 0 && /p\[1]==='d'\?'DAF'/.test(hh), 'sous-colonnes DAF/HORS');
+assert((hh.indexOf('colspan="2"') >= 0 || hh.indexOf("colspan=\"'+span+'\"") >= 0 || hh.indexOf("colspan=\"'+((totD?1:0)") >= 0)
+  && ( /p\[1]==='d'\?'DAF'/.test(hh) || /p\.kind==='d'\?'DAF'/.test(hh) ), 'sous-colonnes DAF/HORS');
 // TOTAL 10 ANS juste devant TRACT. 4-6
 var totAt = hh.indexOf("'TOTAL 10 ANS'");
 var trAt = hh.indexOf("colBtn('tr','TRACT. 4-6')");

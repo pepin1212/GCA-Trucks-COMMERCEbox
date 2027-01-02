@@ -20,7 +20,7 @@ const OUT = '/tmp/plan-export-excel';
 fs.mkdirSync(MEDIA, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 
-const BUILD = '2027-01-01-v2-marche-portefeuille-010';
+const BUILD = '2027-01-02-v2-plan-colonnes-011';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
