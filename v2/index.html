@@ -67,6 +67,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .dash-plan-line{display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:var(--text2);margin:2px 0 8px}
 .dash-action-line{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:8px 2px;border-top:1px solid var(--border);font-size:13px;font-weight:700;color:var(--text)}
 .dash-action-line strong{font-size:22px;font-weight:900}
+button.dash-action-btn{width:100%;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;text-align:left;font:inherit;color:inherit}
+button.dash-static.dash-action-btn{background:var(--bg3);border:1px solid var(--border)}
 .dash-static{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:64px;width:100%;padding:10px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--bg3);color:var(--text);text-align:left}
 .dash-remain{margin-top:8px}
 .dash-remain-row{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--border);font-size:13px}
@@ -1008,7 +1010,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-02-v2-tableau-bord-020';
+const APP_BUILD='2027-01-02-v2-tableau-bord-023';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -25633,6 +25635,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     VIEW.tendanceMeta=null;
   }
   function persistPlanView(){
+    if(window.__planDashFilter)return;
     var v=planViewSnapshot();
     var sig=JSON.stringify(v);
     if(sig===_planViewSig)return;
@@ -27402,7 +27405,19 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     });
     closeHidePop();
   }
+  window.planOpenDashFilter=function(col, vals){
+    window.__planDashFilter={col:col||'', vals:Array.isArray(vals)?vals.slice():[]};
+    if(typeof showScreen==='function')showScreen('plan');
+  };
+  window.planVisibleRowCount=function(){
+    return (VIEW.rows||[]).filter(function(r){return r&&!r._cpSep;}).length;
+  };
   window.leavePlanScreen=function(){
+    if(window.__planDashFilter){
+      window.__planDashFilter=null;
+      try{if(typeof window.v2ResetPlanWorkViewSig==='function')window.v2ResetPlanWorkViewSig();}catch(eSig){}
+      try{restorePlanView();}catch(eRest){}
+    }
     flushPlanWorkView();
     hidePlanFloating();
     try{
@@ -27416,6 +27431,30 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     opts=opts||{};
     if(typeof currentScreen!=='undefined'&&currentScreen!=='plan')return;
     try{restorePlanView();}catch(e){}
+    if(window.__planDashFilter){
+      COLF={inc:{vals:['ok']}};
+      if(window.__planDashFilter.col&&window.__planDashFilter.vals){
+        COLF[window.__planDashFilter.col]={vals:window.__planDashFilter.vals.slice()};
+      }
+      GF.planSearch='';
+      GF.planShow='tous';
+      GF.planMaskExclusion='neutral';
+      GF.planMaskInactifs='neutral';
+      GF.planMaskAccessible='neutral';
+      GF.planFUrgent='neutral';
+      GF.planFProtocole='neutral';
+      GF.planFProjet='neutral';
+      GF.planMaskSitesSec='neutral';
+      GF.planMaskSansFiche='neutral';
+      GF.planMaskDaf3Ans='neutral';
+      GF.planF='all';
+      GF.planTypeFilter='tous';
+      GF.planProfils=[];
+      GF.planVendeurs=[];
+      GF.planCantons=[];
+      GF.planVilles=[];
+      var dashSearch=$('plan-search'); if(dashSearch)dashSearch.value='';
+    }
     // TENDANCE allumée ou éteinte est dans la vue de travail PLAN (coffre). Le tri TENDANCE n’est pas gardé.
     ensurePlanReady();
     ensureGF(); bindStatic();
@@ -27799,10 +27838,10 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-02-v2-tableau-bord-020"></script>
-<script src="./plan-cp-group.js?v=2027-01-02-v2-tableau-bord-020"></script>
-<script src="./map-clients.js?v=2027-01-02-v2-tableau-bord-020"></script>
-<script src="./dashboard.js?v=2027-01-02-v2-tableau-bord-020"></script>
+<script src="./plan-tendance.js?v=2027-01-02-v2-tableau-bord-023"></script>
+<script src="./plan-cp-group.js?v=2027-01-02-v2-tableau-bord-023"></script>
+<script src="./map-clients.js?v=2027-01-02-v2-tableau-bord-023"></script>
+<script src="./dashboard.js?v=2027-01-02-v2-tableau-bord-023"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.
