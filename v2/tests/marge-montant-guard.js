@@ -13,8 +13,8 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-var BUILD = '2027-01-01-v2-marche-portefeuille-010';
-var CACHE = 'daf-commercebox-v2-marche-portefeuille-2027-01-01-010';
+var BUILD = '2027-01-02-v2-plan-memoire-012';
+var CACHE = 'daf-commercebox-v2-plan-memoire-2027-01-02-012';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
