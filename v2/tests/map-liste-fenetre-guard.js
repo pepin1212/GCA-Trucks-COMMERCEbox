@@ -12,7 +12,7 @@ var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(ver.build === '2027-01-02-v2-plan-note-logo-016', 'build');
+assert(ver.build === '2027-01-02-v2-tableau-bord-017', 'build');
 assert(map.indexOf('function displayedPointKeyForSite') >= 0, 'clé du point affiché');
 assert(/function selectClientFromSheet\(sk\) \{[\s\S]*?displayedPointKeyForSite\(sk\)/.test(map), 'clic liste utilise le point affiché');
 assert(map.indexOf("raw.indexOf('extra:') === 0") >= 0, 'selectPoint garde une clé extra:');

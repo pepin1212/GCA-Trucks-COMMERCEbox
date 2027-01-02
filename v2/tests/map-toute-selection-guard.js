@@ -12,7 +12,7 @@ var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 var map = fs.readFileSync(path.join(root, 'map-clients.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 
-assert(ver.build === '2027-01-02-v2-plan-note-logo-016', 'build');
+assert(ver.build === '2027-01-02-v2-tableau-bord-017', 'build');
 assert(html.indexOf('#map-voir-selection{display:inline-flex;') >= 0, 'bouton visible sans sélection');
 assert(map.indexOf('Toujours visible') >= 0, 'sync garde le bouton');
 assert(map.indexOf('pts.length === 1') >= 0, 'un seul point : la carte se recadre');

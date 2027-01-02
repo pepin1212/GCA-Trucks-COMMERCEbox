@@ -12,7 +12,7 @@ import os from 'os';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-note-'));
-const BUILD = '2027-01-02-v2-plan-note-logo-016';
+const BUILD = '2027-01-02-v2-tableau-bord-017';
 const MEDIA = '/cursor/stores/bc-01a1ea35-547b-73c9-8891-8e775643b9d6/media';
 const SHOT = path.join(MEDIA, 'plan-colonne-note.png');
 const SHOT_AFF = path.join(MEDIA, 'affaires-colonne-note.png');
