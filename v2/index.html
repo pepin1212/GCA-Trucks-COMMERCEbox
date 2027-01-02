@@ -99,10 +99,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(
 .plan-table thead tr:first-child th{top:0;}
 .plan-table thead tr:nth-child(2) th{top:20px;}
 .plan-table .c-inc{position:sticky;left:0;z-index:2;min-width:34px;background:var(--bg2);}
-.plan-table .c-prj{position:sticky;left:34px;z-index:2;min-width:36px;background:var(--bg2);}
-.plan-table .c-cp{position:sticky;left:70px;z-index:2;min-width:28px;background:var(--bg2);font-weight:800;}
-.plan-table .c-nom{position:sticky;left:98px;z-index:2;min-width:148px;max-width:180px;text-align:left;background:var(--bg2);box-shadow:6px 0 8px rgba(0,0,0,.28);}
-.plan-table thead .c-inc,.plan-table thead .c-prj,.plan-table thead .c-cp,.plan-table thead .c-nom{z-index:6;background:var(--bg3);}
+.plan-table .c-prj{min-width:36px;}
+.plan-table .c-cp{position:sticky;left:34px;z-index:2;min-width:28px;background:var(--bg2);font-weight:800;}
+.plan-table .c-nom{position:sticky;left:62px;z-index:2;min-width:148px;max-width:180px;text-align:left;background:var(--bg2);box-shadow:6px 0 8px rgba(0,0,0,.28);}
+.plan-table thead .c-inc,.plan-table thead .c-cp,.plan-table thead .c-nom{z-index:6;background:var(--bg3);}
 .plan-table tbody tr{height:40px;}
 .plan-table tbody td{height:40px;max-height:40px;}
 .plan-table tr.plan-pad td{height:auto;max-height:none;padding:0;border:none;background:transparent;}
@@ -959,7 +959,7 @@ window.__v2BootT0=(typeof performance!=='undefined'&&performance.now)?performanc
 // ============================================================
 // DAF PRO V5 PREMIUM TERRAIN — JAVASCRIPT CORE
 // ============================================================
-const APP_BUILD='2027-01-02-v2-plan-memoire-012';
+const APP_BUILD='2027-01-02-v2-plan-ordre-013';
 const DEFAULT_VENDEUR_GCA='Alain GARGOULLEAU';
 const YEAR=(new Date()).getFullYear();
 const INACTIVE_PURCHASE_YEARS=6; // inactif = aucun achat (immat.) sur les 6 dernières années calendaires, année courante incluse
@@ -26029,13 +26029,11 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       if(subs.length>1) merges.push({s:{r:0,c:start},e:{r:0,c:start+subs.length-1}});
       col+=subs.length;
     }
-    // Ordre écran : CLIENT→SCORE→VISITES · années · TOTAL→TRACT→PORT · [comment] · OBJ · acts · CANTON→VILLE→ACC/EXC/INA
+    // Ordre écran : CLIENT→SCORE · années · TOTAL→TRACT→PORT · [comment] · VISITES→PRJ→OBJ · acts · CANTON→VILLE→ACC/EXC/INA
     addLeaf('INCL.');
-    addLeaf('Projet');
     addLeaf('C/P');
     addLeaf('CLIENT');
     addLeaf('SCORE');
-    addLeaf('VISITES');
     var yearStartCol=col;
     for(yi=0;yi<years.length;yi++) addGroup(years[yi], ['DAF','HORS']);
     var totStartCol=col;
@@ -26044,6 +26042,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     addGroup('PORT. 5-7', ['DAF','HORS']);
     var commentCol=-1;
     if(tendance){ commentCol=col; addLeaf('Commentaire tendance'); }
+    addLeaf('VISITES');
+    addLeaf('Projet');
     addLeaf('OBJECTIF');
     acts.forEach(function(a){ addLeaf(a.label||a.id); });
     addLeaf('CANTON');
@@ -26057,11 +26057,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       var r=rows[ri];
       var line=[
         inclLabel(r.included),
-        prjExportLabel(r),
         r.cp||'',
         r.nom||'',
-        typeof r.score==='number'?r.score:0,
-        visitLabel(r.visit)
+        typeof r.score==='number'?r.score:0
       ];
       var dataRow=2+ri;
       if(tendance){
@@ -26094,6 +26092,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
           pairCount(r.po,'d'),pairCount(r.po,'h')
         );
       }
+      line.push(visitLabel(r.visit), prjExportLabel(r));
       // OBJECTIF / SCORE : 0 reste une vraie info numérique (non masqué)
       line.push(r.objectif||0);
       acts.forEach(function(a){
@@ -26269,11 +26268,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function planHideCatalog(){
     var items=[], years=planYearList(), tot=planTotKeys(), acts=actionsList();
     items.push({id:'inc',label:'INCL.',sec:'Lignes'});
-    items.push({id:'prj',label:'PRJ',sec:'Lignes'});
     items.push({id:'cp',label:'C/P',sec:'Lignes'});
     items.push({id:'client',label:'CLIENT',sec:'Lignes',locked:true});
     items.push({id:'score',label:'SCORE',sec:'Lignes'});
-    items.push({id:'visit',label:'VISITES',sec:'Lignes'});
     years.forEach(function(yy){
       items.push({id:'y'+yy+'d',label:String(yy)+' DAF',sec:'Années'});
       items.push({id:'y'+yy+'h',label:String(yy)+' HORS',sec:'Années'});
@@ -26285,6 +26282,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     items.push({id:'pod',label:'PORT. 5-7 DAF',sec:'Totaux'});
     items.push({id:'poh',label:'PORT. 5-7 HORS',sec:'Totaux'});
     if(UI.tendance)items.push({id:'tendance_comment',label:'Commentaire tendance',sec:'Plan'});
+    items.push({id:'visit',label:'VISITES',sec:'Plan'});
+    items.push({id:'prj',label:'PRJ',sec:'Plan'});
     items.push({id:'objectif',label:'OBJECTIF',sec:'Plan'});
     acts.forEach(function(a){
       items.push({id:'act_'+a.id,label:String(a.label||a.id),sec:'Actions'});
@@ -26352,7 +26351,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function applyPlanStickyCols(){
     var table=document.querySelector('#plan-scroll table.plan-table');
     if(!table)return;
-    var order=[['inc','c-inc'],['prj','c-prj'],['cp','c-cp'],['client','c-nom']];
+    var order=[['inc','c-inc'],['cp','c-cp'],['client','c-nom']];
     var left=0, i, p, head, w;
     for(i=0;i<order.length;i++){
       p=order[i];
@@ -26378,7 +26377,7 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   function colSpan(){
     // Colonnes réellement visibles (CLIENT toujours compté)
     var n=0, tot=planTotKeys(), acts=actionsList();
-    ['inc','prj','cp','client','score','visit'].forEach(function(id){if(!planColHidden(id))n++;});
+    ['inc','cp','client','score'].forEach(function(id){if(!planColHidden(id))n++;});
     visibleYearGroups().forEach(function(g){if(g.d)n++; if(g.h)n++;});
     if(!planColHidden(tot.d))n++;
     if(!planColHidden(tot.h))n++;
@@ -26387,6 +26386,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(!planColHidden('pod'))n++;
     if(!planColHidden('poh'))n++;
     if(UI.tendance && !planColHidden('tendance_comment'))n++;
+    if(!planColHidden('visit'))n++;
+    if(!planColHidden('prj'))n++;
     if(!planColHidden('objectif'))n++;
     acts.forEach(function(a){if(!planColHidden('act_'+a.id))n++;});
     ['canton','ville','acc','exc','ina'].forEach(function(id){if(!planColHidden(id))n++;});
@@ -26400,13 +26401,11 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     groups.forEach(function(g){if(g.d||g.h)hasSub=true;});
     if(totD||totH||trD||trH||poD||poH)hasSub=true;
     rs=hasSub?' rowspan="2"':'';
-    // Ordre Alain : SCORE après CLIENT ; TOTAL avant TRACT/PORT ; ACC/EXC/INA après VILLE
+    // Ordre Alain : SCORE après CLIENT ; TOTAL avant TRACT/PORT ; VISITES puis PRJ devant OBJECTIF ; ACC/EXC/INA après VILLE
     if(!planColHidden('inc'))html+='<th class="c-inc"'+rs+'>'+colBtn('inc','INCL.')+'</th>';
-    if(!planColHidden('prj'))html+='<th class="c-prj"'+rs+'>'+colBtn('prj','PRJ')+'</th>';
     if(!planColHidden('cp'))html+='<th class="c-cp"'+rs+' title="C = au moins un DAF immatriculé (toute date) · P = aucun DAF jamais">'+colBtn('cp','C/P')+'</th>';
     html+='<th class="c-nom"'+rs+'>'+colBtn('client','CLIENT')+'</th>';
     if(!planColHidden('score'))html+='<th'+rs+' class="plan-col-soft" title="Même score que la fiche : renouvelables, actifs, DAF, urgent.">'+colBtn('score','SCORE')+'</th>';
-    if(!planColHidden('visit'))html+='<th'+rs+' title="Visité / À visiter / Ne pas visiter">'+colBtn('visit','VISITES')+'</th>';
 
     groups.forEach(function(g, idx){
       var span=(g.d?1:0)+(g.h?1:0);
@@ -26442,6 +26441,8 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     if(UI.tendance && !planColHidden('tendance_comment')){
       html+='<th'+rs+' title="Commentaire calculé">'+colBtn('tendance_comment','Commentaire tendance')+'</th>';
     }
+    if(!planColHidden('visit'))html+='<th'+rs+' title="Visité / À visiter / Ne pas visiter">'+colBtn('visit','VISITES')+'</th>';
+    if(!planColHidden('prj'))html+='<th class="c-prj"'+rs+'>'+colBtn('prj','PRJ')+'</th>';
     if(!planColHidden('objectif'))html+='<th'+rs+'>'+colBtn('objectif','OBJECTIF')+'</th>';
     acts.forEach(function(a){
       if(planColHidden('act_'+a.id))return;
@@ -26517,12 +26518,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
     var acts=actionsList(), html='<tr class="'+rowCls+'" data-key="'+attr(r.key)+'">';
     var groups=visibleYearGroups(), tot=planTotKeys();
     if(!planColHidden('inc'))html+='<td class="c-inc"><button type="button" class="plan-incl'+(incl?' '+incl:'')+'" data-key="'+attr(r.key)+'" title="'+attr(tip)+'">'+inclGlyph(incl)+'</button></td>';
-    if(!planColHidden('prj'))html+='<td class="c-prj">'+projectCell(r)+'</td>';
     if(!planColHidden('cp'))html+='<td class="c-cp '+(r.cp==='C'?'plan-cp-c':'plan-cp-p')+'">'+(r.cp||'—')+'</td>';
     html+='<td class="c-nom"><button type="button" class="plan-name" data-sk="'+attr(r.sk)+'">'+escH(r.nom||'—')+'</button><div class="plan-ville">'+escH(r.ville||'')+'</div></td>';
     if(!planColHidden('score'))html+='<td class="plan-score plan-col-soft" title="Score du site"><strong>'+r.score+'</strong></td>';
-    var vMeta=(typeof visitStatusMeta==='function')?visitStatusMeta(r.visit):{key:'',label:visitLabel(r.visit)};
-    if(!planColHidden('visit'))html+='<td><button type="button" class="plan-visit-btn'+(vMeta.key?' '+vMeta.key:'')+'" data-key="'+attr(r.key)+'" data-sk="'+attr(r.sk)+'">'+escH(vMeta.label||visitLabel(r.visit))+'</button></td>';
     if(UI.tendance){
       var years=(VIEW.tendanceMeta&&VIEW.tendanceMeta.years)||[];
       var tend=ensureTendanceOnRow(r, years)||{};
@@ -26571,6 +26569,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
       if(!planColHidden('pod'))html+=numTd(r.po,'d',{soft:true,clickable:true,key:r.key,scope:'po'});
       if(!planColHidden('poh'))html+=numTd(r.po,'h',{soft:true,clickable:true,key:r.key,scope:'po'});
     }
+    var vMeta=(typeof visitStatusMeta==='function')?visitStatusMeta(r.visit):{key:'',label:visitLabel(r.visit)};
+    if(!planColHidden('visit'))html+='<td><button type="button" class="plan-visit-btn'+(vMeta.key?' '+vMeta.key:'')+'" data-key="'+attr(r.key)+'" data-sk="'+attr(r.sk)+'">'+escH(vMeta.label||visitLabel(r.visit))+'</button></td>';
+    if(!planColHidden('prj'))html+='<td class="c-prj">'+projectCell(r)+'</td>';
     if(!planColHidden('objectif'))html+='<td><input class="plan-obj" type="number" min="0" step="1" data-key="'+attr(r.key)+'" value="'+(r.objectif||0)+'"></td>';
     acts.forEach(function(a){
       if(planColHidden('act_'+a.id))return;
@@ -27570,9 +27571,9 @@ window.deleteExtraAddress=function(sk,i){var arr=getExtraAddresses(sk);arr.splic
   else setTimeout(boot,600);
 })();
 </script>
-<script src="./plan-tendance.js?v=2027-01-02-v2-plan-memoire-012"></script>
-<script src="./plan-cp-group.js?v=2027-01-02-v2-plan-memoire-012"></script>
-<script src="./map-clients.js?v=2027-01-02-v2-plan-memoire-012"></script>
+<script src="./plan-tendance.js?v=2027-01-02-v2-plan-ordre-013"></script>
+<script src="./plan-cp-group.js?v=2027-01-02-v2-plan-ordre-013"></script>
+<script src="./map-clients.js?v=2027-01-02-v2-plan-ordre-013"></script>
 <script>
 /* AFFAIRES — tableau projets clients en tête de page.
    Une ligne par affaire. Une seule quantité affichée.

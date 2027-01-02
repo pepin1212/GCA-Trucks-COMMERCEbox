@@ -20,7 +20,7 @@ const OUT = '/tmp/plan-export-excel';
 fs.mkdirSync(MEDIA, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 
-const BUILD = '2027-01-02-v2-plan-memoire-012';
+const BUILD = '2027-01-02-v2-plan-ordre-013';
 
 function assert(cond, msg) {
   if (!cond) throw new Error('FAIL: ' + msg);
@@ -283,7 +283,7 @@ for r in range(3, ws.max_row+1):
     if expv=='' and (got is None or got==''): continue
     assert got==expv or str(got)==str(expv), (r,c,got,expv)
     if got==0 or got=='0':
-      # SCORE (col 5, 1-based=5) et OBJECTIF peuvent être 0 ; comptages immat non
+      # SCORE et OBJECTIF peuvent être 0 ; comptages immat non
       hdr=str(payload['aoa'][0][c-1] or '') + '|' + str(payload['aoa'][1][c-1] or '')
       if hdr in ('SCORE|','OBJECTIF|') or payload['aoa'][0][c-1] in ('SCORE','OBJECTIF'):
         continue

@@ -14,8 +14,8 @@ var sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 var ver = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
 var man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 var v1 = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
-var BUILD = '2027-01-02-v2-plan-memoire-012';
-var CACHE = 'daf-commercebox-v2-plan-memoire-2027-01-02-012';
+var BUILD = '2027-01-02-v2-plan-ordre-013';
+var CACHE = 'daf-commercebox-v2-plan-ordre-2027-01-02-013';
 
 assert(ver.build === BUILD, 'version.json build');
 assert(ver.cache === CACHE, 'version.json cache');
@@ -33,6 +33,18 @@ assert(html.indexOf("if(!id || id==='client')return false;") >= 0, 'CLIENT non m
 assert(html.indexOf('CLIENT reste visible') >= 0, 'aide CLIENT');
 assert(html.indexOf('Cochez une colonne pour la masquer') >= 0, 'aide cases');
 assert(html.indexOf('planViewSnapshot') >= 0, 'workViews PLAN toujours là');
+
+var hh = (html.match(/function headHtml\(\)\{[\s\S]*?\n  function /g) || []).filter(function (b) { return b.indexOf('TRACT. 4-6') >= 0; })[0];
+assert(hh, 'headHtml PLAN');
+assert(hh.indexOf("colBtn('visit'") > hh.indexOf("colBtn('po','PORT. 5-7')"), 'VISITES après PORT');
+assert(hh.indexOf("colBtn('prj'") > hh.indexOf("colBtn('visit'"), 'PRJ après VISITES');
+assert(hh.indexOf("colBtn('objectif'") > hh.indexOf("colBtn('prj'"), 'OBJECTIF après PRJ');
+assert(html.indexOf("items.push({id:'visit',label:'VISITES'") < html.indexOf("items.push({id:'prj',label:'PRJ'"), 'liste Colonnes VISITES avant PRJ');
+assert(html.indexOf("items.push({id:'prj',label:'PRJ'") < html.indexOf("items.push({id:'objectif',label:'OBJECTIF'"), 'liste Colonnes PRJ avant OBJECTIF');
+assert(html.indexOf("addLeaf('VISITES');") >= 0
+  && html.indexOf("addLeaf('VISITES');") < html.indexOf("addLeaf('Projet');")
+  && html.indexOf("addLeaf('Projet');") < html.indexOf("addLeaf('OBJECTIF');"),
+  'export VISITES puis Projet puis OBJECTIF');
 
 assert(v1.indexOf('plan-hide-cols') < 0, 'V1 sans bouton Colonnes PLAN');
 assert(v1.indexOf('daf_v2_plan_hidden_cols') < 0, 'V1 sans mémoire colonnes');
